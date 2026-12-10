@@ -11,6 +11,7 @@ import Icon from "../components/Icon";
 import { listRoutines, parseDays, routineWhen, saveRoutine } from "../brain/schedule/routines";
 import { readinessRows, runRoutine } from "./homeData";
 import { localISODate } from "../brain/schedule/store";
+import { t } from "../i18n";
 
 // Coerce a telemetry field to a finite number (→0): a partial frame missing a
 // field must not render "NaN" or crash a card.
@@ -219,34 +220,34 @@ export function SystemWidget({ d, live, open, onToggle, rings }) {
       <Widget
         id="system"
         icon="phone"
-        title="Device"
+        title={t("Device")}
         open={open}
         onToggle={onToggle}
-        meta={known ? `${free} GB free` : null}
-        summary={known ? `Memory ${pct(d.ram)} · Storage ${pct(d.disk)}` : "No readings yet"}
+        meta={known ? t("{n} GB free", { n: free }) : null}
+        summary={known ? t("Memory {a} · Storage {b}", { a: pct(d.ram), b: pct(d.disk) }) : t("No readings yet")}
       >
         {!known ? (
-          <div className="wd-empty">Memory and storage come from the phone itself.</div>
+          <div className="wd-empty">{t("Memory and storage come from the phone itself.")}</div>
         ) : rings ? (
           <div className="rings">
-            <Ring value={d.ram} label="Memory" sub={`${gb(used)} GB`} />
-            <Ring value={d.disk} label="Storage" sub={`${free} GB free`} />
+            <Ring value={d.ram} label={t("Memory")} sub={t("{n} GB", { n: gb(used) })} />
+            <Ring value={d.disk} label={t("Storage")} sub={t("{n} GB free", { n: free })} />
           </div>
         ) : (
           <div className="stat-pair">
             <Stat
-              label="Memory"
+              label={t("Memory")}
               value={pct(d.ram)}
               bar={d.ram}
               tone={loadTone(d.ram)}
-              sub={`${gb(used)} of ${gb(total)} GB`}
+              sub={t("{used} of {total} GB", { used: gb(used), total: gb(total) })}
             />
             <Stat
-              label="Storage"
+              label={t("Storage")}
               value={pct(d.disk)}
               bar={d.disk}
               tone={loadTone(d.disk)}
-              sub={`${gb(d.diskUsedGb)} of ${gb(d.diskTotalGb)} GB`}
+              sub={t("{used} of {total} GB", { used: gb(d.diskUsedGb), total: gb(d.diskTotalGb) })}
             />
           </div>
         )}
@@ -257,58 +258,62 @@ export function SystemWidget({ d, live, open, onToggle, rings }) {
     <Widget
       id="system"
       icon="cpu"
-      title="System"
+      title={t("System")}
       open={open}
       onToggle={onToggle}
       meta={d.temp != null ? `${Math.round(n0(d.temp))}°C` : null}
-      summary={`CPU ${pct(d.cpu)} · RAM ${pct(d.ram)}`}
+      summary={t("CPU {a} · RAM {b}", { a: pct(d.cpu), b: pct(d.ram) })}
     >
       {rings ? (
         <>
           <div className="rings">
             <Ring
               value={d.cpu}
-              label="CPU"
+              label={t("CPU")}
               sub={d.temp != null ? `${Math.round(n0(d.temp))}°C` : null}
             />
-            <Ring value={d.ram} label="Memory" sub={total ? `${Math.round(total)} GB` : null} />
+            <Ring
+              value={d.ram}
+              label={t("Memory")}
+              sub={total ? t("{n} GB", { n: Math.round(total) }) : null}
+            />
           </div>
           <div className="rings rings--mini">
-            <Ring value={d.gpu} label="GPU" size={70} stroke={5} />
-            <Ring value={d.diskActivity} label="Disk I/O" size={70} stroke={5} />
-            <Ring value={d.disk} label="Storage" size={70} stroke={5} />
+            <Ring value={d.gpu} label={t("GPU")} size={70} stroke={5} />
+            <Ring value={d.diskActivity} label={t("Disk I/O")} size={70} stroke={5} />
+            <Ring value={d.disk} label={t("Storage")} size={70} stroke={5} />
           </div>
         </>
       ) : (
         <>
           <div className="stat-pair">
             <Stat
-              label="CPU"
+              label={t("CPU")}
               value={pct(d.cpu)}
               bar={d.cpu}
               tone={loadTone(d.cpu)}
-              sub={d.temp != null ? `${Math.round(n0(d.temp))}°C` : "Processor load"}
+              sub={d.temp != null ? `${Math.round(n0(d.temp))}°C` : t("Processor load")}
             />
             <Stat
-              label="Memory"
+              label={t("Memory")}
               value={pct(d.ram)}
               bar={d.ram}
               tone={loadTone(d.ram)}
-              sub={total ? `${used.toFixed(1)} of ${Math.round(total)} GB` : "In use"}
+              sub={total ? t("{used} of {total} GB", { used: used.toFixed(1), total: Math.round(total) }) : t("In use")}
             />
           </div>
           <Spark data={cpuHist} />
           <div className="mini3">
-            <div title={d.gpuName || "Graphics"}>
-              <span>GPU</span>
+            <div title={d.gpuName || t("Graphics")}>
+              <span>{t("GPU")}</span>
               <b>{d.gpu != null ? pct(d.gpu) : "—"}</b>
             </div>
-            <div title="How busy the disk is">
-              <span>Disk I/O</span>
+            <div title={t("How busy the disk is")}>
+              <span>{t("Disk I/O")}</span>
               <b>{pct(d.diskActivity)}</b>
             </div>
             <div>
-              <span>Storage</span>
+              <span>{t("Storage")}</span>
               <b>{pct(d.disk)}</b>
             </div>
           </div>
@@ -324,31 +329,31 @@ export function PowerWidget({ d, open, onToggle, rings }) {
   const has = level != null;
   const state = !has
     ? IS_MOBILE
-      ? "No reading"
-      : "Plugged in"
+      ? t("No reading")
+      : t("Plugged in")
     : d.charging
-      ? "Charging"
-      : "On battery";
+      ? t("Charging")
+      : t("On battery");
   const sub = !has
     ? IS_MOBILE
-      ? "The level shows here once the phone reports it."
-      : "No battery detected"
+      ? t("The level shows here once the phone reports it.")
+      : t("No battery detected")
     : d.charging
-      ? "Connected to power"
+      ? t("Connected to power")
       : d.remaining && d.remaining !== "On AC"
         ? /\bleft\b/.test(d.remaining) // the phone's telemetry already says it
           ? d.remaining
-          : `${d.remaining} left`
+          : t("{time} left", { time: d.remaining })
         : IS_MOBILE
-          ? "Not charging"
-          : "Estimating time left…";
+          ? t("Not charging")
+          : t("Estimating time left…");
   const tone = has && !d.charging ? (level < 15 ? "err" : level < 30 ? "warn" : "") : "";
   const hot = IS_MOBILE && d.temp != null && d.temp >= 45;
   return (
     <Widget
       id="power"
       icon={d.charging || !has ? "charging" : "battery"}
-      title={IS_MOBILE ? "Battery" : "Power"}
+      title={IS_MOBILE ? t("Battery") : t("Power")}
       open={open}
       onToggle={onToggle}
       meta={state}
@@ -369,8 +374,8 @@ export function PowerWidget({ d, open, onToggle, rings }) {
       {IS_MOBILE && d.temp != null && (
         <div className="kv2">
           <KV
-            k="Temperature"
-            v={`${Math.round(d.temp)} °C${hot ? ", hot" : ""}`}
+            k={t("Temperature")}
+            v={`${Math.round(d.temp)} °C${hot ? `, ${t("hot")}` : ""}`}
             tone={hot ? "warn" : undefined}
           />
         </div>
@@ -406,26 +411,26 @@ function AgendaForm({ initial, onSave, onCancel }) {
         className="ag-form-time"
         value={time}
         onChange={(e) => setTime(e.target.value)}
-        aria-label="Time (optional)"
+        aria-label={t("Time (optional)")}
       />
       <input
         className="ag-form-task"
         value={task}
         onChange={(e) => setTask(e.target.value)}
         autoFocus
-        placeholder={initial ? "Task" : "What is it?"}
-        aria-label="Task"
+        placeholder={initial ? t("Task") : t("What is it?")}
+        aria-label={t("Task")}
         maxLength={120}
       />
       <button
         type="submit"
         className="ag-btn ag-btn--ok"
         disabled={!task.trim()}
-        aria-label={initial ? "Save" : "Add"}
+        aria-label={initial ? t("Save") : t("Add")}
       >
         <Icon name="check" size={15} strokeWidth={2} />
       </button>
-      <button type="button" className="ag-btn" onClick={onCancel} aria-label="Cancel">
+      <button type="button" className="ag-btn" onClick={onCancel} aria-label={t("Cancel")}>
         <Icon name="close" size={14} strokeWidth={2} />
       </button>
     </form>
@@ -460,17 +465,17 @@ export function AgendaWidget({ items, open, onToggle, runAction }) {
     <Widget
       id="agenda"
       icon="calendar"
-      title="Agenda"
+      title={t("Agenda")}
       open={open}
       onToggle={onToggle}
-      meta={list.length ? `${list.length} item${list.length === 1 ? "" : "s"}` : null}
-      summary={next ? `${next.time ? `${next.time} · ` : ""}${next.task}` : "Nothing scheduled"}
+      meta={list.length ? t("{n} items", { n: list.length }) : null}
+      summary={next ? `${next.time ? `${next.time} · ` : ""}${next.task}` : t("Nothing scheduled")}
       action={
         editable &&
         editing !== "new" && (
           <button className="wd-add" onClick={() => setEditing("new")}>
             <Icon name="plus" size={14} />
-            Add to today
+            {t("Add to today")}
           </button>
         )
       }
@@ -478,7 +483,7 @@ export function AgendaWidget({ items, open, onToggle, runAction }) {
       <div className="ag">
         {list.length === 0 && editing !== "new" && (
           <div className="wd-empty">
-            Nothing scheduled today. Ask JARVIS to remind you and it shows up here.
+            {t("Nothing scheduled today. Ask Jirius to remind you and it shows up here.")}
           </div>
         )}
         {list.map((it, i) =>
@@ -495,15 +500,15 @@ export function AgendaWidget({ items, open, onToggle, runAction }) {
               <span className="ag-dot" aria-hidden />
               <span className="ag-task">
                 {it.task}
-                {it.now && <span className="ag-now">Now</span>}
+                {it.now && <span className="ag-now">{t("Now")}</span>}
               </span>
               {it.duration && <span className="ag-dur">{it.duration}</span>}
               {editable && (
                 <span className="ag-edit">
-                  <button aria-label={`Edit ${it.task}`} onClick={() => setEditing(i)}>
+                  <button aria-label={t("Edit {task}", { task: it.task })} onClick={() => setEditing(i)}>
                     <Icon name="edit" size={13} />
                   </button>
-                  <button aria-label={`Remove ${it.task}`} onClick={() => removeItem(it)}>
+                  <button aria-label={t("Remove {task}", { task: it.task })} onClick={() => removeItem(it)}>
                     <Icon name="trash" size={13} />
                   </button>
                 </span>
@@ -563,8 +568,14 @@ function wxIcon(glyph, condition = "", hhmm = "") {
   return name;
 }
 const aqiTone = (a) =>
-  a <= 50 ? "Good" : a <= 100 ? "Moderate" : a <= 150 ? "Unhealthy for some" : "Unhealthy";
-const sentence = (t) => (t ? t.charAt(0).toUpperCase() + t.slice(1) : "");
+  a <= 50
+    ? t("Good")
+    : a <= 100
+      ? t("Moderate")
+      : a <= 150
+        ? t("Unhealthy for some")
+        : t("Unhealthy");
+const sentence = (s) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : "");
 
 export function WeatherWidget({ weather, open, onToggle, onOpenLocation }) {
   const w = weather || {};
@@ -575,25 +586,27 @@ export function WeatherWidget({ weather, open, onToggle, onOpenLocation }) {
   // forecast for this hour, which can disagree.
   const icon = wxIcon(w.icon || hours[0]?.i, w.condition || "", hours[0]?.t);
   const hourLabel = (h, i) =>
-    i === 0 || h.t === "NOW" ? "Now" : /^\d+$/.test(String(h.t)) ? `${h.t}:00` : h.t;
+    i === 0 || h.t === "NOW" ? t("Now") : /^\d+$/.test(String(h.t)) ? `${h.t}:00` : h.t;
   return (
     <Widget
       id="weather"
       icon={icon}
-      title="Weather"
+      title={t("Weather")}
       open={open}
       onToggle={onToggle}
       meta={w.location && w.location !== "—" ? w.location.split(",")[0] : null}
-      summary={has ? `${temp} ${sentence(w.condition)}` : "Locating…"}
+      summary={has ? `${temp} ${sentence(w.condition)}` : t("Locating…")}
     >
       {!has ? (
         <div className="wd-empty">
           {IS_MOBILE
-            ? "Finding your location. If no forecast appears, set one in Settings → Advanced → Location."
-            : "Finding your location…"}
+            ? t(
+                "Finding your location. If no forecast appears, set one in Settings → Advanced → Location.",
+              )
+            : t("Finding your location…")}
           {onOpenLocation && (
             <button type="button" className="sp-btn" onClick={onOpenLocation}>
-              Set location
+              {t("Set location")}
             </button>
           )}
         </div>
@@ -617,7 +630,7 @@ export function WeatherWidget({ weather, open, onToggle, onOpenLocation }) {
               {w.wind || "—"}
             </span>
             {w.aqi != null && (
-              <span title={`Air quality: ${aqiTone(n0(w.aqi))}`}>
+              <span title={t("Air quality: {tone}", { tone: aqiTone(n0(w.aqi)) })}>
                 <Icon name="leaf" size={14} />
                 AQI {w.aqi}
               </span>
@@ -653,10 +666,10 @@ const mbps = (v) => (v == null ? "0.0" : v < 10 ? n0(v).toFixed(1) : n0(v).toFix
 
 // deviceTelemetry's link labels, in words.
 function linkName(label) {
-  if (label === "WIFI") return "Wi-Fi";
-  if (/^[2-5]G$/.test(label || "")) return `Mobile data, ${label}`;
-  if (label === "OFFLINE") return "Offline";
-  return "Connected";
+  if (label === "WIFI") return t("Wi-Fi");
+  if (/^[2-5]G$/.test(label || "")) return t("Mobile data, {net}", { net: label });
+  if (label === "OFFLINE") return t("Offline");
+  return t("Connected");
 }
 
 export function NetworkWidget({ d, live, netInfo, open, onToggle }) {
@@ -671,20 +684,23 @@ export function NetworkWidget({ d, live, netInfo, open, onToggle }) {
       <Widget
         id="network"
         icon="wifi"
-        title="Network"
+        title={t("Network")}
         open={open}
         onToggle={onToggle}
-        meta={d.ping > 0 ? `about ${d.ping} ms` : null}
+        meta={d.ping > 0 ? t("about {n} ms", { n: d.ping }) : null}
         summary={link}
       >
         <div className="kv2">
-          <KV k="Connection" v={link} tone={d.linkLabel === "OFFLINE" ? "warn" : undefined} />
+          <KV k={t("Connection")} v={link} tone={d.linkLabel === "OFFLINE" ? "warn" : undefined} />
           {d.down > 0 && (
-            <KV k="Speed, estimated" v={d.down >= 10 ? "10+ Mbps" : `about ${mbps(d.down)} Mbps`} />
+            <KV
+              k={t("Speed, estimated")}
+              v={d.down >= 10 ? "10+ Mbps" : t("about {n} Mbps", { n: mbps(d.down) })}
+            />
           )}
-          {d.ping > 0 && <KV k="Latency, estimated" v={`about ${d.ping} ms`} />}
-          <KV k="Public IP" v={n.publicIp || "—"} mono />
-          <KV k="Located near" v={n.location || "—"} />
+          {d.ping > 0 && <KV k={t("Latency, estimated")} v={t("about {n} ms", { n: d.ping })} />}
+          <KV k={t("Public IP")} v={n.publicIp || "—"} mono />
+          <KV k={t("Located near")} v={n.location || "—"} />
         </div>
       </Widget>
     );
@@ -693,30 +709,30 @@ export function NetworkWidget({ d, live, netInfo, open, onToggle }) {
     <Widget
       id="network"
       icon="wifi"
-      title="Network"
+      title={t("Network")}
       open={open}
       onToggle={onToggle}
       meta={d.ping ? `${d.ping} ms` : null}
-      summary={`↓ ${mbps(d.down)} · ↑ ${mbps(d.up)} Mbps`}
+      summary={t("↓ {down} · ↑ {up} Mbps", { down: mbps(d.down), up: mbps(d.up) })}
     >
       <div className="net2">
         <div>
           <Icon name="arrowDown" size={15} />
           <b>{mbps(d.down)}</b>
-          <span>Mbps down</span>
+          <span>{t("Mbps down")}</span>
         </div>
         <div>
           <Icon name="arrowUp" size={15} />
           <b>{mbps(d.up)}</b>
-          <span>Mbps up</span>
+          <span>{t("Mbps up")}</span>
         </div>
       </div>
       <Spark data={downHist} />
       <div className="kv2">
-        <KV k="Ping" v={d.ping ? `${d.ping} ms` : "—"} />
-        <KV k="Local IP" v={n.localIp || "—"} mono />
-        <KV k="Public IP" v={n.publicIp || "—"} mono />
-        <KV k="Location" v={n.location || "—"} />
+        <KV k={t("Ping")} v={d.ping ? `${d.ping} ms` : "—"} />
+        <KV k={t("Local IP")} v={n.localIp || "—"} mono />
+        <KV k={t("Public IP")} v={n.publicIp || "—"} mono />
+        <KV k={t("Location")} v={n.location || "—"} />
       </div>
     </Widget>
   );
@@ -743,7 +759,7 @@ function ClearLogButton({ onClear }) {
       onBlur={() => setArmed(false)}
     >
       <Icon name="trash" size={14} />
-      {armed ? "Tap again to clear the log" : "Clear the log"}
+      {armed ? t("Tap again to clear the log") : t("Clear the log")}
     </button>
   );
 }
@@ -765,22 +781,22 @@ export function LogWidget({ commands = [], onClear, open, onToggle }) {
     <Widget
       id="terminal"
       icon="terminal"
-      title={IS_MOBILE ? "Action log" : "Command log"}
+      title={IS_MOBILE ? t("Action log") : t("Command log")}
       open={open}
       onToggle={onToggle}
       meta={commands.length ? `${commands.length}` : null}
       summary={
         !last
-          ? "Nothing run yet"
+          ? t("Nothing run yet")
           : last.ok === false
-            ? `${last.type} failed`
+            ? t("{type} failed", { type: last.type })
             : last.message || last.type
       }
       action={onClear && commands.length > 0 && <ClearLogButton onClear={onClear} />}
     >
       <div className="log" ref={bodyRef}>
         {commands.length === 0 && (
-          <div className="wd-empty">Every action JARVIS takes for you shows up here.</div>
+          <div className="wd-empty">{t("Every action Jirius takes for you shows up here.")}</div>
         )}
         {commands.slice(-40).map((c, i) => (
           <div key={i} className={`log-row${c.ok === false ? " is-err" : ""}`}>
@@ -818,11 +834,11 @@ export function ReadinessWidget(props) {
     <Widget
       id="readiness"
       icon="shield"
-      title="Needs you"
+      title={t("Needs you")}
       open={open}
       onToggle={setOpen}
-      meta={`${toFix.length} to check`}
-      summary={`${toFix.length} to check`}
+      meta={t("{n} to check", { n: toFix.length })}
+      summary={t("{n} to check", { n: toFix.length })}
     >
       <div className="rdy2">
         {toFix.map((r) => (
@@ -853,18 +869,18 @@ const DAY_NAME = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Frida
 
 function Seg({ label, value, options, onPick }) {
   return (
-    <div className="seg" role="radiogroup" aria-label={label}>
+    <div className="seg" role="radiogroup" aria-label={t(label)}>
       {options.map(([id, text, aria]) => (
         <button
           key={id}
           type="button"
           role="radio"
           aria-checked={value === id || (value instanceof Set && value.has(id))}
-          aria-label={aria}
+          aria-label={aria ? t(aria) : t(text)}
           className={`seg-btn${value === id || (value instanceof Set && value.has(id)) ? " is-on" : ""}`}
           onClick={() => onPick(id)}
         >
-          {text}
+          {t(text)}
         </button>
       ))}
     </div>
@@ -923,8 +939,8 @@ function RoutineForm({ routine, onSaved, onCancel }) {
         className="rt-in"
         value={name}
         onChange={(e) => edit(setName)(e.target.value)}
-        placeholder="Name, like bedtime"
-        aria-label="Routine name"
+        placeholder={t("Name, like bedtime")}
+        aria-label={t("Routine name")}
         maxLength={60}
         autoFocus={!routine}
       />
@@ -932,8 +948,10 @@ function RoutineForm({ routine, onSaved, onCancel }) {
         className="rt-in"
         value={steps}
         onChange={(e) => edit(setSteps)(e.target.value)}
-        placeholder="What it does, in plain words: turn on Do Not Disturb and set an alarm for 7"
-        aria-label="Steps"
+        placeholder={t(
+          "What it does, in plain words: turn on Do Not Disturb and set an alarm for 7",
+        )}
+        aria-label={t("Steps")}
         maxLength={600}
         rows={3}
       />
@@ -948,8 +966,9 @@ function RoutineForm({ routine, onSaved, onCancel }) {
       />
       {home ? (
         <p className="rt-note">
-          When the phone joins your home Wi-Fi you get a notification; tap it and JARVIS runs this.
-          Home is the Wi-Fi where your TV or PC answers.
+          {t(
+            "When the phone joins your home Wi-Fi you get a notification; tap it and Jirius runs this. Home is the Wi-Fi where your TV or PC answers.",
+          )}
         </p>
       ) : (
         <>
@@ -959,16 +978,16 @@ function RoutineForm({ routine, onSaved, onCancel }) {
               type="time"
               value={time}
               onChange={(e) => edit(setTime)(e.target.value)}
-              aria-label="Time (optional)"
+              aria-label={t("Time (optional)")}
             />
             {time && (
               <button type="button" className="rt-btn" onClick={() => edit(setTime)("")}>
-                No time
+                {t("No time")}
               </button>
             )}
           </div>
           {!time ? (
-            <p className="rt-note">No time: it runs only when you ask.</p>
+            <p className="rt-note">{t("No time: it runs only when you ask.")}</p>
           ) : (
             <>
               <Seg label="Days" value={mode} options={DAY_MODES} onPick={pickMode} />
@@ -991,10 +1010,10 @@ function RoutineForm({ routine, onSaved, onCancel }) {
       )}
       <div className="rt-go">
         <button type="button" className="rt-btn" onClick={onCancel}>
-          Cancel
+          {t("Cancel")}
         </button>
         <button type="submit" className="rt-btn rt-btn--go" disabled={!ready}>
-          {routine ? "Save" : "Add"}
+          {routine ? t("Save") : t("Add")}
         </button>
       </div>
     </form>
@@ -1034,24 +1053,25 @@ export function RoutinesWidget({ status, runAction, onSend }) {
     <Widget
       id="routines"
       icon="play"
-      title="Routines"
+      title={t("Routines")}
       open={open}
       onToggle={setOpen}
-      meta={list.length ? `${list.length} saved` : null}
-      summary={list.length ? list.map((r) => r.name).join(" · ") : "None yet"}
+      meta={list.length ? t("{n} saved", { n: list.length }) : null}
+      summary={list.length ? list.map((r) => r.name).join(" · ") : t("None yet")}
       action={
         editing === null && (
           <button type="button" className="wd-add" onClick={() => setEditing(true)}>
             <Icon name="plus" size={14} />
-            Add a routine
+            {t("Add a routine")}
           </button>
         )
       }
     >
       {list.length === 0 && editing !== true ? (
         <div className="wd-empty">
-          No routines yet. Add one below, or say “make a routine called bedtime that turns on Do Not
-          Disturb every day at 10 pm”.
+          {t(
+            "No routines yet. Add one below, or say “make a routine called bedtime that turns on Do Not Disturb every day at 10 pm”.",
+          )}
         </div>
       ) : (
         <div className="rt">
@@ -1075,7 +1095,7 @@ export function RoutinesWidget({ status, runAction, onSend }) {
                     <span className="rt-name">{r.name}</span>
                     <span className="rt-when">
                       {routineWhen(r)}
-                      {r.time && r.lastRun === today ? " · ran today" : ""}
+                      {r.time && r.lastRun === today ? ` · ${t("ran today")}` : ""}
                     </span>
                   </button>
                   <button
@@ -1083,10 +1103,10 @@ export function RoutinesWidget({ status, runAction, onSend }) {
                     className="rt-run"
                     disabled={busy}
                     onClick={() => run(r)}
-                    aria-label={`Run ${r.name}`}
+                    aria-label={t("Run {name}", { name: r.name })}
                   >
                     <Icon name="play" size={12} />
-                    Run
+                    {t("Run")}
                   </button>
                 </div>
                 {expanded && (
@@ -1101,7 +1121,7 @@ export function RoutinesWidget({ status, runAction, onSend }) {
                           setEditing(r.name);
                         }}
                       >
-                        Edit
+                        {t("Edit")}
                       </button>
                       <button
                         type="button"
@@ -1109,7 +1129,7 @@ export function RoutinesWidget({ status, runAction, onSend }) {
                         onClick={() => remove(r)}
                         onBlur={() => armed === r.name && setArmed(null)}
                       >
-                        {armed === r.name ? "Tap again to remove" : "Remove"}
+                        {armed === r.name ? t("Tap again to remove") : t("Remove")}
                       </button>
                     </div>
                   </div>
@@ -1119,8 +1139,9 @@ export function RoutinesWidget({ status, runAction, onSend }) {
           })}
           {editing === true && <RoutineForm onSaved={saved} onCancel={cancel} />}
           <p className="rt-note">
-            Say a routine's name to run it. A timed one runs on its own, or notifies you if JARVIS
-            is closed.
+            {t(
+              "Say a routine's name to run it. A timed one runs on its own, or notifies you if Jirius is closed.",
+            )}
           </p>
         </div>
       )}
