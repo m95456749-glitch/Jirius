@@ -162,9 +162,32 @@ describe("heardWakePhrase", () => {
       "the harvest is late",
       "it's a Jarvis clone",
       "Jarvis.",
+      "جیریوس برنامه من است",
     ]) {
       expect(heardWakePhrase(t), t).toBe(false);
     }
+  });
+
+  it("accepts the Persian wake phrase (the on-device engine still listens for English)", () => {
+    for (const t of ["های جیریوس", "هِی جیریوس", "هی جیریوس", "اِی جیریوس", "های جیریوس چراغ را روشن کن"]) {
+      expect(heardWakePhrase(t), t).toBe(true);
+    }
+  });
+});
+
+describe("commandAfterWake (Persian)", () => {
+  it("returns the Persian command after the Persian wake phrase", () => {
+    expect(commandAfterWake("های جیریوس چراغ را روشن کن")).toBe("چراغ را روشن کن");
+    expect(commandAfterWake("های جیریوس، زمان‌سنج پنج دقیقه")).toBe("زمان‌سنج پنج دقیقه");
+  });
+
+  it("still prefers the LAST wake phrase, English or Persian", () => {
+    expect(commandAfterWake("Hey Jarvis. های جیریوس پاسخ بده")).toBe("پاسخ بده");
+    expect(commandAfterWake("های جیریوس. Hey Jarvis, open YouTube.")).toBe("open YouTube.");
+  });
+
+  it("rejects a bare Persian name with no greeting", () => {
+    expect(commandAfterWake("جیریوس برنامه من است")).toBeNull();
   });
 });
 

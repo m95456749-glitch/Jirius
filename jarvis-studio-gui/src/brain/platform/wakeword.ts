@@ -24,8 +24,26 @@ const WAKE = /\b(?:hey\s+|ok(?:ay)?\s+|hi\s+)?j[ae][rv]+i[s5]\b/i;
 const WAKE_PHRASE =
   /(?:\b(?:hey|hi|hay|hei|ay|eh|kay|ok(?:ay)?|hello|yo)\b[\s,.!-]*|\ba[.,!]\s*)(?:j|ch|tr)[ae]r?v[aeiu]s\b/i;
 
+/** Persian wake ("های جیریوس"). The on-device engine still listens for the English
+ *  phrase — rewriting that model is out of scope — but a Persian phrase in a
+ *  transcript is accepted here, exactly like the English one. */
+const WAKE_PHRASE_FA =
+  /(?:های|هِی|هی|اِی)[\s\u200C]*جیریوس(?![\u0621-\u063A\u0641-\u064A\u067E\u0686\u0698\u06A9\u06AF\u06CC])/i;
+
+/** End offset of the LAST wake phrase in `text`, or -1. */
+function lastWakeEnd(text: string): number {
+  let end = -1;
+  for (const re of [WAKE_PHRASE, WAKE_PHRASE_FA]) {
+    for (const m of text.matchAll(new RegExp(re.source, "gi"))) {
+      const e = (m.index ?? 0) + m[0].length;
+      if (e > end) end = e;
+    }
+  }
+  return end;
+}
+
 export function heardWakePhrase(text: string): boolean {
-  return WAKE_PHRASE.test(text);
+  return lastWakeEnd(text) >= 0;
 }
 
 // How long to wait for the clip: the native capture's 15 s ceiling plus slack.
@@ -59,15 +77,15 @@ export async function setWakeSensitivity(level: number): Promise<void> {
 function stripWake(text: string): string {
   return text
     .replace(WAKE, "")
-    .replace(/^[\s,.:;!?-]+/, "")
+    .replace(new RegExp(WAKE_PHRASE_FA.source, "gi"), "")
+    .replace(/^[\s,.:;!?\-،؛؟…]+/, "")
     .trim();
 }
 
-/** The command in a clip's transcript: what follows its LAST "Hey Jarvis" (the pre-roll
+/** The command in a clip's transcript: what follows its LAST wake phrase (the pre-roll
  *  can hold talk from before it). null when no wake phrase was heard — a false wake. */
 export function commandAfterWake(text: string): string | null {
-  let end = -1;
-  for (const m of text.matchAll(new RegExp(WAKE_PHRASE.source, "gi"))) end = m.index + m[0].length;
+  const end = lastWakeEnd(text);
   return end < 0 ? null : stripWake(text.slice(end));
 }
 
@@ -298,7 +316,7 @@ export class WakeWordListener {
         // The hint is the name alone, never the command prompt's "Hey JARVIS": Whisper can
         // echo its prompt, and an echo of "Jarvis" has no greeting, so it can't pass the
         // wake check on its own.
-        text = await this.transcribeBlob(wav, { prompt: "Jarvis" });
+        text = await this.transcribeBlob(wav, { prompt: "Jirius" });
       } catch (e) {
         this.opts.onError?.((e as Error)?.message || String(e));
         return;
