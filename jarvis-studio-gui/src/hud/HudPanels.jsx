@@ -12,6 +12,7 @@ import Sheet, { ActionRow, Field, Group, HeaderButton, Toggle } from "../compone
 import { useAndroidBack } from "../hooks/useAndroidBack";
 import { digestEnabled, setDigestEnabled } from "../brain/memory/digest";
 import { agentById, agentsFor } from "../brain/agents";
+import { t, getLanguage } from "../i18n";
 import { RoutinesWidget } from "./widgets";
 
 /* ───────── Skills — quick tools, with their results shown in place ───────── */
@@ -53,16 +54,16 @@ export function SkillsOverlay({
   return (
     <Sheet
       open={open}
-      title="Skills"
-      sub="Quick tools JARVIS can run for you right now"
+      title={t("Skills")}
+      sub={t("Quick tools Jirius can run for you right now")}
       onClose={onClose}
     >
       <div className="sp-sheet">
-        <Group title="Activities">
+        <Group title={t("Activities")}>
           <ActionRow
             icon="skills"
-            title="Read text"
-            desc="Read and save bookmarks without an AI key."
+            title={t("Read text")}
+            desc={t("Read and save bookmarks without an AI key.")}
             onClick={() => {
               onClose();
               onOpenHandsFree?.("reading");
@@ -70,8 +71,8 @@ export function SkillsOverlay({
           />
           <ActionRow
             icon="skills"
-            title="Follow steps"
-            desc="Keep your place in a recipe or instructions."
+            title={t("Follow steps")}
+            desc={t("Keep your place in a recipe or instructions.")}
             onClick={() => {
               onClose();
               onOpenHandsFree?.("cooking");
@@ -79,44 +80,44 @@ export function SkillsOverlay({
           />
           <ActionRow
             icon="hand"
-            title="All activities & gestures"
-            desc="Music, setup, practice and your own poses."
+            title={t("All activities & gestures")}
+            desc={t("Music, setup, practice and your own poses.")}
             onClick={() => {
               onClose();
               onOpenHandsFree?.();
             }}
           />
         </Group>
-        <Group title="QR code">
-          <Field hint="Anyone who scans it gets this link or text.">
+        <Group title={t("QR code")}>
+          <Field hint={t("Anyone who scans it gets this link or text.")}>
             <div className="sp-inline">
               <input
                 className="sp-input"
                 value={qrText}
-                placeholder="Link or text"
+                placeholder={t("Link or text")}
                 onChange={(e) => setQrText(e.target.value)}
                 onKeyDown={(e) => e.key === "Enter" && makeQr()}
-                aria-label="QR code contents"
+                aria-label={t("QR code contents")}
               />
               <button type="button" className="sp-btn" onClick={makeQr} disabled={!qrText.trim()}>
-                Make
+                {t("Make")}
               </button>
             </div>
           </Field>
           {qr && (
             <div className="sp-field skill-qr">
-              <img src={qr.imageUrl} alt={`QR code for ${qr.text}`} width="200" height="200" />
+              <img src={qr.imageUrl} alt={t("QR code for {text}", { text: qr.text })} width="200" height="200" />
               <span className="sp-desc">{qr.text}</span>
             </div>
           )}
         </Group>
 
         {IS_MOBILE && (
-          <Group title="Clipboard">
+          <Group title={t("Clipboard")}>
             <ActionRow
               icon="clipboard"
-              title="Read clipboard"
-              desc="Shows the last thing you copied."
+              title={t("Read clipboard")}
+              desc={t("Shows the last thing you copied.")}
               onClick={async () => setClip(await run({ type: "clipboard" }))}
             />
             {clip && (
@@ -131,7 +132,7 @@ export function SkillsOverlay({
 
         {!IS_MOBILE && (
           <>
-            <Group title="Recording">
+            <Group title={t("Recording")}>
               {[
                 ["audio", "Microphone"],
                 ["video", "Webcam"],
@@ -139,24 +140,24 @@ export function SkillsOverlay({
               ].map(([media, label]) => (
                 <Toggle
                   key={media}
-                  label={label}
+                  label={t(label)}
                   checked={Boolean(recordings[media])}
                   onChange={(on) => runAction({ type: "record", media, do: on ? "start" : "stop" })}
                 />
               ))}
               <div className="sp-field">
                 <span className="sp-desc">
-                  Runs until you switch it off. Saved to your Jarvis storage folder.
+                  {t("Runs until you switch it off. Saved to your Jirius storage folder.")}
                 </span>
               </div>
             </Group>
-            <Group title="Quick tools">
+            <Group title={t("Quick tools")}>
               <ActionRow
                 icon="camera"
-                title="Take a screenshot"
+                title={t("Take a screenshot")}
                 onClick={() => run({ type: "screenshot" })}
               />
-              <Field label="List an approved folder">
+              <Field label={t("List an approved folder")}>
                 <div className="sp-inline">
                   <input
                     className="sp-input sp-mono"
@@ -171,17 +172,17 @@ export function SkillsOverlay({
                     disabled={!dirPath.trim()}
                     onClick={listDir}
                   >
-                    List
+                    {t("List")}
                   </button>
                 </div>
               </Field>
             </Group>
-            <Group title="Folders JARVIS can read">
-              <Field hint="It can list these and read files inside, asking you each time. It can never run, write, move or delete anything.">
+            <Group title={t("Folders Jirius can read")}>
+              <Field hint={t("It can list these and read files inside, asking you each time. It can never run, write, move or delete anything.")}>
                 <div className="dirlist">
                   {allowedDirs.length === 0 && (
-                    <StateMessage variant="empty" icon="folder" title="No folders yet">
-                      Add one to let JARVIS read files from it.
+                    <StateMessage variant="empty" icon="folder" title={t("No folders yet")}>
+                      {t("Add one to let Jirius read files from it.")}
                     </StateMessage>
                   )}
                   {allowedDirs.map((d) => (
@@ -191,7 +192,7 @@ export function SkillsOverlay({
                       </span>
                       <button
                         className="dirlist-rm"
-                        aria-label={`Remove ${d}`}
+                        aria-label={t("Remove {path}", { path: d })}
                         onClick={() => onSaveDirs(allowedDirs.filter((x) => x !== d))}
                       >
                         <Icon name="close" size={14} />
@@ -208,7 +209,7 @@ export function SkillsOverlay({
                     onKeyDown={(e) => e.key === "Enter" && addDir()}
                   />
                   <button type="button" className="sp-btn" onClick={addDir}>
-                    Add
+                    {t("Add")}
                   </button>
                 </div>
               </Field>
@@ -379,9 +380,13 @@ const CAPABILITIES = [
   { group: "Apps", items: ["Spotify: play, pause, next, previous, play a song"] },
 ];
 
-// Everything an item says, for the search box.
-const capText = (it) =>
-  (typeof it === "string" ? it : [it.t, it.say, it.note].filter(Boolean).join(" ")).toLowerCase();
+// Everything an item says, for the search box — both the English source and its Persian
+// rendering, so a Persian query finds an item described in English.
+const capText = (it) => {
+  const fields = typeof it === "string" ? [it] : [it.t, it.say, it.note].filter(Boolean);
+  return fields.map((s) => `${s}\n${t(s)}`).join(" ").toLowerCase();
+};
+const groupText = (g) => `${g}\n${t(g)}`.toLowerCase();
 
 /** Ideas. On a phone your routines live here too: the home shows two of them to run. */
 export function CapabilitiesOverlay({ open, onClose, onTry, status, runAction, onSend }) {
@@ -391,7 +396,7 @@ export function CapabilitiesOverlay({ open, onClose, onTry, status, runAction, o
   const caps = q
     ? all
         .map((c) =>
-          c.group.toLowerCase().includes(q)
+          groupText(c.group).includes(q)
             ? c
             : { ...c, items: c.items.filter((it) => capText(it).includes(q)) },
         )
@@ -400,8 +405,8 @@ export function CapabilitiesOverlay({ open, onClose, onTry, status, runAction, o
   return (
     <Sheet
       open={open}
-      title={IS_MOBILE ? "Ideas" : "Capabilities"}
-      sub="Things you can ask, in plain words, by voice or in chat"
+      title={IS_MOBILE ? t("Ideas") : t("Capabilities")}
+      sub={t("Things you can ask, in plain words, by voice or in chat")}
       onClose={onClose}
     >
       <div className="sp-sheet">
@@ -411,8 +416,8 @@ export function CapabilitiesOverlay({ open, onClose, onTry, status, runAction, o
             type="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search what JARVIS can do…"
-            aria-label="Search capabilities"
+            placeholder={t("Search what Jirius can do…")}
+            aria-label={t("Search capabilities")}
           />
         </label>
         {!q && IS_MOBILE && runAction && (
@@ -421,28 +426,28 @@ export function CapabilitiesOverlay({ open, onClose, onTry, status, runAction, o
           </div>
         )}
         {!q && onTry && IS_MOBILE && (
-          <p className="sp-lede">Tap an example to put it in the chat box.</p>
+          <p className="sp-lede">{t("Tap an example to put it in the chat box.")}</p>
         )}
         {caps.length === 0 && (
           <div className="sp-none">
-            <span>Nothing matches “{query}”.</span>
+            <span>{t("Nothing matches “{query}”.", { query })}</span>
             {onTry && (
               <button type="button" className="btn btn--sm" onClick={() => onTry(query.trim())}>
                 <Icon name="send" size={13} />
-                Ask JARVIS anyway
+                {t("Ask Jirius anyway")}
               </button>
             )}
           </div>
         )}
         {caps.map((c) => (
-          <Group key={c.group} title={c.group}>
+          <Group key={c.group} title={t(c.group)}>
             {c.items.map((it) => {
               const item = typeof it === "string" ? { t: it } : it;
               const body = (
                 <>
-                  <span className="sp-label">{item.t}</span>
-                  {item.say && <span className="cap-say">“{item.say}”</span>}
-                  {item.note && <span className="sp-desc">{item.note}</span>}
+                  <span className="sp-label">{t(item.t)}</span>
+                  {item.say && <span className="cap-say">“{t(item.say)}”</span>}
+                  {item.note && <span className="sp-desc">{t(item.note)}</span>}
                 </>
               );
               return item.say && onTry ? (
@@ -450,8 +455,8 @@ export function CapabilitiesOverlay({ open, onClose, onTry, status, runAction, o
                   type="button"
                   key={item.t}
                   className="sp-field cap-row"
-                  onClick={() => onTry(item.say)}
-                  aria-label={`${item.t}. Try: ${item.say}`}
+                  onClick={() => onTry(t(item.say))}
+                  aria-label={t("{label}. Try: {say}", { label: t(item.t), say: t(item.say) })}
                 >
                   <span className="cap-text">{body}</span>
                   <Icon name="chat" size={18} className="cap-go" />
@@ -478,14 +483,14 @@ const MEM_KINDS = [
     kind: "fact",
     label: "About you",
     color: "var(--ac)",
-    note: "JARVIS reads these before every reply.",
+    note: "Jirius reads these before every reply.",
   },
   {
     key: "playbooks",
     kind: "playbook",
     label: "Playbooks",
     color: "#6ee7a8",
-    note: "Step-by-step recipes JARVIS learned for tasks. Not your routines: those are on the home screen. A playbook runs on its own only after three verified successes.",
+    note: "Step-by-step recipes Jirius learned for tasks. Not your routines: those are on the home screen. A playbook runs on its own only after three verified successes.",
   },
   {
     key: "conversations",
@@ -502,7 +507,7 @@ const MEM_KINDS = [
           kind: "phrasing",
           label: "Learned phrasings",
           color: "#e8b86e",
-          note: "Ways you say a quick command that JARVIS learned from its AI model's answers. Once the model has answered one the same way twice, it runs instantly with no model. Forget one if it does the wrong thing.",
+          note: "Ways you say a quick command that Jirius learned from its AI model's answers. Once the model has answered one the same way twice, it runs instantly with no model. Forget one if it does the wrong thing.",
         },
       ]
     : []),
@@ -527,7 +532,7 @@ function memDate(ts) {
   if (!ts) return "";
   const d = new Date(ts);
   const sameYear = d.getFullYear() === new Date().getFullYear();
-  return d.toLocaleDateString([], {
+  return d.toLocaleDateString(getLanguage() === "fa" ? "fa-IR" : "en-GB", {
     month: "short",
     day: "numeric",
     ...(sameYear ? {} : { year: "numeric" }),
@@ -603,7 +608,7 @@ export function MemoryOverlay({
       }}
       onBlur={() => armed === id && setArmed(null)}
     >
-      {armed === id ? "Confirm" : label}
+      {armed === id ? t("Confirm") : t(label)}
     </button>
   );
   const remember = (e) => {
@@ -634,12 +639,12 @@ export function MemoryOverlay({
   return (
     <div className={`memx ${open ? "open" : ""}`} aria-hidden={!open}>
       <div className="memx-scrim" onClick={onClose} />
-      <section className="memx-panel" role="dialog" aria-label="Memory">
+      <section className="memx-panel" role="dialog" aria-label={t("Memory")}>
         <header className="memx-hd">
           <div className="memx-hd-txt">
-            <span className="memx-kicker">MEMORY</span>
-            <h2 className="memx-title">{IS_MOBILE ? "Memory" : "What JARVIS knows"}</h2>
-            <p className="memx-loc">Kept on this phone and your paired PC.</p>
+            <span className="memx-kicker">{t("MEMORY")}</span>
+            <h2 className="memx-title">{IS_MOBILE ? t("Memory") : t("What Jirius knows")}</h2>
+            <p className="memx-loc">{t("Kept on this phone and your paired PC.")}</p>
           </div>
           <div className="memx-hd-tools">
             <label className="memx-search">
@@ -648,11 +653,11 @@ export function MemoryOverlay({
                 type="search"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="Search memory…"
-                aria-label="Search memory"
+                placeholder={t("Search memory…")}
+                aria-label={t("Search memory")}
               />
             </label>
-            <button className="memx-close" onClick={onClose} aria-label="Close memory">
+            <button className="memx-close" onClick={onClose} aria-label={t("Close memory")}>
               <Icon name="close" size={18} />
             </button>
           </div>
@@ -679,12 +684,12 @@ export function MemoryOverlay({
             {/* Before the first snapshot `now` is 0 and t0 a day before the epoch,
                 which printed "Dec 31, 1969". */}
             <span>{memDate(now && t0)}</span>
-            <span>Today</span>
+            <span>{t("Today")}</span>
           </div>
         </div>
 
         <div className="memx-body">
-          <nav className="memx-nav" aria-label="Memory sections">
+          <nav className="memx-nav" aria-label={t("Memory sections")}>
             {MEM_KINDS.map((k) => (
               <button
                 key={k.key}
@@ -694,7 +699,7 @@ export function MemoryOverlay({
                 style={{ "--kc": k.color }}
               >
                 <span className="memx-sw" />
-                <span className="memx-navl">{k.label}</span>
+                <span className="memx-navl">{t(k.label)}</span>
                 <span className="memx-count">
                   {!memory
                     ? "–"
@@ -705,20 +710,21 @@ export function MemoryOverlay({
               </button>
             ))}
             <p className="memx-navnote">
-              Forgetting is permanent. You can also say “forget that…”.
+              {t("Forgetting is permanent. You can also say “forget that…”.")}
             </p>
           </nav>
 
           <div className="memx-main" ref={mainRef}>
             {IS_MOBILE && (
               <p className="memx-lede">
-                What JARVIS knows. Facts and routines are shared with your paired PC, and forgetting
-                one there or here is permanent on both.
+                {t(
+                  "What Jirius knows. Facts and routines are shared with your paired PC, and forgetting one there or here is permanent on both.",
+                )}
               </p>
             )}
             <div className="memx-sec-hd">
-              <h3>{cur.label}</h3>
-              <p>{cur.note}</p>
+              <h3>{t(cur.label)}</h3>
+              <p>{t(cur.note)}</p>
             </div>
 
             {tab === "facts" && !q && (
@@ -726,12 +732,12 @@ export function MemoryOverlay({
                 <input
                   value={draft}
                   onChange={(e) => setDraft(e.target.value)}
-                  aria-label="New fact"
-                  placeholder="Something JARVIS should always know — e.g. I'm vegetarian"
+                  aria-label={t("New fact")}
+                  placeholder={t("Something Jirius should always know — e.g. I'm vegetarian")}
                   maxLength={300}
                 />
                 <button type="submit" disabled={!draft.trim()}>
-                  Remember
+                  {t("Remember")}
                 </button>
               </form>
             )}
@@ -746,26 +752,32 @@ export function MemoryOverlay({
                   }}
                 />
                 <span>
-                  Each night, keep what&apos;s worth remembering from your chats (your own words
-                  only, up to five facts)
+                  {t(
+                    "Each night, keep what's worth remembering from your chats (your own words only, up to five facts)",
+                  )}
                 </span>
               </label>
             )}
 
             {tab === "conversations" && currentCount > 0 && !q && (
               <div className="memx-row memx-row--current">
-                <span className="memx-text">This conversation</span>
-                <span className="memx-meta">{currentCount} messages</span>
+                <span className="memx-text">{t("This conversation")}</span>
+                <span className="memx-meta">
+                  {t("{n} messages", { n: currentCount })}
+                </span>
                 <button type="button" className="memx-open" onClick={onOpenChat}>
-                  Open
+                  {t("Open")}
                 </button>
               </div>
             )}
 
-            {!memory && <p className="memx-empty">Reading memory…</p>}
+            {!memory && <p className="memx-empty">{t("Reading memory…")}</p>}
             {memory && q && list.length === 0 && (
               <p className="memx-empty">
-                Nothing in {cur.label.toLowerCase()} matches “{query}”.
+                {t("Nothing in {label} matches “{query}”.", {
+                  label: t(cur.label).toLowerCase(),
+                  query,
+                })}
                 {MEM_KINDS.filter((k) => k.key !== tab && hits[k.key]).map((k) => (
                   <button
                     key={k.key}
@@ -773,23 +785,23 @@ export function MemoryOverlay({
                     className="memx-jump"
                     onClick={() => pick(k.key)}
                   >
-                    {hits[k.key]} in {k.label}
+                    {t("{n} in {label}", { n: hits[k.key], label: t(k.label) })}
                   </button>
                 ))}
               </p>
             )}
             {memory && !q && list.length === 0 && (
               <p className="memx-empty">
-                {
+                {t(
                   {
-                    facts: "Nothing yet. Tell JARVIS “remember that…”, or add something above.",
+                    facts: "Nothing yet. Tell Jirius “remember that…”, or add something above.",
                     playbooks: "No playbooks. Teach one by saying “learn a playbook called…”.",
                     conversations:
                       "No saved chats. Starting a new chat saves the current one here.",
                     phrasings:
-                      "Nothing learned yet. When the AI model answers a quick command said your own way, JARVIS notes it here.",
-                  }[tab]
-                }
+                      "Nothing learned yet. When the AI model answers a quick command said your own way, Jirius notes it here.",
+                  }[tab],
+                )}
               </p>
             )}
 
@@ -811,13 +823,15 @@ export function MemoryOverlay({
                     <div className="memx-card">
                       <div className="memx-row">
                         <span className="memx-name">{p.name}</span>
-                        <span className="memx-badge">{PLAYBOOK_STATUS[p.status] || p.status}</span>
+                        <span className="memx-badge">
+                          {t(PLAYBOOK_STATUS[p.status] || p.status)}
+                        </span>
                         <span className="memx-meta">{memDate(p.ts)}</span>
                         {forgetBtn("playbook", p.id, "Remove")}
                       </div>
                       {p.triggers.length > 0 && (
                         <div className="memx-trig">
-                          <span>When you say</span>
+                          <span>{t("When you say")}</span>
                           {p.triggers.map((t) => (
                             <em key={t}>{t}</em>
                           ))}
@@ -835,7 +849,7 @@ export function MemoryOverlay({
                       <span className="memx-text">
                         “{p.said}” → {p.does}
                       </span>
-                      <span className="memx-badge">{p.learned ? "Learned" : "Seen once"}</span>
+                      <span className="memx-badge">{p.learned ? t("Learned") : t("Seen once")}</span>
                       <span className="memx-meta">{memDate(p.ts)}</span>
                       {forgetBtn("phrasing", p.id)}
                     </div>
@@ -848,7 +862,7 @@ export function MemoryOverlay({
                     <div className="memx-row">
                       <span className="memx-text">{c.title}</span>
                       <span className="memx-meta">
-                        {c.count} messages · {memDate(c.ts)}
+                        {t("{n} messages", { n: c.count })} · {memDate(c.ts)}
                       </span>
                       {forgetBtn("conversation", c.id, "Delete")}
                       <button
@@ -856,7 +870,7 @@ export function MemoryOverlay({
                         className="memx-open"
                         onClick={() => onOpenConversation(c.id)}
                       >
-                        Open
+                        {t("Open")}
                       </button>
                     </div>
                   </li>
@@ -873,9 +887,9 @@ export function MemoryOverlay({
 /** "WIFI" / "4G" / "OFFLINE" … from deviceTelemetry → a readout for the Wi-Fi row. */
 function networkReadout(label) {
   if (!label) return null;
-  if (label === "WIFI") return { text: "On Wi-Fi", tone: "on" };
-  if (/^[2-5]G$/.test(label)) return { text: `On ${label}`, tone: "on" };
-  if (label === "OFFLINE") return { text: "Offline", tone: "warn" };
+  if (label === "WIFI") return { text: t("On Wi-Fi"), tone: "on" };
+  if (/^[2-5]G$/.test(label)) return { text: t("On {net}", { net: label }), tone: "on" };
+  if (label === "OFFLINE") return { text: t("Offline"), tone: "warn" };
   return null;
 }
 
@@ -893,22 +907,32 @@ export function PowerOverlay({ open, onClose, runAction, d = {}, appControlOn, o
 
   if (!IS_MOBILE) {
     return (
-      <Sheet open={open} title="Power" sub="Lock, sleep, restart…" onClose={onClose}>
+      <Sheet
+        open={open}
+        title={t("Power")}
+        sub={t("Lock, sleep, restart…")}
+        onClose={onClose}
+      >
         <div className="sp-sheet">
-          <Group title="This PC">
-            <ActionRow icon="lock" title="Lock" onClick={() => power("lock")} />
-            <ActionRow icon="moon" title="Sleep" onClick={() => power("sleep")} />
+          <Group title={t("This PC")}>
+            <ActionRow icon="lock" title={t("Lock")} onClick={() => power("lock")} />
+            <ActionRow icon="moon" title={t("Sleep")} onClick={() => power("sleep")} />
           </Group>
-          <Group title="Asks before it runs">
-            <ActionRow icon="restart" title="Restart" onClick={() => power("restart")} />
+          <Group title={t("Asks before it runs")}>
+            <ActionRow icon="restart" title={t("Restart")} onClick={() => power("restart")} />
             <ActionRow
               icon="moon"
-              title="Hibernate"
-              desc="Saves your session, then powers off."
+              title={t("Hibernate")}
+              desc={t("Saves your session, then powers off.")}
               onClick={() => power("hibernate")}
             />
-            <ActionRow icon="logout" title="Log off" onClick={() => power("logoff")} />
-            <ActionRow icon="power" title="Shut down" danger onClick={() => power("shutdown")} />
+            <ActionRow icon="logout" title={t("Log off")} onClick={() => power("logoff")} />
+            <ActionRow
+              icon="power"
+              title={t("Shut down")}
+              danger
+              onClick={() => power("shutdown")}
+            />
           </Group>
         </div>
       </Sheet>
@@ -921,17 +945,22 @@ export function PowerOverlay({ open, onClose, runAction, d = {}, appControlOn, o
     pct == null
       ? null
       : {
-          text: `${Math.round(pct)}%${d.charging ? ", charging" : ""}`,
+          text: `${Math.round(pct)}%${d.charging ? `, ${t("charging")}` : ""}`,
           tone: pct < 20 && !d.charging ? "warn" : "on",
         };
 
   return (
-    <Sheet open={open} title="Device" sub="Wi-Fi, sound, battery and app control" onClose={onClose}>
+    <Sheet
+      open={open}
+      title={t("Device")}
+      sub={t("Wi-Fi, sound, battery and app control")}
+      onClose={onClose}
+    >
       <div className="sp-sheet">
-        <Group title="Connections">
+        <Group title={t("Connections")}>
           <ActionRow
             icon="wifi"
-            title="Wi-Fi"
+            title={t("Wi-Fi")}
             readout={net?.text}
             tone={net?.tone}
             leaves
@@ -939,16 +968,16 @@ export function PowerOverlay({ open, onClose, runAction, d = {}, appControlOn, o
           />
           <ActionRow
             icon="bluetooth"
-            title="Bluetooth"
+            title={t("Bluetooth")}
             leaves
             onClick={() => openSettings("bluetooth")}
           />
         </Group>
-        <Group title="Sound">
+        <Group title={t("Sound")}>
           <ActionRow
             icon="volumeOff"
-            title="Mute media"
-            desc="Sets music and video volume to zero. Calls and alarms still ring."
+            title={t("Mute media")}
+            desc={t("Sets music and video volume to zero. Calls and alarms still ring.")}
             onClick={async () => setNote(await runAction({ type: "power", command: "mute" }))}
           />
           {note?.summary && (
@@ -960,27 +989,27 @@ export function PowerOverlay({ open, onClose, runAction, d = {}, appControlOn, o
           )}
           <ActionRow
             icon="volume"
-            title="Sound settings"
+            title={t("Sound settings")}
             leaves
             onClick={() => openSettings("sound")}
           />
         </Group>
-        <Group title="Battery">
+        <Group title={t("Battery")}>
           <ActionRow
             icon="battery"
-            title="Battery settings"
+            title={t("Battery settings")}
             readout={battery?.text}
             tone={battery?.tone}
             leaves
             onClick={() => openSettings("battery")}
           />
         </Group>
-        <Group title="Phone">
+        <Group title={t("Phone")}>
           <ActionRow
             icon="hand"
-            title="App control"
-            desc="Lets JARVIS tap and type in other apps. Turn on JARVIS in Accessibility."
-            readout={appControlOn == null ? undefined : appControlOn ? "On" : "Off"}
+            title={t("App control")}
+            desc={t("Lets Jirius tap and type in other apps. Turn on Jirius in Accessibility.")}
+            readout={appControlOn == null ? undefined : appControlOn ? t("On") : t("Off")}
             tone={appControlOn ? "on" : "warn"}
             leaves
             onClick={() => {
@@ -991,13 +1020,13 @@ export function PowerOverlay({ open, onClose, runAction, d = {}, appControlOn, o
           />
           <ActionRow
             icon="settings"
-            title="All settings"
+            title={t("All settings")}
             leaves
             onClick={() => openSettings("settings")}
           />
         </Group>
         <p className="sp-desc sp-sheet-note">
-          Android doesn&apos;t let apps shut down or restart the phone.
+          {t("Android doesn't let apps shut down or restart the phone.")}
         </p>
       </div>
     </Sheet>
@@ -1009,6 +1038,7 @@ export function PowerOverlay({ open, onClose, runAction, d = {}, appControlOn, o
 // changes (useWebSocket replaces just that entry), so finalized messages skip both
 // re-render and ResponseRenderer's re-parse. runAction is a stable useCallback.
 const AGENT_SAYS = { handover: "hands this to", ask: "asks", answer: "answers" };
+const agentSays = (kind) => t(AGENT_SAYS[kind] || "→");
 
 // One agent talking to another (brain/agents.ts agentMessage): the phone handing work
 // to the PC's agents and what they hand back, in both agents' colours.
@@ -1018,7 +1048,8 @@ function AgentMessage({ m }) {
   const who = (a) => (
     <span className="agentmsg-who" style={{ "--agent": a.color }}>
       <span className="agent-dot" aria-hidden="true" />
-      {a.name} agent{a.pc && a.id !== "research" ? " (PC)" : ""}
+      {t("{name} agent", { name: a.name })}
+      {a.pc && a.id !== "research" ? t(" (PC)") : ""}
     </span>
   );
   return (
@@ -1028,7 +1059,7 @@ function AgentMessage({ m }) {
     >
       <div className="agentmsg-hd">
         {who(from)}
-        <span className="agentmsg-says">{AGENT_SAYS[m.kind] || "→"}</span>
+        <span className="agentmsg-says">{agentSays(m.kind)}</span>
         {who(to)}
       </div>
       <div className="cv-bubble agentmsg-bubble">
@@ -1059,17 +1090,17 @@ const ChatMessage = memo(function ChatMessage({
   const user = m.role === "user";
   return (
     <div className={`cv-msg cv-msg--${user ? "user" : "jarvis"} cv-msg--${pos}`}>
-      <span className="sp-sr">{user ? "You:" : "JARVIS:"}</span>
+      <span className="sp-sr">{user ? t("You:") : t("Jirius:")}</span>
       {!user && pos === "start" && (
         <div className="cv-who" aria-hidden="true">
           <span className="cv-orb" />
-          JARVIS
+          Jirius
         </div>
       )}
       <div className={`cv-bubble${m.streaming ? " cv-bubble--live" : ""}`}>
         {user ? (
           <>
-            {m.image && <img className="cv-photo" src={m.image} alt="Attached photo" />}
+            {m.image && <img className="cv-photo" src={m.image} alt={t("Attached photo")} />}
             {m.text}
           </>
         ) : (
@@ -1081,7 +1112,9 @@ const ChatMessage = memo(function ChatMessage({
               onStopTask={onStopTask}
             />
             {m.activityUnavailable && (
-              <p className="chat-tools-overview">Saved tool activity is no longer available.</p>
+              <p className="chat-tools-overview">
+                {t("Saved tool activity is no longer available.")}
+              </p>
             )}
             <ResponseRenderer text={m.text} actions={m.actions} runAction={runAction} />
           </>
@@ -1090,9 +1123,13 @@ const ChatMessage = memo(function ChatMessage({
       {!user && onSetupProvider && (
         <div className="cv-provider-setup">
           <button type="button" className="sp-btn sp-btn--primary" onClick={onSetupProvider}>
-            Set up an AI provider
+            {t("Set up an AI provider")}
           </button>
-          <p>Your conversation stays here. Close Settings to return, then resend your request.</p>
+          <p>
+            {t(
+              "Your conversation stays here. Close Settings to return, then resend your request.",
+            )}
+          </p>
         </div>
       )}
       {!user && !m.streaming && m.text && onCopy && (
@@ -1100,10 +1137,10 @@ const ChatMessage = memo(function ChatMessage({
           type="button"
           className="cv-copy"
           onClick={() => onCopy(m.text)}
-          aria-label="Copy reply"
+          aria-label={t("Copy reply")}
         >
           <Icon name="copy" size={14} />
-          Copy
+          {t("Copy")}
         </button>
       )}
     </div>
@@ -1123,23 +1160,24 @@ function chatPos(messages, i) {
 function timeAgo(ts) {
   if (!ts) return "";
   const s = Math.max(0, Math.floor(Date.now() / 1000 - ts));
-  if (s < 60) return "just now";
+  if (s < 60) return t("just now");
   const m = Math.floor(s / 60);
-  if (m < 60) return `${m} min ago`;
+  if (m < 60) return t("{n} min ago", { n: m });
   const h = Math.floor(m / 60);
-  if (h < 24) return `${h} h ago`;
+  if (h < 24) return t("{n} h ago", { n: h });
   const d = Math.floor(h / 24);
-  if (d < 7) return d === 1 ? "yesterday" : `${d} days ago`;
-  return `${Math.floor(d / 7)} wk ago`;
+  if (d < 7) return d === 1 ? t("yesterday") : t("{n} days ago", { n: d });
+  return t("{n} wk ago", { n: Math.floor(d / 7) });
 }
 
 // Starters for an empty chat: one tap sends it. The first three run at once with no AI
-// model (directCommands.ts).
+// model (directCommands.ts), so they stay English as the command and are labelled
+// in the current language (same pattern as PhoneHome's STARTERS).
 const STARTERS = [
-  "Turn on the flashlight",
-  "Set a timer for 5 minutes",
-  "Open YouTube",
-  "What can you do?",
+  { say: "Turn on the flashlight", label: "Turn on the flashlight" },
+  { say: "Set a timer for 5 minutes", label: "Set a timer for 5 minutes" },
+  { say: "Open YouTube", label: "Open YouTube" },
+  { say: "What can you do?", label: "What can you do?" },
 ];
 
 /** The agent row (brain/agents.ts): one chip per agent, each in its own colour; the PC's
@@ -1154,7 +1192,7 @@ export function AgentRow({ active = "auto", pcPaired, onPick }) {
       row.scrollLeft = Math.max(0, chip.offsetLeft - (row.clientWidth - chip.offsetWidth) / 2);
   }, [active]);
   return (
-    <div className="agent-row" role="radiogroup" aria-label="Agent" ref={rowRef}>
+    <div className="agent-row" role="radiogroup" aria-label={t("Agent")} ref={rowRef}>
       {agentsFor(pcPaired).map((a) => (
         <button
           key={a.id}
@@ -1163,7 +1201,7 @@ export function AgentRow({ active = "auto", pcPaired, onPick }) {
           aria-checked={active === a.id}
           className={`agent-chip${active === a.id ? " is-on" : ""}`}
           style={{ "--agent": a.color }}
-          title={`${a.hint} — or type @${a.handle}`}
+          title={t("{hint} — or type @{handle}", { hint: t(a.hint), handle: a.handle })}
           onClick={() => onPick?.(a.id)}
         >
           <span className="agent-dot" aria-hidden="true" />
@@ -1304,16 +1342,16 @@ export function ChatOverlay({
     messages.some((m) => m.streaming);
 
   const send = (text = draft) => {
-    const t = text.trim();
-    if (!t || busy) return;
-    onSend(t);
+    const body = text.trim();
+    if (!body || busy) return;
+    onSend(body);
     setDraft("");
   };
   const copy = useCallback(
     (text) => {
       navigator.clipboard
         ?.writeText(text)
-        .then(() => onNotify?.("Copied"))
+        .then(() => onNotify?.(t("Copied")))
         .catch(() => {});
     },
     [onNotify],
@@ -1327,16 +1365,16 @@ export function ChatOverlay({
     return (
       <Sheet
         open={open}
-        title="Recent chats"
+        title={t("Recent chats")}
         onClose={onClose}
         onBack={() => setHistOpen(false)}
-        backLabel="Conversation"
+        backLabel={t("Conversation")}
       >
         <div className="sp-sheet">
-          <h2 className="sp-page-title">Recent chats</h2>
+          <h2 className="sp-page-title">{t("Recent chats")}</h2>
           <button type="button" className="sp-btn cv-newchat" onClick={startNewChat}>
             <Icon name="plus" size={16} />
-            New chat
+            {t("New chat")}
           </button>
           {conversations.length > 0 && (
             <label className="sp-search">
@@ -1345,26 +1383,26 @@ export function ChatOverlay({
                 type="search"
                 value={histQuery}
                 onChange={(e) => setHistQuery(e.target.value)}
-                placeholder="Search saved chats…"
-                aria-label="Search saved chats"
+                placeholder={t("Search saved chats…")}
+                aria-label={t("Search saved chats")}
               />
             </label>
           )}
           {conversations.length === 0 ? (
-            <StateMessage variant="empty" icon="history" title="No saved chats yet">
-              Start a new chat and the current one is saved here.
+            <StateMessage variant="empty" icon="history" title={t("No saved chats yet")}>
+              {t("Start a new chat and the current one is saved here.")}
             </StateMessage>
           ) : shownConvs.length === 0 ? (
-            <p className="sp-none">No saved chat matches “{histQuery}”.</p>
+            <p className="sp-none">{t("No saved chat matches “{query}”.", { query: histQuery })}</p>
           ) : (
-            <Group title="Saved chats">
+            <Group title={t("Saved chats")}>
               {shownConvs.map((c) => (
                 <div key={c.id} className="sp-field cv-hist-row">
                   <button type="button" className="cv-hist-open" onClick={() => openConv(c.id)}>
                     <span className="sp-label">{c.title}</span>
                     <span className="sp-desc">
                       {timeAgo(c.ts)}
-                      {c.count ? `, ${c.count} message${c.count === 1 ? "" : "s"}` : ""}
+                      {c.count ? `, ${t("{n} messages", { n: c.count })}` : ""}
                     </span>
                   </button>
                   {/* Two taps, as on the desktop: a stray one can't lose a chat. */}
@@ -1373,8 +1411,8 @@ export function ChatOverlay({
                     className={`cv-hist-del${confirmDel === c.id ? " is-armed" : ""}`}
                     aria-label={
                       confirmDel === c.id
-                        ? `Tap again to delete “${c.title}”`
-                        : `Delete “${c.title}”`
+                        ? t("Tap again to delete “{title}”", { title: c.title })
+                        : t("Delete “{title}”", { title: c.title })
                     }
                     onClick={() => {
                       if (confirmDel !== c.id) return setConfirmDel(c.id);
@@ -1383,7 +1421,7 @@ export function ChatOverlay({
                     }}
                     onBlur={() => confirmDel === c.id && setConfirmDel(null)}
                   >
-                    {confirmDel === c.id ? "Delete?" : <Icon name="trash" size={17} />}
+                    {confirmDel === c.id ? t("Delete?") : <Icon name="trash" size={17} />}
                   </button>
                 </div>
               ))}
@@ -1396,7 +1434,7 @@ export function ChatOverlay({
               onClick={clearAll}
               onBlur={() => setConfirmClear(false)}
             >
-              {confirmClear ? "Tap again to delete all" : "Delete all saved chats"}
+              {confirmClear ? t("Tap again to delete all") : t("Delete all saved chats")}
             </button>
           )}
         </div>
@@ -1407,11 +1445,11 @@ export function ChatOverlay({
   return (
     <Sheet
       open={open}
-      title="Conversation"
+      title={t("Conversation")}
       sub={
         messages.length
-          ? `${messages.length} message${messages.length === 1 ? "" : "s"} in this chat`
-          : "A new chat"
+          ? t("{n} messages in this chat", { n: messages.length })
+          : t("A new chat")
       }
       onClose={onClose}
       className="sp--chat"
@@ -1423,8 +1461,8 @@ export function ChatOverlay({
               icon="talk"
               label={
                 conversationMode
-                  ? "Conversation mode on: short, natural replies"
-                  : "Conversation mode: short, natural replies"
+                  ? t("Conversation mode on: short, natural replies")
+                  : t("Conversation mode: short, natural replies")
               }
               pressed={Boolean(conversationMode)}
               onClick={() => onConversationMode(!conversationMode)}
@@ -1433,13 +1471,21 @@ export function ChatOverlay({
           {onToggleAgents && (
             <HeaderButton
               icon="route"
-              label={agentMode ? "Agents on: pick one below" : "Agents: pick who handles a request"}
+              label={
+                agentMode
+                  ? t("Agents on: pick one below")
+                  : t("Agents: pick who handles a request")
+              }
               pressed={agentMode}
               onClick={onToggleAgents}
             />
           )}
-          <HeaderButton icon="history" label="Recent chats" onClick={showHistory} />
-          <HeaderButton icon="plus" label="New chat (saves this one)" onClick={startNewChat} />
+          <HeaderButton icon="history" label={t("Recent chats")} onClick={showHistory} />
+          <HeaderButton
+            icon="plus"
+            label={t("New chat (saves this one)")}
+            onClick={startNewChat}
+          />
         </>
       }
       footer={
@@ -1460,8 +1506,8 @@ export function ChatOverlay({
                 <button
                   type="button"
                   className="cv-attach"
-                  aria-label={IS_MOBILE ? "Attach a photo or file" : "Attach an image or document"}
-                  title={IS_MOBILE ? "Attach a photo or file" : "Attach an image or document"}
+                  aria-label={t(IS_MOBILE ? "Attach a photo or file" : "Attach an image or document")}
+                  title={t(IS_MOBILE ? "Attach a photo or file" : "Attach an image or document")}
                   disabled={busy}
                   onClick={() => fileRef.current?.click()}
                 >
@@ -1484,16 +1530,16 @@ export function ChatOverlay({
               }}
               placeholder={
                 agentMode && activeAgent !== "auto"
-                  ? `Message the ${agentById(activeAgent).name} agent`
-                  : "Message JARVIS (@ for agents)"
+                  ? t("Message the {name} agent", { name: agentById(activeAgent).name })
+                  : t("Message Jirius (@ for agents)")
               }
-              aria-label="Message JARVIS"
+              aria-label={t("Message Jirius")}
             />
             {busy && onStop ? (
               <button
                 type="button"
                 className="cv-send cv-send--stop"
-                aria-label="Stop"
+                aria-label={t("Stop")}
                 onClick={onStop}
               >
                 <Icon name="stop" size={18} />
@@ -1503,7 +1549,7 @@ export function ChatOverlay({
               <button
                 type="button"
                 className={`cv-send ${status === "listening" ? "cv-send--listening" : ""}`}
-                aria-label={status === "listening" ? "Stop and send" : "Talk"}
+                aria-label={status === "listening" ? t("Stop and send") : t("Talk")}
                 onClick={onListen}
               >
                 <Icon name={status === "listening" ? "stop" : "mic"} size={19} />
@@ -1512,7 +1558,7 @@ export function ChatOverlay({
               <button
                 type="button"
                 className="cv-send"
-                aria-label="Send"
+                aria-label={t("Send")}
                 disabled={!draft.trim()}
                 onClick={() => send()}
               >
@@ -1550,17 +1596,22 @@ export function ChatOverlay({
                 <span className="cv-hero" aria-hidden="true">
                   <span className="cv-orb cv-orb--hero" />
                 </span>
-                <p className="cv-empty-title">Standing by, sir.</p>
+                <p className="cv-empty-title">{t("Standing by, sir.")}</p>
               </>
             )}
             <p className="sp-desc">
-              Ask me anything — type below, tap the mic, or say “Hey Jarvis”.
+              {t("Ask me anything — type below, tap the mic, or say “Hey Jarvis”.")}
             </p>
             <div className="cv-starters">
-              {STARTERS.map((t) => (
-                <button key={t} type="button" className="cv-starter" onClick={() => send(t)}>
+              {STARTERS.map((s) => (
+                <button
+                  key={s.say}
+                  type="button"
+                  className="cv-starter"
+                  onClick={() => send(s.say)}
+                >
                   <Icon name="chevRight" size={14} />
-                  {t}
+                  {t(s.label)}
                 </button>
               ))}
             </div>
@@ -1570,10 +1621,10 @@ export function ChatOverlay({
           <div
             className={`cv-msg cv-msg--jarvis ${messages.at(-1)?.role === "jarvis" ? "cv-msg--cont" : "cv-msg--start"}`}
           >
-            <span className="sp-sr">JARVIS is thinking</span>
+            <span className="sp-sr">{t("Jirius is thinking")}</span>
             <div className="cv-typing" aria-hidden="true">
               <span className="cv-orb cv-orb--live" />
-              <span className="cv-typing-label">Thinking</span>
+              <span className="cv-typing-label">{t("Thinking")}</span>
               <span className="cv-dots">
                 <i />
                 <i />
@@ -1585,7 +1636,7 @@ export function ChatOverlay({
         {!atBottom && (
           <button type="button" className="cv-jump" onClick={jumpToLatest}>
             <Icon name="arrowDown" size={15} />
-            Latest
+            {t("Latest")}
           </button>
         )}
       </div>
