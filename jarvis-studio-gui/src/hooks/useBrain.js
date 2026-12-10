@@ -300,6 +300,7 @@ export function useBrain() {
       calendar_sync: stored.calendarSync !== false,
       pc_commands: stored.pcCommands !== false,
       agent_mode: stored.agentMode === true,
+      language: cfg.language,
       wa_mode: WA_MODES.has(stored.waMode) ? stored.waMode : "off",
       wa_allowed: typeof stored.waAllowed === "string" ? stored.waAllowed : "",
       wa_access: waAccess,

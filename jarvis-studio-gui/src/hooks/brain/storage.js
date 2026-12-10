@@ -12,6 +12,7 @@ import { resolveBrainConfig } from "../../brain/resolveConfig";
 import { normMac, tvAddresses } from "../../brain/remote/tv";
 import { isDead as isModelDead } from "../../brain/providers/catalog";
 import { loadAndAccumulateLegacyConfig, savePublicConfig } from "../../brain/configSecrets";
+import { languageFromStored } from "../../brain/language";
 
 const CONFIG_KEY = "jarvis.android.config.v1";
 const PC_KEY = "jarvis.android.pc.v1";
@@ -165,6 +166,8 @@ export function toBrainConfig(stored) {
   return {
     ...cfg,
     conversationMode: Boolean(stored.conversationMode),
+    // Jirius defaults to Persian; an absent/legacy value is Persian, never English.
+    language: languageFromStored(stored),
     // Absent means on: mirroring is the default, opting out is the deliberate act.
     calendarSync: stored.calendarSync !== false,
     // Same convention — falling back to a working model is the default.

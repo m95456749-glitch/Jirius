@@ -7,6 +7,7 @@
  */
 
 import { coreCall } from "./core";
+import { persianToEnglishCommand } from "./persianCommands";
 import type { Phrasing } from "./learnedPhrasings";
 import type { ResultStatus } from "./results";
 import type { ToolCall, ToolResult } from "./types";
@@ -29,7 +30,13 @@ export function directCommand(
   text: string,
   { tv = false, learned = [] }: DirectOptions = {},
 ): ToolCall | undefined {
-  return coreCall<ToolCall | null>("language.direct_command", text, tv, learned) ?? undefined;
+  const direct = coreCall<ToolCall | null>("language.direct_command", text, tv, learned);
+  if (direct) return direct;
+  // Jirius: a Persian request gets one more chance, translated to the English command it
+  // means. English (and a learned phrasing, matched above) is untouched.
+  const translated = persianToEnglishCommand(text);
+  if (translated === text) return undefined;
+  return coreCall<ToolCall | null>("language.direct_command", translated, tv, []) ?? undefined;
 }
 
 /**
@@ -43,7 +50,11 @@ export function directChain(
   text: string,
   { tv = false, learned = [] }: DirectOptions = {},
 ): ToolCall[] | undefined {
-  return coreCall<ToolCall[] | null>("language.direct_chain", text, tv, learned) ?? undefined;
+  const chain = coreCall<ToolCall[] | null>("language.direct_chain", text, tv, learned);
+  if (chain) return chain;
+  const translated = persianToEnglishCommand(text);
+  if (translated === text) return undefined;
+  return coreCall<ToolCall[] | null>("language.direct_chain", translated, tv, []) ?? undefined;
 }
 
 /** One step of a chain in words ("turn Do Not Disturb on", "set an alarm for 7:30 AM"):

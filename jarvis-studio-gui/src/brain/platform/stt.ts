@@ -7,6 +7,12 @@
 import { platformFetch, withRetry } from "../tools/httpClient";
 import { bytesToBase64 } from "../tools/base64";
 import { splitKeys } from "../resolveConfig";
+import {
+  DEFAULT_LANGUAGE,
+  speechLanguageTag,
+  whisperLanguageCode,
+  type AppLanguage,
+} from "../language";
 
 const GROQ_STT_URL = "https://api.groq.com/openai/v1/audio/transcriptions";
 // Full v3, not turbo: Groq lists 10.3% vs 12% WER, and both return a few-second
@@ -15,6 +21,8 @@ const WHISPER_MODEL = "whisper-large-v3";
 // Biases spelling/vocabulary toward assistant commands. Whisper can echo its prompt
 // on near-silence, so isNoiseTranscript() screens an exact echo.
 const WHISPER_PROMPT = "Hey JARVIS, a voice command for a phone assistant.";
+// The same nudge in Persian, so a fa-IR request is transcribed with Persian vocabulary.
+const WHISPER_PROMPT_FA = "یک دستور به فارسی برای دستیار صوتی.";
 
 /** The first recording container the WebView supports (Whisper accepts all). */
 function pickRecordMime(): string {
@@ -193,7 +201,8 @@ export class MicRecorder {
 export async function transcribeWithGroq(
   blob: Blob,
   groqKey: string,
-  prompt = WHISPER_PROMPT,
+  prompt: string | undefined,
+  language: AppLanguage = DEFAULT_LANGUAGE,
 ): Promise<string> {
   const type = blob.type || "";
   const ext = type.includes("wav") ? "wav" : type.includes("mp4") ? "m4a" : "webm";
@@ -201,7 +210,7 @@ export async function transcribeWithGroq(
   form.append("file", blob, `speech.${ext}`);
   form.append("model", WHISPER_MODEL);
   form.append("response_format", "json");
-  form.append("language", "en");
+  form.append("language", whisperLanguageCode(language));
   form.append("temperature", "0");
   if (prompt) form.append("prompt", prompt);
 
@@ -224,6 +233,7 @@ export async function transcribeWithVertex(
   blob: Blob,
   saJson: string,
   region = "us-central1",
+  language: AppLanguage = DEFAULT_LANGUAGE,
 ): Promise<string> {
   // Import dynamically to avoid circular deps at module load time
   const { getAccessToken, extractProjectId } = await import("../providers/vertexAuth");
@@ -238,7 +248,7 @@ export async function transcribeWithVertex(
     config: {
       autoDecodingConfig: {},
       model: "chirp_2",
-      languageCodes: ["en-US"],
+      languageCodes: [speechLanguageTag(language)],
       features: { enableAutomaticPunctuation: true },
     },
     content: audioBase64,
@@ -288,12 +298,16 @@ export async function transcribeWithVertex(
  */
 export async function transcribe(
   blob: Blob,
-  keys: { groqKey?: string; vertexSaJson?: string; prompt?: string },
+  keys: { groqKey?: string; vertexSaJson?: string; prompt?: string; language?: AppLanguage },
 ): Promise<string> {
   // The Groq field may hold several keys, one per line; the whole string in the
   // Bearer header broke voice for anyone who pasted more than one.
   const [groqKey] = splitKeys(keys.groqKey);
   const saJson = (keys.vertexSaJson || "").trim();
+  const language = keys.language ?? DEFAULT_LANGUAGE;
+  // The wake check sends `prompt: ""` (an unbiased ear); everything else gets the
+  // language's own vocabulary nudge.
+  const prompt = keys.prompt ?? (language === "en" ? WHISPER_PROMPT : WHISPER_PROMPT_FA);
   if (!groqKey && !saJson) {
     throw new Error(
       "Voice needs either a Vertex AI service account (recommended) or a Groq API key. Add one in Settings.",
@@ -301,13 +315,13 @@ export async function transcribe(
   }
   if (groqKey) {
     try {
-      return await transcribeWithGroq(blob, groqKey, keys.prompt);
+      return await transcribeWithGroq(blob, groqKey, prompt, language);
     } catch (err) {
       if (!saJson) throw err;
       console.warn("Groq STT failed, falling back to Vertex Chirp:", err);
     }
   }
-  return transcribeWithVertex(blob, saJson);
+  return transcribeWithVertex(blob, saJson, "us-central1", language);
 }
 
 /**

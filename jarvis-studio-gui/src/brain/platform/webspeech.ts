@@ -14,6 +14,16 @@ import { invoke } from "@tauri-apps/api/core";
 import type { TextToSpeech } from "./index";
 import { inTauri } from "../tools/httpClient";
 import { stripMarkdownForSpeech } from "../formatting";
+import { getLanguage } from "../../i18n";
+import { speechLanguageTag, type AppLanguage } from "../language";
+
+/** The native TTS engine's language state, as pollSpeaking reports it. */
+export interface TtsStatus {
+  speaking: boolean;
+  language: string | null;
+  /** "available" | "unavailable" | "unknown" — whether the engine has the wanted voice. */
+  status: string;
+}
 
 function synth(): SpeechSynthesis | null {
   return typeof window !== "undefined" && "speechSynthesis" in window
@@ -26,7 +36,8 @@ function synth(): SpeechSynthesis | null {
 // produce audio. Returns false if the plugin call fails (then we fall back to synth).
 async function nativeSpeak(text: string): Promise<boolean> {
   try {
-    await invoke("plugin:phone|speak", { text });
+    // Jirius: tell the engine which language to read in (fa-IR or en-GB).
+    await invoke("plugin:phone|speak", { text, language: getLanguage() });
     return true;
   } catch {
     return false;
@@ -63,11 +74,32 @@ function estimateMs(text: string): number {
   return Math.min(180000, 1500 + text.length * 80);
 }
 async function pollNativeSpeaking(): Promise<boolean> {
+  const st = await pollTtsStatus();
+  return st.speaking;
+}
+
+/** Tell the native engine which language to read in (no-op off-device). The speak call
+ *  passes the language too, so this is for configuring it before the first utterance. */
+export async function setTtsLanguage(language: AppLanguage): Promise<void> {
+  if (!inTauri()) return;
   try {
-    const st = (await invoke("plugin:phone|poll_speaking")) as { speaking?: boolean };
-    return Boolean(st?.speaking);
+    await invoke("plugin:phone|set_tts_language", { language });
   } catch {
-    return false;
+    /* ignore: the next speak() carries the language as well */
+  }
+}
+
+/** The native engine's full TTS state (speaking + the wanted language's availability). */
+export async function pollTtsStatus(): Promise<TtsStatus> {
+  try {
+    const st = (await invoke("plugin:phone|poll_speaking")) as Partial<TtsStatus>;
+    return {
+      speaking: Boolean(st?.speaking),
+      language: st?.language ?? null,
+      status: st?.status ?? "unknown",
+    };
+  } catch {
+    return { speaking: false, language: null, status: "unknown" };
   }
 }
 const SPEAK_POLL_MS = 150;
@@ -83,12 +115,14 @@ export function ttsAvailable(): boolean {
   }
 }
 
-/** Prefer a natural English voice when several are installed. */
-function pickVoice(s: SpeechSynthesis): SpeechSynthesisVoice | null {
+/** Prefer a natural voice for the app language (fa-IR by default) when one is installed. */
+function pickVoice(s: SpeechSynthesis, language: AppLanguage = getLanguage()): SpeechSynthesisVoice | null {
   const voices = s.getVoices();
   if (!voices.length) return null;
-  const en = voices.filter((v) => /^en(-|_|$)/i.test(v.lang));
-  const pool = en.length ? en : voices;
+  const tag = speechLanguageTag(language);
+  const prefix = tag.slice(0, 2).toLowerCase();
+  const mine = voices.filter((v) => (v.lang || "").toLowerCase().replace("_", "-").startsWith(prefix));
+  const pool = mine.length ? mine : voices;
   return pool.find((v) => /natural|google|neural|enhanced/i.test(v.name)) ?? pool[0];
 }
 
@@ -148,7 +182,7 @@ export const webSpeechTTS: TextToSpeech = {
       try {
         s.cancel(); // never overlap with a previous utterance
         const u = new SpeechSynthesisUtterance(clean);
-        const v = pickVoice(s);
+        const v = pickVoice(s, getLanguage());
         if (v) u.voice = v;
         u.rate = 1.0;
         u.pitch = 1.0;

@@ -8,6 +8,7 @@ import * as quota from "../../brain/quota";
 import { inTauri } from "../../brain/tools/httpClient";
 import { normalizeWakeSensitivity, setWakeSensitivity } from "../../brain/platform/wakeword";
 import { CONFIG_SECRET_FIELDS, hydrateConfigSecrets } from "../../brain/configSecrets";
+import { normalizeLanguage } from "../../brain/language";
 import {
   WA_MODES,
   loadStored,
@@ -134,6 +135,7 @@ export function useStoredConfig(pushWarning) {
         if (typeof cfg.provider_mode === "string") next.providerMode = cfg.provider_mode.trim();
         if (typeof cfg.conversation_mode === "boolean")
           next.conversationMode = cfg.conversation_mode;
+        if (typeof cfg.language === "string") next.language = normalizeLanguage(cfg.language);
         if (typeof cfg.calendar_sync === "boolean") next.calendarSync = cfg.calendar_sync;
         if (typeof cfg.pc_commands === "boolean") next.pcCommands = cfg.pc_commands;
         if (typeof cfg.agent_mode === "boolean") next.agentMode = cfg.agent_mode;

@@ -24,6 +24,7 @@ import StateMessage from "./StateMessage";
 import GestureControls from "./GestureControls";
 import { ActionRow, Field, Group, More, Toggle, WIDE_QUERY, Warn } from "./Sheet";
 import { useAndroidBack } from "../hooks/useAndroidBack";
+import { t } from "../i18n";
 
 // Fallback model groups — used only until the backend's per-key discovery arrives
 // via sysInfo.available_models (Phase 3), which lists ONLY models the active keys
@@ -59,7 +60,7 @@ const PROVIDER_NAME = {
 
 // The phone's index: the everyday pages, then the rest folded under one Advanced row.
 const MOBILE_SECTIONS = [
-  ["", ["voice", "keys", "models", "linked", "interface"]],
+  ["", ["language", "voice", "keys", "models", "linked", "interface"]],
   ["Advanced", ["location", "calendar", "files", "skills", "routing", "gestures", "diagnostics"]],
 ];
 const ADVANCED_IDS = MOBILE_SECTIONS[1][1];
@@ -316,6 +317,8 @@ export default function Settings({
   pcVersion,
   tasks,
   onPair,
+  language = "fa",
+  onLanguage,
 }) {
   // Re-discover models when the panel opens so the dropdown is current (e.g. a
   // local Ollama model pulled since launch, or a key just added in another client).
@@ -1560,6 +1563,32 @@ export default function Settings({
   const pages = [
     [
       {
+        id: "language",
+        title: t("Language"),
+        icon: "globe",
+        desc: t("The interface and assistant language."),
+        words: "language locale persian farsi english زبان فارسی",
+        value: language === "en" ? "English" : "فارسی",
+        tone: "on",
+        body: (
+          <Group title={t("Language")}>
+            <Field label={t("Interface language")}>
+              <select
+                className="sp-input"
+                value={language}
+                onChange={(e) => onLanguage && onLanguage(e.target.value)}
+              >
+                <option value="fa">فارسی</option>
+                <option value="en">English</option>
+              </select>
+            </Field>
+            <div className="sp-desc">
+              {t("Jirius speaks and answers in the language you choose here.")}
+            </div>
+          </Group>
+        ),
+      },
+      {
         id: "models",
         title: "Intelligence",
         icon: "spark",
@@ -1730,6 +1759,7 @@ export default function Settings({
     IS_MOBILE
       ? MOBILE_SECTIONS
       : [
+          ["General", ["language"]],
           ["Intelligence", ["models", "keys", "routing", "automation", "skills"]],
           ["Experience", ["voice", "gestures", "interface", "files", "location", "calendar"]],
           ["Connections", ["linked"]],

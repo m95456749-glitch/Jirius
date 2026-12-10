@@ -23,6 +23,8 @@ import ControlOverlay from "./components/ControlOverlay";
 import ErrorBoundary from "./components/ErrorBoundary";
 import { isMobileViewport } from "./utils/isMobileViewport";
 import { initCore } from "./brain/core";
+// Registers the Persian UI strings (keyed by their English source) before anything renders.
+import "./i18n.strings";
 import "./index.css";
 import "./hud/chat.css";
 import "./ui.css";

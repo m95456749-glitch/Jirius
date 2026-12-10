@@ -3,6 +3,7 @@
  */
 
 import type { ProviderTier } from "./types";
+import { DEFAULT_LANGUAGE, type AppLanguage } from "./language";
 
 export interface BrainConfig {
   tier: ProviderTier;
@@ -58,12 +59,16 @@ export interface BrainConfig {
   autoSwitchModels?: boolean;
   /** Service Account JSON (Vertex AI on mobile). */
   vertexServiceAccountJson?: string;
+  /** The UI/assistant language. Jirius defaults to Persian; English stays available.
+   *  Optional so existing config literals (and tests) keep compiling; readers default. */
+  language?: AppLanguage;
 }
 
 export const DEFAULT_CONFIG: BrainConfig = {
   tier: "gemini",
   model: "gemini-3.6-flash",
   keys: {},
+  language: DEFAULT_LANGUAGE,
 };
 
 /** True when the active tier has the credentials it needs to talk to its LLM. */

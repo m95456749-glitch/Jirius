@@ -33,6 +33,8 @@ import { ACTIVE_TASK_STATES, activeTaskBanner } from "./hooks/taskCenter";
 import { syncBrowserPanel } from "./components/browserPanelWindow";
 import { syncControlOverlay } from "./components/controlOverlayWindow";
 import Icon from "./components/Icon";
+import { setLanguage } from "./i18n";
+import { pollTtsStatus, setTtsLanguage } from "./brain/platform/webspeech";
 
 // Section name (as JARVIS says it) → panels-state key. Module-scope constant —
 // it never changes, so there's no reason to rebuild it on every render.
@@ -204,6 +206,14 @@ export default function App() {
     warmUp,
   } = useAssistant();
 
+  // Jirius: the stored language drives the whole UI. Persian is the default; the brain's
+  // config getter reads the same value, so replies follow it too. Only the local assistant
+  // carries it (the desktop WebSocket path does not), hence the guard.
+  const appLanguage = sysInfo.language;
+  useEffect(() => {
+    if (appLanguage) setLanguage(appLanguage);
+  }, [appLanguage]);
+
   // Opened by the assistant gesture: a sheet over the app the user was in (AssistSheet).
   // Nothing works before setup, so then it shows the whole app instead.
   useEffect(() => {
@@ -336,6 +346,21 @@ export default function App() {
     const t = setTimeout(() => setToast(null), 2200);
     return () => clearTimeout(t);
   }, [toast]);
+
+  // Jirius: keep the native TTS engine on the chosen language, and say so honestly when the
+  // device has no Persian voice (rather than reading Persian with an English voice).
+  useEffect(() => {
+    if (!appLanguage) return;
+    void setTtsLanguage(appLanguage);
+    if (!inTauri()) return;
+    void pollTtsStatus().then((st) => {
+      if (appLanguage === "fa" && st.status === "unavailable") {
+        notify(
+          "صدای فارسی روی این دستگاه نصب نیست؛ برای گفتار فارسی، یک صدای فارسی در تنظیمات اندروید نصب کنید.",
+        );
+      }
+    });
+  }, [appLanguage, notify]);
 
   // Effective HUD config: the base preset recolored by the user/JARVIS screen
   // settings. Memoized so it keeps a stable identity across the many re-renders
@@ -1250,6 +1275,8 @@ export default function App() {
               setRemoteOpen(true);
             }}
             onClose={() => setShowSettings(false)}
+            language={sysInfo.language}
+            onLanguage={(lang) => sendConfig({ language: lang })}
             onSave={(cfg) => sendConfig(cfg)}
             onSetLocation={sendManualLocation}
             onRefreshModels={refreshModels}

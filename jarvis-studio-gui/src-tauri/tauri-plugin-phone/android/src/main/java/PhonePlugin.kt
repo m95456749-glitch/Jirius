@@ -165,6 +165,13 @@ internal class CloseAppArgs {
 @InvokeArg
 internal class SpeakArgs {
     var text: String = ""
+    // Jirius: "fa" or "en". Empty (an older JS call) leaves the last language alone.
+    var language: String = ""
+}
+
+@InvokeArg
+internal class TtsLanguageArgs {
+    var language: String = "en"
 }
 
 @InvokeArg
@@ -583,6 +590,13 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
     private var tts: TextToSpeech? = null
     private var ttsReady = false
     private var pendingSpeak: String? = null
+    // Jirius: the TTS language follows the app language ("fa" → fa-IR, else en-GB).
+    // `ttsLanguageStatus` is reported through pollSpeaking so the UI can warn when the
+    // engine has no Persian voice instead of silently reading Persian with an English one.
+    private var ttsLanguage = "en"
+    private var configuredTtsLanguage: String? = null
+    @Volatile
+    private var ttsLanguageStatus = "unknown"
 
     // True while an utterance is actually sounding. The engine has no
     // language-agnostic "duration" API, so JS previously held its "speaking" HUD
@@ -635,34 +649,57 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
         })
     }
 
-    /** Calmer, lower-pitched British male voice — closer to desktop JARVIS. */
+    /**
+     * Pick the voice for [ttsLanguage]. Persian (fa-IR) is the Jirius default; when the
+     * engine has no Persian voice we say so ([ttsLanguageStatus] = "unavailable") and fall
+     * back to English rather than reading Persian with a voice that can't pronounce it.
+     */
     private fun configureTtsVoice() {
         val engine = tts ?: return
+        if (configuredTtsLanguage == ttsLanguage) return
+        configuredTtsLanguage = ttsLanguage
         try {
-            engine.language = Locale.UK
             engine.setSpeechRate(0.92f)
             engine.setPitch(0.86f)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-                val voices = engine.voices ?: return
-                val en = voices.filter { v ->
-                    val lang = v.locale?.language ?: ""
-                    lang == "en" || lang.startsWith("en")
-                }
-                val pool = if (en.isNotEmpty()) en else voices.toList()
-                val picked = pool.firstOrNull { v ->
-                    val n = v.name.lowercase()
-                    (n.contains("male") || n.contains("daniel") || n.contains("david") || n.contains("ryan"))
-                        && !n.contains("female")
-                } ?: pool.firstOrNull { v ->
-                    val n = v.name.lowercase()
-                    n.contains("network") || n.contains("neural") || n.contains("enhanced")
-                } ?: pool.firstOrNull { v ->
-                    (v.locale?.country ?: "").equals("GB", ignoreCase = true)
-                } ?: pool.firstOrNull()
-                if (picked != null) engine.voice = picked
+            val wanted = if (ttsLanguage == "fa") Locale("fa", "IR") else Locale.UK
+            val availability = try {
+                engine.isLanguageAvailable(wanted)
+            } catch (_: Exception) {
+                TextToSpeech.LANG_NOT_SUPPORTED
+            }
+            if (availability >= 0) {
+                engine.language = wanted
+                ttsLanguageStatus = "available"
+                pickTtsVoice(engine, wanted.language)
+            } else {
+                // No Persian voice installed: fall back to the engine's English default.
+                engine.language = Locale.UK
+                ttsLanguageStatus = "unavailable"
+                pickTtsVoice(engine, "en")
             }
         } catch (_: Exception) {
+            ttsLanguageStatus = "unknown"
         }
+    }
+
+    /** The best available voice for [lang]: a calm male/enhanced one, then the country. */
+    private fun pickTtsVoice(engine: TextToSpeech, lang: String) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.LOLLIPOP) return
+        val voices = engine.voices ?: return
+        val pool = voices.filter { v -> (v.locale?.language ?: "") == lang }
+        val candidates = if (pool.isNotEmpty()) pool else voices.toList()
+        val country = if (lang == "fa") "IR" else "GB"
+        val picked = candidates.firstOrNull { v ->
+            val n = v.name.lowercase()
+            (n.contains("male") || n.contains("daniel") || n.contains("david") || n.contains("ryan"))
+                && !n.contains("female")
+        } ?: candidates.firstOrNull { v ->
+            val n = v.name.lowercase()
+            n.contains("network") || n.contains("neural") || n.contains("enhanced")
+        } ?: candidates.firstOrNull { v ->
+            (v.locale?.country ?: "").equals(country, ignoreCase = true)
+        } ?: candidates.firstOrNull()
+        if (picked != null) engine.voice = picked
     }
 
     private fun speakNow(text: String) {
@@ -678,9 +715,26 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
             invoke.resolve(result(true, "nothing to say"))
             return
         }
+        if (args.language == "fa" || args.language == "en") ttsLanguage = args.language
         ensureTts()
-        if (ttsReady) speakNow(text) else pendingSpeak = text
+        if (ttsReady) {
+            configureTtsVoice()
+            speakNow(text)
+        } else pendingSpeak = text
         invoke.resolve(result(true, "speaking"))
+    }
+
+    /** Jirius: set the TTS language ("fa"/"en") and reconfigure the engine. Reported by
+     *  pollSpeaking, so the UI can warn when the engine has no Persian voice. */
+    @Command
+    fun setTtsLanguage(invoke: Invoke) {
+        val args = invoke.parseArgs(TtsLanguageArgs::class.java)
+        ttsLanguage = if (args.language == "fa") "fa" else "en"
+        // Force a reconfigure even when the language is unchanged, so a voice installed
+        // since the engine last checked is picked up.
+        configuredTtsLanguage = null
+        if (ttsReady) configureTtsVoice()
+        invoke.resolve(result(true, ttsLanguage))
     }
 
     @Command
@@ -699,7 +753,13 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
      *  banner — tracks real TTS completion instead of an estimated duration. */
     @Command
     fun pollSpeaking(invoke: Invoke) {
-        invoke.resolve(JSObject().apply { put("speaking", speaking) })
+        invoke.resolve(
+            JSObject().apply {
+                put("speaking", speaking)
+                put("tts_language", ttsLanguage)
+                put("tts_language_status", ttsLanguageStatus)
+            },
+        )
     }
 
     @Command

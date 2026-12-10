@@ -214,6 +214,7 @@ export function useVoice({
           text = await transcribe(blob, {
             groqKey: stored.groqKey,
             vertexSaJson: stored.vertexSaJson,
+            language: stored.language,
           });
         } catch (e) {
           pushWarning("Transcription failed: " + (e?.message || e));
@@ -229,7 +230,15 @@ export function useVoice({
         auto,
       );
     },
-    [stored.groqKey, stored.vertexSaJson, sendHeard, pushWarning, listeningRef, setStatus],
+    [
+      stored.groqKey,
+      stored.vertexSaJson,
+      stored.language,
+      sendHeard,
+      pushWarning,
+      listeningRef,
+      setStatus,
+    ],
   );
 
   // startListen's auto-send timer needs finishListen, which is defined after it.
@@ -325,7 +334,8 @@ export function useVoice({
         ? {
             groqKey,
             vertexSaJson: saJson,
-            transcribe: (blob, o) => transcribe(blob, { groqKey, vertexSaJson: saJson, ...o }),
+            transcribe: (blob, o) =>
+              transcribe(blob, { groqKey, vertexSaJson: saJson, language: stored.language, ...o }),
             isBusy: () => busyRef.current || listeningRef.current,
             // While the tap-to-talk mic is open it is already recording what's said.
             onBusy: async () =>
@@ -353,6 +363,7 @@ export function useVoice({
     alwaysOn,
     stored.groqKey,
     stored.vertexSaJson,
+    stored.language,
     pushWarning,
     busyRef,
     listeningRef,
