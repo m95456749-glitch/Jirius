@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { t } from "../i18n";
 import "./setup-progress.css";
 
 // First-run setup screen: the installer bundles the runtime components (browser
@@ -48,16 +49,16 @@ export default function SetupProgress({ progress, onRepair }) {
 
   return (
     <div className="setup-overlay">
-      <div className="setup-card" role="status" aria-label="First-run setup">
+      <div className="setup-card" role="status" aria-label={t("First-run setup")}>
         <div className="setup-ring" aria-hidden="true">
           <span className="setup-ring-core" />
         </div>
-        <div className="setup-kicker">{anyError ? "SETUP — ACTION NEEDED" : "FIRST-RUN SETUP"}</div>
-        <div className="setup-title">Initialising J.A.R.V.I.S</div>
+        <div className="setup-kicker">{anyError ? t("SETUP — ACTION NEEDED") : t("FIRST-RUN SETUP")}</div>
+        <div className="setup-title">{t("Initialising Jirius")}</div>
         <div className="setup-sub">
           {anyError
-            ? "A component couldn't be set up, sir. The rest are ready — retry the missing one below."
-            : "Preparing a few one-time components, sir. This happens only once."}
+            ? t("A component couldn't be set up. The rest are ready — retry the missing one below.")
+            : t("Preparing a few one-time components. This happens only once.")}
         </div>
 
         <ul className="setup-list">
@@ -77,12 +78,12 @@ export default function SetupProgress({ progress, onRepair }) {
                 <span className="setup-row-label">{it.label || k}</span>
                 <span className="setup-row-status">
                   {it.status === "downloading"
-                    ? "downloading…"
+                    ? t("downloading…")
                     : it.status === "done"
-                      ? "ready"
+                      ? t("ready")
                       : it.status === "error"
-                        ? "failed"
-                        : "queued"}
+                        ? t("failed")
+                        : t("queued")}
                 </span>
               </li>
             );
@@ -101,17 +102,17 @@ export default function SetupProgress({ progress, onRepair }) {
         <div className="setup-foot">
           {progress.complete
             ? anyError
-              ? `${failed.length} component${failed.length === 1 ? "" : "s"} need setup`
-              : "All set, sir."
-            : `${done} of ${total} ready`}
+              ? t("{n} component{s} need setup", { n: failed.length, s: failed.length === 1 ? "" : "s" })
+              : t("All set.")
+            : t("{done} of {total} ready", { done, total })}
         </div>
 
         {progress.complete && anyError && (
-          <button type="button" className="setup-retry" onClick={() => setDismissed(true)}>Continue with available features</button>
+          <button type="button" className="setup-retry" onClick={() => setDismissed(true)}>{t("Continue with available features")}</button>
         )}
         {showRetry && (
           <button className="setup-retry" onClick={handleRetry} disabled={retried}>
-            {retried ? "Retrying…" : "Retry setup"}
+            {retried ? t("Retrying…") : t("Retry setup")}
           </button>
         )}
       </div>

@@ -5,6 +5,7 @@
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import Icon from "./Icon";
+import { t } from "../i18n";
 import { useAndroidBack } from "../hooks/useAndroidBack";
 
 export const WIDE_QUERY = "(min-width: 760px)";
@@ -63,7 +64,12 @@ export default function Sheet({
           )}
           <div className="sp-hdr-actions">
             {actions}
-            <button type="button" className="sp-close" onClick={onClose} aria-label="Close">
+            <button
+              type="button"
+              className="sp-close"
+              onClick={onClose}
+              aria-label={t("Close")}
+            >
               <Icon name="close" size={18} />
             </button>
           </div>

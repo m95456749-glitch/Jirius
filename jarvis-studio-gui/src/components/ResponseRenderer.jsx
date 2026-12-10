@@ -3,6 +3,7 @@ import StateMessage from "./StateMessage";
 import { parseJSON } from "./jsonRepair";
 import { splitCodeFences, splitMarkdownTables } from "../brain/formatting";
 import { DocumentView, InlineMarkdown, MarkdownTable } from "./Markdown";
+import { t } from "../i18n";
 
 // Headings, lists and quotes in a chat reply get real structure; plain prose stays a paragraph.
 const BLOCK_MD = /^\s{0,3}#{1,6}\s+\S|^\s*(?:[-*+]|\d+[.)])\s+\S|^\s*>/m;
@@ -256,7 +257,7 @@ function ActionCard({ results, runAction }) {
           )}
           {Array.isArray(r.findings) && r.findings.length > 0 && (
             <div className="action-findings">
-              <div className="action-findings-h">What I found</div>
+              <div className="action-findings-h">{t("What I found")}</div>
               <ul>
                 {r.findings.map((f, j) => (
                   <li key={j}>{f}</li>
