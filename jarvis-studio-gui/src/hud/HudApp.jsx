@@ -43,13 +43,14 @@ import { agentById } from "../brain/agents";
 import { stripMarkdownForSpeech } from "../brain/formatting";
 import { DEFAULT_LOOK, panelShown } from "../brain/mobile/screenConfig";
 import AppControlGuide from "../components/AppControlGuide";
+import { t } from "../i18n";
 
 const STATUS_TEXT = {
-  idle: ["Standing by", "Say “Hey Jarvis”, or click the orb."],
-  listening: ["Listening…", "Go ahead. Click the orb to cancel."],
-  thinking: ["Thinking…", "Click the orb to stop."],
-  speaking: ["Speaking", "Click the orb to stop."],
-  working: ["Working on it…", "Click the orb to stop."],
+  idle: ["Standing by", "Say “Hey Jarvis”, or click the {orb}."],
+  listening: ["Listening…", "Go ahead. Click the {orb} to cancel."],
+  thinking: ["Thinking…", "Click the {orb} to stop."],
+  speaking: ["Speaking", "Click the {orb} to stop."],
+  working: ["Working on it…", "Click the {orb} to stop."],
 };
 
 // Ones that run at once with no AI model, no key and no app control (directCommands.ts),
@@ -105,14 +106,14 @@ function AskBar({ onSend, onWarm, onListen, status, placeholder }) {
         onChange={(e) => setText(e.target.value)}
         onFocus={onWarm}
         placeholder={placeholder}
-        aria-label="Ask JARVIS"
+        aria-label={t("Ask Jirius")}
         enterKeyHint="send"
       />
       <button
         type="button"
         className={`ask-btn${status === "listening" ? " is-on" : ""}`}
         onClick={onListen}
-        aria-label={status === "listening" ? "Stop and send" : "Talk"}
+        aria-label={status === "listening" ? t("Stop and send") : t("Talk")}
       >
         <Icon name={status === "listening" ? "stop" : "mic"} size={17} />
       </button>
@@ -120,7 +121,7 @@ function AskBar({ onSend, onWarm, onListen, status, placeholder }) {
         type="submit"
         className="ask-btn ask-btn--send"
         disabled={!text.trim()}
-        aria-label="Send"
+        aria-label={t("Send")}
       >
         <Icon name="send" size={17} />
       </button>
@@ -134,6 +135,7 @@ const NAV = [
   { id: "skills", label: "Skills", icon: "skills" },
   { id: "caps", label: IS_MOBILE ? "Ideas" : "Capabilities", icon: "caps" },
 ];
+const navLabel = (n) => t(n.label);
 
 export function JarvisHUD({
   config,
@@ -321,8 +323,10 @@ export function JarvisHUD({
   // A task from the PC or the operator runs without a turn of its own, so the status
   // can be idle while it works: the running task still says what JARVIS is doing.
   const shownStatus = status === "idle" && activeTask ? "working" : status;
-  const [title, orbHint] = STATUS_TEXT[shownStatus] || STATUS_TEXT.idle;
-  const hint = orbHint.replace("the orb", reactor ? "the reactor" : "the orb");
+  const [titleKey, orbHintKey] = STATUS_TEXT[shownStatus] || STATUS_TEXT.idle;
+  const title = t(titleKey);
+  const orbName = reactor ? t("reactor") : t("orb");
+  const hint = t(orbHintKey, { orb: orbName });;
   const busy = shownStatus !== "idle" && shownStatus !== "listening";
   const lastReplyAt = messages.map((m) => m.role === "jarvis").lastIndexOf(true);
   const lastReply = lastReplyAt >= 0 ? messages[lastReplyAt] : null;
@@ -343,7 +347,9 @@ export function JarvisHUD({
     mainRef.current?.scrollTo({ top: 0, behavior: "smooth" });
   };
   const agentPlaceholder =
-    agentMode && activeAgent !== "auto" ? `Ask the ${agentById(activeAgent).name} agent…` : "";
+    agentMode && activeAgent !== "auto"
+      ? t("Ask the {name} agent…", { name: agentById(activeAgent).name })
+      : "";
   const agentRow = agentMode && (
     <AgentRow active={activeAgent} pcPaired={Boolean(pcConfig?.host)} onPick={onPickAgent} />
   );
@@ -363,12 +369,12 @@ export function JarvisHUD({
       <header className="home-top">
         {!IS_MOBILE && (
           <button type="button" className="home-hands-free" onClick={onOpenHandsFree}>
-            Activities
+            {t("Activities")}
           </button>
         )}
         <div className="home-brand">
           <span className="home-logo" aria-hidden />
-          <span className="home-name">JARVIS</span>
+          <span className="home-name">Jirius</span>
           {!IS_MOBILE && (
             <button
               type="button"
@@ -377,26 +383,26 @@ export function JarvisHUD({
               aria-pressed={agentMode}
               title={
                 agentMode
-                  ? "Agent mode: each request goes to a specialist agent."
-                  : "Simple mode. Click for agent mode."
+                  ? t("Agent mode: each request goes to a specialist agent.")
+                  : t("Simple mode. Click for agent mode.")
               }
             >
-              Agents
+              {t("Agents")}
             </button>
           )}
         </div>
         {!IS_MOBILE && (
-          <nav className="home-nav" aria-label="Menus">
+          <nav className="home-nav" aria-label={t("Menus")}>
             {NAV.map((n) => (
               <button
                 key={n.id}
                 className={`home-nav-btn${openNav[n.id][0] ? " is-on" : ""}`}
                 data-gesture-safe="true"
                 onClick={openNav[n.id][1]}
-                title={n.label}
+                title={navLabel(n)}
               >
                 <Icon name={n.icon} size={16} />
-                <span>{n.label}</span>
+                <span>{navLabel(n)}</span>
               </button>
             ))}
           </nav>
@@ -439,18 +445,18 @@ export function JarvisHUD({
           </>
         ) : (
           <>
-            <aside className="home-col home-col--left" aria-label="Cards">
+            <aside className="home-col home-col--left" aria-label={t("Cards")}>
               {column("left")}
             </aside>
 
-            <section className="home-hero" aria-label="JARVIS">
+            <section className="home-hero" aria-label="Jirius">
               <HeroClock />
               <Core
                 status={shownStatus}
                 rgb={c.rgb}
                 paused={covered}
                 onClick={busy ? onStop : onListen}
-                label={busy ? "Stop" : "Talk to JARVIS"}
+                label={busy ? t("Stop") : t("Talk to Jirius")}
               />
               <div className="hero-status" role="status">
                 {hudCards && <Waveform status={shownStatus} />}
@@ -471,12 +477,12 @@ export function JarvisHUD({
                       (lastReply.streaming
                         ? "…"
                         : replyExtras
-                          ? "Done — see the result in the chat."
+                          ? t("Done — see the result in the chat.")
                           : "…")}
                   </span>
                   <span className="hero-reply-more">
-                    {replyExtras > 0 && `${replyExtras} result${replyExtras === 1 ? "" : "s"} · `}
-                    Open conversation
+                    {replyExtras > 0 && `${t("{n} results", { n: replyExtras })} · `}
+                    {t("Open conversation")}
                     <Icon name="arrowRight" size={13} />
                   </span>
                 </button>
@@ -488,7 +494,7 @@ export function JarvisHUD({
                 onWarm={onWarm}
                 onListen={onListen}
                 status={status}
-                placeholder={agentPlaceholder || "Ask JARVIS anything…"}
+                placeholder={agentPlaceholder || t("Ask Jirius anything…")}
               />
               {!messages.some((m) => m.role === "user") && (
                 <div className="hero-starters">
@@ -501,12 +507,12 @@ export function JarvisHUD({
               )}
               {hudCards && (
                 <div className="im-tag" aria-hidden="true">
-                  Just A Rather Very Intelligent System
+                  {t("Just A Rather Very Intelligent System")}
                 </div>
               )}
             </section>
 
-            <aside className="home-col home-col--right" aria-label="More cards">
+            <aside className="home-col home-col--right" aria-label={t("More cards")}>
               {column("right")}
             </aside>
           </>

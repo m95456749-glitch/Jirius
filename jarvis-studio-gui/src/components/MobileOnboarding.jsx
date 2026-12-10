@@ -7,9 +7,10 @@ import { checkKey } from "../brain/providers/models";
 import { extractProjectId } from "../brain/providers/vertexAuth";
 import { splitKeys } from "../brain/resolveConfig";
 import { inTauri } from "../brain/tools/httpClient";
+import { t } from "../i18n";
 import "./onboarding.css";
 
-/* ANDROID FORK first-run setup. Step 1 picks how JARVIS reaches a model (free keys,
+/* ANDROID FORK first-run setup. Step 1 picks how Jirius reaches a model (free keys,
  * or a Google Cloud service account); step 2 takes the credentials and checks each
  * one against its provider as it is pasted, so a bad key shows up here instead of
  * as a failed first conversation. */
@@ -28,7 +29,7 @@ const PROVIDERS = {
   },
 };
 
-// The phone's browser, not JARVIS's own WebView (same command as the update notice).
+// The phone's browser, not Jirius's own WebView (same command as the update notice).
 function openExternal(e, url) {
   if (!inTauri()) return; // browser preview: the link's own target=_blank opens it
   e.preventDefault();
@@ -72,17 +73,17 @@ const usable = (c) => c.state === "ok" || c.state === "unverified" || c.state ==
 function lampText({ state, total, bad }, okText) {
   switch (state) {
     case "empty":
-      return "Not added";
+      return t("Not added");
     case "checking":
-      return "Checking…";
+      return t("Checking…");
     case "ok":
-      return okText || (total > 1 ? `${total} keys working` : "Working");
+      return okText || (total > 1 ? t("{n} keys working", { n: total }) : t("Working"));
     case "unverified":
-      return "Couldn't check";
+      return t("Couldn't check");
     case "partial":
-      return `${bad} of ${total} not accepted`;
+      return t("{bad} of {total} not accepted", { bad, total });
     default:
-      return "Not accepted";
+      return t("Not accepted");
   }
 }
 
@@ -90,12 +91,18 @@ function fieldNote(provider, { state, total }) {
   const p = PROVIDERS[provider];
   if (state === "rejected" || state === "partial") {
     if (provider === "vertex") {
-      return "Google Cloud didn't accept this. Use the service account's JSON key file exactly as downloaded.";
+      return t(
+        "Google Cloud didn't accept this. Use the service account's JSON key file exactly as downloaded.",
+      );
     }
-    return `${p.name} didn't accept ${total > 1 ? "one of these keys" : "this key"}. Copy it again from ${p.host}.`;
+    return t("{name} didn't accept {what}. Copy it again from {host}.", {
+      name: p.name,
+      what: total > 1 ? t("one of these keys") : t("this key"),
+      host: p.host,
+    });
   }
   if (state === "unverified") {
-    return `Couldn't reach ${p.name} to check. It will be tried when you start.`;
+    return t("Couldn't reach {name} to check. It will be tried when you start.", { name: p.name });
   }
   return "";
 }
@@ -114,7 +121,7 @@ function KeyField({ provider, label, purpose, optional, value, onChange, check, 
         <div className="ob-field-title">
           <span className="ob-field-name">
             {label}
-            {optional && <span className="ob-opt">Optional</span>}
+            {optional && <span className="ob-opt">{t("Optional")}</span>}
           </span>
           <span className="ob-field-purpose">{purpose}</span>
         </div>
@@ -124,13 +131,13 @@ function KeyField({ provider, label, purpose, optional, value, onChange, check, 
         className={`ob-input${json ? " ob-input--json" : ""}`}
         value={value}
         onChange={(e) => onChange(e.target.value)}
-        placeholder={json ? '{ "type": "service_account", … }' : "Paste your key"}
+        placeholder={json ? '{ "type": "service_account", … }' : t("Paste your key")}
         rows={json ? 4 : 1}
         autoComplete="off"
         autoCapitalize="off"
         autoCorrect="off"
         spellCheck={false}
-        aria-label={json ? `${label} JSON key` : `${label} API key`}
+        aria-label={json ? t("{label} JSON key", { label }) : t("{label} API key", { label })}
       />
       {note && (
         <p className="ob-note" role={check.state === "unverified" ? undefined : "alert"}>
@@ -145,12 +152,12 @@ function KeyField({ provider, label, purpose, optional, value, onChange, check, 
           rel="noreferrer"
           onClick={(e) => openExternal(e, p.url)}
         >
-          {json ? "Open Google Cloud" : "Get a free key"}
+          {json ? t("Open Google Cloud") : t("Get a free key")}
           <Icon name="external" size={14} />
         </a>
         {json && (
           <label className="ob-link">
-            Choose file
+            {t("Choose file")}
             <Icon name="folder" size={14} />
             <input type="file" className="ob-file" onChange={readFile} />
           </label>
@@ -164,7 +171,7 @@ function Privacy() {
   return (
     <p className="ob-privacy">
       <Icon name="lock" size={14} />
-      Keys are encrypted on this phone and only ever sent to the provider they belong to.
+      {t("Keys are encrypted on this phone and only ever sent to the provider they belong to.")}
     </p>
   );
 }
@@ -192,16 +199,16 @@ export default function MobileOnboarding({ onSave, onExplore }) {
   const canStart = ready && !checking && !blocked && !saving;
 
   const startLabel = saving
-    ? "Starting…"
+    ? t("Starting…")
     : checking
-      ? "Checking keys…"
+      ? t("Checking keys…")
       : blocked
-        ? "Fix the key marked above"
+        ? t("Fix the key marked above")
         : !ready
           ? isVertex
-            ? "Add your service account"
-            : "Add a key to continue"
-          : "Start JARVIS";
+            ? t("Add your service account")
+            : t("Add a key to continue")
+          : t("Start Jirius");
 
   const start = async () => {
     if (!canStart) return;
@@ -225,15 +232,16 @@ export default function MobileOnboarding({ onSave, onExplore }) {
         <div className="ob-inner ob-inner--intro">
           <header className="ob-hero">
             <div className="ob-orb">
-              <Orb label="JARVIS" />
+              <Orb label="Jirius" />
             </div>
-            <div className="ob-word">J.A.R.V.I.S</div>
+            <div className="ob-word">Jirius</div>
             <h1 id="ob-title" className="ob-title">
-              Let&apos;s get you set up
+              {t("Let's get you set up")}
             </h1>
             <p className="ob-lede">
-              JARVIS thinks with a cloud AI model. Connect one and it can talk with you, use your
-              apps, and run your PC and TV.
+              {t(
+                "Jirius thinks with a cloud AI model. Connect one and it can talk with you, use your apps, and run your PC and TV.",
+              )}
             </p>
           </header>
 
@@ -244,10 +252,10 @@ export default function MobileOnboarding({ onSave, onExplore }) {
               </span>
               <span className="ob-choice-body">
                 <span className="ob-choice-name">
-                  Free API keys <span className="ob-tag">Recommended</span>
+                  {t("Free API keys")} <span className="ob-tag">{t("Recommended")}</span>
                 </span>
                 <span className="ob-choice-desc">
-                  Groq and Google AI Studio. No card needed, about two minutes.
+                  {t("Groq and Google AI Studio. No card needed, about two minutes.")}
                 </span>
               </span>
               <Icon name="chevronRight" size={18} className="ob-choice-go" />
@@ -257,17 +265,21 @@ export default function MobileOnboarding({ onSave, onExplore }) {
                 <Icon name="cloud" size={22} />
               </span>
               <span className="ob-choice-body">
-                <span className="ob-choice-name">Google Cloud</span>
+                <span className="ob-choice-name">{t("Google Cloud")}</span>
                 <span className="ob-choice-desc">
-                  Vertex AI on your Google Cloud credit. Needs a service account key file.
+                  {t("Vertex AI on your Google Cloud credit. Needs a service account key file.")}
                 </span>
               </span>
               <Icon name="chevronRight" size={18} className="ob-choice-go" />
             </button>
           </div>
 
-          <button type="button" className="ob-choice" onClick={onExplore}>Explore without an AI key</button>
-          <p className="ob-lede">Read text and follow steps now. Connect an AI provider later in Settings.</p>
+          <button type="button" className="ob-choice" onClick={onExplore}>
+            {t("Explore without an AI key")}
+          </button>
+          <p className="ob-lede">
+            {t("Read text and follow steps now. Connect an AI provider later in Settings.")}
+          </p>
           <Privacy />
         </div>
       </div>
@@ -280,26 +292,26 @@ export default function MobileOnboarding({ onSave, onExplore }) {
         <nav className="ob-nav">
           <button type="button" className="ob-back" onClick={() => setPath(null)}>
             <Icon name="chevronLeft" size={18} />
-            Back
+            {t("Back")}
           </button>
-          <span className="ob-crumb">{isVertex ? "Google Cloud" : "Free API keys"}</span>
+          <span className="ob-crumb">{isVertex ? t("Google Cloud") : t("Free API keys")}</span>
         </nav>
 
         <h1 id="ob-title" className="ob-title">
-          {isVertex ? "Connect Google Cloud" : "Add your keys"}
+          {isVertex ? t("Connect Google Cloud") : t("Add your keys")}
         </h1>
         <p className="ob-lede">
           {isVertex
-            ? "Paste or pick the JSON key of a service account that has the Vertex AI User role."
-            : "One is enough to start. With both, JARVIS gets voice, chat and web search."}
+            ? t("Paste or pick the JSON key of a service account that has the Vertex AI User role.")
+            : t("One is enough to start. With both, Jirius gets voice, chat and web search.")}
         </p>
 
         {isVertex ? (
           <>
             <KeyField
               provider="vertex"
-              label="Service account"
-              purpose="Gemini chat and voice on Vertex AI"
+              label={t("Service account")}
+              purpose={t("Gemini chat and voice on Vertex AI")}
               value={vertex}
               onChange={setVertex}
               check={vertexCheck}
@@ -307,18 +319,18 @@ export default function MobileOnboarding({ onSave, onExplore }) {
               json
             />
             <details className="ob-how">
-              <summary>How do I get this file?</summary>
+              <summary>{t("How do I get this file?")}</summary>
               <ol>
-                <li>In Google Cloud, open IAM &amp; Admin → Service accounts.</li>
-                <li>Create a service account and give it the Vertex AI User role.</li>
-                <li>Open it, then Keys → Add key → Create new key → JSON.</li>
-                <li>Pick the downloaded file here with Choose file.</li>
+                <li>{t("In Google Cloud, open IAM & Admin → Service accounts.")}</li>
+                <li>{t("Create a service account and give it the Vertex AI User role.")}</li>
+                <li>{t("Open it, then Keys → Add key → Create new key → JSON.")}</li>
+                <li>{t("Pick the downloaded file here with Choose file.")}</li>
               </ol>
             </details>
             <KeyField
               provider="groq"
               label="Groq"
-              purpose="Faster voice recognition with Whisper"
+              purpose={t("Faster voice recognition with Whisper")}
               optional
               value={groq}
               onChange={setGroq}
@@ -330,7 +342,7 @@ export default function MobileOnboarding({ onSave, onExplore }) {
             <KeyField
               provider="groq"
               label="Groq"
-              purpose="Voice, “Hey Jarvis” and fast chat"
+              purpose={t("Voice, “Hey Jarvis” and fast chat")}
               value={groq}
               onChange={setGroq}
               check={groqCheck}
@@ -338,7 +350,7 @@ export default function MobileOnboarding({ onSave, onExplore }) {
             <KeyField
               provider="gemini"
               label="Google AI Studio"
-              purpose="Gemini chat, web search and images"
+              purpose={t("Gemini chat, web search and images")}
               value={gemini}
               onChange={setGemini}
               check={geminiCheck}
@@ -346,14 +358,16 @@ export default function MobileOnboarding({ onSave, onExplore }) {
             {groqCheck.state === "empty" && usable(geminiCheck) && (
               <p className="ob-hint">
                 <Icon name="mic" size={15} />
-                Without a Groq key JARVIS can&apos;t hear you, so you&apos;ll type instead. You can
-                add one later in Settings.
+                {t(
+                  "Without a Groq key Jirius can't hear you, so you'll type instead. You can add one later in Settings.",
+                )}
               </p>
             )}
             <p className="ob-hint">
               <Icon name="info" size={15} />
-              Got several keys? Put one per line. Free limits count per key, so JARVIS moves to the
-              next when one runs out.
+              {t(
+                "Got several keys? Put one per line. Free limits count per key, so Jirius moves to the next when one runs out.",
+              )}
             </p>
           </>
         )}
@@ -361,7 +375,7 @@ export default function MobileOnboarding({ onSave, onExplore }) {
         <div className="ob-foot">
           {saveFailed && (
             <p className="ob-error" role="alert">
-              Couldn&apos;t save to this phone&apos;s secure storage. Try again.
+              {t("Couldn't save to this phone's secure storage. Try again.")}
             </p>
           )}
           <button type="button" className="ob-start" disabled={!canStart} onClick={start}>

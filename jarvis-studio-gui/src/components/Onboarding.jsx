@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { t } from "../i18n";
 
 /* First-run setup. Shown whenever the backend reports `needs_setup` (no API key
    yet, or no storage location chosen). Collects at least one API key and a
@@ -28,19 +29,20 @@ export default function Onboarding({ sysInfo, onSave, onExplore }) {
 
   return (
     <div className="onboard-overlay">
-      <div className="onboard-panel" role="dialog" aria-label="Welcome to JARVIS">
+      <div className="onboard-panel" role="dialog" aria-label={t("Welcome to Jirius")}>
         <div className="onboard-hd">
-          <span className="onboard-kicker">FIRST-RUN SETUP</span>
-          <h2>Welcome to J.A.R.V.I.S</h2>
+          <span className="onboard-kicker">{t("FIRST-RUN SETUP")}</span>
+          <h2>{t("Welcome to Jirius")}</h2>
           <p className="onboard-sub">
-            Connect an AI provider and choose where JARVIS should keep the files it
-            creates. You can change all of this later in Settings.
+            {t(
+              "Connect an AI provider and choose where Jirius should keep the files it creates. You can change all of this later in Settings.",
+            )}
           </p>
         </div>
 
         <div className="onboard-sec">
           <label>
-            Groq API keys {sysInfo.has_groq_key && <span className="onboard-ok">✓ set</span>}
+            {t("Groq API keys")} {sysInfo.has_groq_key && <span className="onboard-ok">{t("✓ set")}</span>}
           </label>
           <textarea
             className="onboard-keys"
@@ -53,7 +55,7 @@ export default function Onboarding({ sysInfo, onSave, onExplore }) {
 
         <div className="onboard-sec">
           <label>
-            Gemini API keys {sysInfo.has_gemini_key && <span className="onboard-ok">✓ set</span>}
+            {t("Gemini API keys")} {sysInfo.has_gemini_key && <span className="onboard-ok">{t("✓ set")}</span>}
           </label>
           <textarea
             className="onboard-keys"
@@ -63,36 +65,41 @@ export default function Onboarding({ sysInfo, onSave, onExplore }) {
             placeholder="AIza…  (aistudio.google.com/apikey)"
           />
           <span className="onboard-hint">
-            Free-tier limits are counted per key. Paste as many as you have, one per line,
-            and I'll rotate through them instead of stopping at a rate limit.
+            {t(
+              "Free-tier limits are counted per key. Paste as many as you have, one per line, and I'll rotate through them instead of stopping at a rate limit.",
+            )}
           </span>
         </div>
 
         <div className="onboard-sec">
-          <label htmlFor="onboard-storage">Storage folder</label>
+          <label htmlFor="onboard-storage">{t("Storage folder")}</label>
           <input
             type="text"
             value={storageDir}
             onChange={(e) => setStorageDir(e.target.value)}
-            placeholder="C:\Users\you\Jarvis"
+            placeholder="C:\\Users\\you\\Jirius"
           />
           <span className="onboard-hint">
-            Created if it doesn't exist, with images / recordings / documents subfolders.
+            {t("Created if it doesn't exist, with images / recordings / documents subfolders.")}
           </span>
         </div>
 
         {touched && !canFinish && (
           <div className="onboard-warn">
             {!hasAnyKey
-              ? "Add at least one API key to continue."
-              : "Choose a storage folder to continue."}
+              ? t("Add at least one API key to continue.")
+              : t("Choose a storage folder to continue.")}
           </div>
         )}
 
-        <button type="button" className="onboard-go" onClick={onExplore}>Explore without an AI key</button>
-        <p className="onboard-hint">Read text, follow steps and practice gestures now. Connect AI later in Settings.</p>
+        <button type="button" className="onboard-go" onClick={onExplore}>
+          {t("Explore without an AI key")}
+        </button>
+        <p className="onboard-hint">
+          {t("Read text, follow steps and practice gestures now. Connect AI later in Settings.")}
+        </p>
         <button className="onboard-go" disabled={!canFinish} onClick={finish}>
-          Start JARVIS →
+          {t("Start Jirius →")}
         </button>
       </div>
     </div>

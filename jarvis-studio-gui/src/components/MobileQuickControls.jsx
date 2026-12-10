@@ -2,10 +2,11 @@ import { useEffect, useRef, useState } from "react";
 import Icon from "./Icon";
 import Sheet from "./Sheet";
 import { cleanTopBar, TOP_BAR_ACTIONS } from "../brain/mobile/topBarConfig";
+import { t } from "../i18n";
 import "./mobile-app-bar.css";
 
 /** Navigation only: the ☰ (always there, whatever the saved shortcuts are, since it is the
- * only way to Chat, Memory, Skills and Ideas) and the shortcuts. What JARVIS is doing, and
+ * only way to Chat, Memory, Skills and Ideas) and the shortcuts. What Jirius is doing, and
  * Stop, are in the bar at the bottom of the home (PhoneHome Composer). */
 export default function MobileQuickControls({
   muted,
@@ -94,7 +95,7 @@ export default function MobileQuickControls({
           type="button"
           className="mobile-app-bar__nav"
           ref={trigger}
-          aria-label={unread ? "Open menu, new reply" : "Open menu"}
+          aria-label={unread ? t("Open menu, new reply") : t("Open menu")}
           aria-haspopup="dialog"
           aria-expanded={open}
           onClick={() => setOpen(true)}
@@ -105,7 +106,7 @@ export default function MobileQuickControls({
         <div
           className={`mobile-app-bar__actions${config.showLabels ? " has-labels" : ""}`}
           role="group"
-          aria-label="Quick controls"
+          aria-label={t("Quick controls")}
         >
           {config.buttons.map((id) => (
             <button
@@ -115,18 +116,18 @@ export default function MobileQuickControls({
               aria-label={
                 id === "sound"
                   ? muted
-                    ? "Unmute JARVIS"
-                    : "Mute JARVIS"
+                    ? t("Unmute Jirius")
+                    : t("Mute Jirius")
                   : id === "menu"
-                    ? "Open menu"
-                    : TOP_BAR_ACTIONS[id].label
+                    ? t("Open menu")
+                    : t(TOP_BAR_ACTIONS[id].label)
               }
               title={
                 id === "sound"
                   ? muted
-                    ? "Unmute JARVIS"
-                    : "Mute JARVIS"
-                  : TOP_BAR_ACTIONS[id].label
+                    ? t("Unmute Jirius")
+                    : t("Mute Jirius")
+                  : t(TOP_BAR_ACTIONS[id].label)
               }
               aria-pressed={id === "sound" ? Boolean(muted) : undefined}
               aria-haspopup={id === "menu" ? "dialog" : undefined}
@@ -140,7 +141,7 @@ export default function MobileQuickControls({
               />
               {config.showLabels && (
                 <span>
-                  {id === "sound" && muted ? "Muted" : shortLabels[id] || TOP_BAR_ACTIONS[id].label}
+                  {id === "sound" && muted ? t("Muted") : t(shortLabels[id] || TOP_BAR_ACTIONS[id].label)}
                 </span>
               )}
             </button>
@@ -149,18 +150,18 @@ export default function MobileQuickControls({
       </div>
       <Sheet
         open={open}
-        title="Menu"
+        title={t("Menu")}
         onClose={closeMenu}
         className="mobile-tools-sheet"
         bodyRef={menuBody}
       >
-        <nav className="mobile-tools-list" aria-label="Tools and preferences">
+        <nav className="mobile-tools-list" aria-label={t("Tools and preferences")}>
           {items.map(({ label, detail, icon, run, state }) => (
             <button
               type="button"
               key={label}
               className="mobile-tools-item"
-              aria-label={label}
+              aria-label={t(label)}
               data-gesture-safe="true"
               onClick={() => {
                 setOpen(false);
@@ -169,10 +170,10 @@ export default function MobileQuickControls({
             >
               <Icon name={icon} size={20} />
               <span className="mobile-tools-item__text">
-                <span>{label}</span>
-                {detail && <small>{detail}</small>}
+                <span>{t(label)}</span>
+                {detail && <small>{t(detail)}</small>}
               </span>
-              {state && <span className="mobile-tools-item__state">{state}</span>}
+              {state && <span className="mobile-tools-item__state">{t(state)}</span>}
               <Icon name="chevronRight" size={15} />
             </button>
           ))}
@@ -186,21 +187,21 @@ export default function MobileQuickControls({
           }}
         >
           <Icon name="edit" size={20} />
-          <span className="mobile-tools-item__text">Edit top bar</span>
+          <span className="mobile-tools-item__text">{t("Edit top bar")}</span>
           <Icon name="chevronRight" size={15} />
         </button>
         <button
           type="button"
           className="mobile-tools-item mobile-tools-sound"
           role="switch"
-          aria-label="Spoken replies"
+          aria-label={t("Spoken replies")}
           aria-checked={!muted}
           onClick={onMute}
         >
           <Icon name={muted ? "mute" : "volume"} size={20} />
           <span className="mobile-tools-item__text">
-            <span>Spoken replies</span>
-            <small>{muted ? "Text only" : "Replies play aloud"}</small>
+            <span>{t("Spoken replies")}</span>
+            <small>{muted ? t("Text only") : t("Replies play aloud")}</small>
           </span>
           <span className="mobile-tools-switch" aria-hidden="true" />
         </button>

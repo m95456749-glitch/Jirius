@@ -1,6 +1,8 @@
 /* What the home screen says and runs, apart from how it looks: the readiness rows (what a
    request depends on), running a routine, and the greeting and weather in words. */
 
+import { getLanguage, t } from "../i18n";
+
 const PC_READOUT = {
   idle: ["Not paired", "off"],
   connecting: ["Connecting…", "off"],
@@ -28,40 +30,40 @@ export function readinessRows({
   const rows = [
     {
       icon: "mic",
-      label: "Voice",
-      value: wake ? "Wake word on" : "Mic button only",
+      label: t("Voice"),
+      value: wake ? t("Wake word on") : t("Mic button only"),
       tone: wake ? "on" : "off",
       onClick: () => onOpenSettings("voice"),
     },
     {
       icon: "hand",
-      label: "App control",
-      value: appControlOn == null ? "Checking…" : appControlOn ? "On" : "Off, tap to allow",
+      label: t("App control"),
+      value: appControlOn == null ? t("Checking…") : appControlOn ? t("On") : t("Off, tap to allow"),
       tone: appControlOn ? "on" : appControlOn === false ? "warn" : "off",
       onClick: onOpenAppControl,
-      need: "App control is off",
-      go: "Allow",
+      need: t("App control is off"),
+      go: t("Allow"),
     },
     {
       icon: "spark",
-      label: "Model",
-      value: pinned || (ranked ? `Auto · ${ranked} models` : "Auto"),
+      label: t("Model"),
+      value: pinned || (ranked ? t("Auto · {n} models", { n: ranked }) : t("Auto")),
       tone: "on",
       onClick: () => onOpenSettings("models"),
     },
     {
       icon: "monitor",
-      label: "PC",
-      value: pcText,
+      label: t("PC"),
+      value: t(pcText),
       tone: pcTone,
       onClick: onOpenRemote,
-      need: "Your PC rejected the pairing",
-      go: "Pair again",
+      need: t("Your PC rejected the pairing"),
+      go: t("Pair again"),
     },
     {
       icon: "tv",
-      label: "TV",
-      value: tvConfig ? tvConfig.model || "Set up" : "Not set up",
+      label: t("TV"),
+      value: tvConfig ? tvConfig.model || t("Set up") : t("Not set up"),
       tone: tvConfig ? "on" : "off",
       onClick: onOpenRemote,
     },
@@ -73,18 +75,18 @@ export function readinessRows({
  *  (routines.ts), so each step still reports its own real result. */
 export async function runRoutine(runAction, onSend, name) {
   const res = await runAction({ type: "routine", do: "run", name });
-  if (res?.ok) onSend(res.summary, `Run ${name}`);
+  if (res?.ok) onSend(res.summary, t("Run {name}", { name }));
   return res;
 }
 
 export function greeting(h) {
   return h < 5
-    ? "Good evening"
+    ? t("Good evening")
     : h < 12
-      ? "Good morning"
+      ? t("Good morning")
       : h < 17
-        ? "Good afternoon"
-        : "Good evening";
+        ? t("Good afternoon")
+        : t("Good evening");
 }
 
 // The weather's conditions (wmoCodes.ts) are either a description or a thing that's falling.
@@ -93,13 +95,17 @@ const DESCRIBES = /^(clear|mainly clear|partly cloudy|overcast)$/;
 /** The weather as one sentence: "It's 25° and overcast in Mumbai." */
 export function weatherLine(w) {
   if (w?.temp == null || !Number.isFinite(Number(w.temp))) return "";
-  const t = `${Math.round(Number(w.temp))}°`;
+  const temp = `${Math.round(Number(w.temp))}°`;
   const city = w.location && w.location !== "—" ? w.location.split(",")[0].trim() : "";
-  const where = city ? ` in ${city}` : "";
+  const where = city ? (getLanguage() === "en" ? ` in ${city}` : ` در ${city}`) : "";
   const c = String(w.condition || "")
     .trim()
     .toLowerCase();
-  if (!c || c === "—") return `It's ${t}${where}.`;
-  if (DESCRIBES.test(c)) return `It's ${t} and ${c}${where}.`;
-  return `It's ${t}${where}, with ${c === "thunderstorm" ? "thunderstorms" : c}.`;
+  if (!c || c === "—") return t("It's {temp}{where}.", { temp, where });
+  if (DESCRIBES.test(c)) return t("It's {temp} and {c}{where}.", { temp, c, where });
+  return t("It's {temp}{where}, with {c}.", {
+    temp,
+    where,
+    c: c === "thunderstorm" ? "thunderstorms" : c,
+  });
 }

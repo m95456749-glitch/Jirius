@@ -33,7 +33,7 @@ import { ACTIVE_TASK_STATES, activeTaskBanner } from "./hooks/taskCenter";
 import { syncBrowserPanel } from "./components/browserPanelWindow";
 import { syncControlOverlay } from "./components/controlOverlayWindow";
 import Icon from "./components/Icon";
-import { setLanguage } from "./i18n";
+import { setLanguage, useLanguage } from "./i18n";
 import { pollTtsStatus, setTtsLanguage } from "./brain/platform/webspeech";
 
 // Section name (as JARVIS says it) → panels-state key. Module-scope constant —
@@ -208,7 +208,9 @@ export default function App() {
 
   // Jirius: the stored language drives the whole UI. Persian is the default; the brain's
   // config getter reads the same value, so replies follow it too. Only the local assistant
-  // carries it (the desktop WebSocket path does not), hence the guard.
+  // carries it (the desktop WebSocket path does not), hence the guard. Subscribing here
+  // re-renders the tree when the language changes.
+  useLanguage();
   const appLanguage = sysInfo.language;
   useEffect(() => {
     if (appLanguage) setLanguage(appLanguage);

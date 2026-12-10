@@ -1,7 +1,7 @@
-/* PhoneHome.jsx — the phone's home screen. JARVIS speaks in sentences (a greeting and the
+/* PhoneHome.jsx — the phone's home screen. Jirius speaks in sentences (a greeting and the
    weather) instead of showing widgets, offers a few things to try, and answers what you
    just asked right here, in large type. The orb is the talk button, in the bar at the
-   bottom (Composer), under your thumb. Cyan only ever means JARVIS: the orb, and the glow
+   bottom (Composer), under your thumb. Cyan only ever means Jirius: the orb, and the glow
    that rises from the bar while it listens. */
 import { useEffect, useRef, useState } from "react";
 import Icon from "../components/Icon";
@@ -9,6 +9,7 @@ import Sheet from "../components/Sheet";
 import ResponseRenderer from "../components/ResponseRenderer";
 import { stripMarkdownForSpeech } from "../brain/formatting";
 import { greeting, runRoutine, weatherLine } from "./homeData";
+import { t } from "../i18n";
 import "../components/mobile-app-bar.css";
 import "./phone-home.css";
 
@@ -18,7 +19,8 @@ const plain = (text) =>
     .trim();
 
 // Ones that run at once with no AI model, no key and no app control (directCommands.ts),
-// so a first tap works on a fresh install.
+// so a first tap works on a fresh install. The English source is what gets sent; the
+// label is translated at render.
 const STARTERS = [
   { text: "Turn on the flashlight", icon: "sun" },
   { text: "Set a timer for 5 minutes", icon: "hourglass" },
@@ -86,7 +88,7 @@ export default function PhoneHome({
     const said = answer ? plain(answer.text) : "";
     const size = said.length <= 80 ? "short" : said.length <= 220 ? "medium" : "long";
     return (
-      <section className="ph ph--answer" aria-label="JARVIS">
+      <section className="ph ph--answer" aria-label="Jirius">
         {thread.slice(0, -1).map(({ q, a }, i) => (
           <div key={q.id ?? i} className="ph-earlier">
             <p className="ph-q">{plain(q.text)}</p>
@@ -104,16 +106,16 @@ export default function PhoneHome({
           </div>
         ) : (
           <p className="ph-wait" role="status">
-            {(status === "working" && activeGoal) || BUSY_LINE[status] || "Thinking…"}
+            {(status === "working" && activeGoal) || t(BUSY_LINE[status]) || t("Thinking…")}
           </p>
         )}
         {answer && status === "idle" && (
           <div className="ph-after">
             <button type="button" onClick={onOpenChat}>
-              Open chat
+              {t("Open chat")}
             </button>
             <button type="button" onClick={clear}>
-              Clear
+              {t("Clear")}
             </button>
           </div>
         )}
@@ -133,10 +135,10 @@ export default function PhoneHome({
   ].slice(0, 3);
 
   return (
-    <section className={`ph${listening ? " ph--hushed" : ""}`} aria-label="JARVIS">
+    <section className={`ph${listening ? " ph--hushed" : ""}`} aria-label="Jirius">
       <h1 className="ph-hello">
         {greeting(new Date().getHours())}.
-        <span className="ph-brief">{weatherLine(weather) || "What can I do for you?"}</span>
+        <span className="ph-brief">{weatherLine(weather) || t("What can I do for you?")}</span>
       </h1>
       {(toFix.length > 0 || next) && (
         <div className="ph-notes">
@@ -148,8 +150,8 @@ export default function PhoneHome({
               onClick={r.onClick}
             >
               <span className="ph-note-dot" aria-hidden="true" />
-              <span className="ph-note-text">{r.need || `${r.label}: ${r.value}`}</span>
-              <span className="ph-note-go">{r.go || "Fix"}</span>
+              <span className="ph-note-text">{r.need || t("{label}: {value}", r)}</span>
+              <span className="ph-note-go">{r.go || t("Fix")}</span>
             </button>
           ))}
           {next && (
@@ -164,12 +166,12 @@ export default function PhoneHome({
         </div>
       )}
       {agentRow}
-      <ul className="ph-try" aria-label="Things to try">
-        {tries.map((t) => (
-          <li key={t.text}>
-            <button type="button" onClick={t.run}>
-              <Icon name={t.icon} size={18} />
-              {t.text}
+      <ul className="ph-try" aria-label={t("Things to try")}>
+        {tries.map((s) => (
+          <li key={s.text}>
+            <button type="button" onClick={s.run}>
+              <Icon name={s.icon} size={18} />
+              {t(s.text)}
             </button>
           </li>
         ))}
@@ -179,7 +181,7 @@ export default function PhoneHome({
 }
 
 /* The one bar to type or talk. The orb is the talk button (tap again to send now); it
-   becomes Send once something is typed, and Stop while JARVIS is busy. The + holds what
+   becomes Send once something is typed, and Stop while Jirius is busy. The + holds what
    goes with a request (a photo, a web search) and the routines, one tap to run. */
 export function Composer({
   Core,
@@ -229,12 +231,12 @@ export function Composer({
   // Thinking… for a request asked here; a phone task started elsewhere has no such line.
   const hint =
     status === "listening"
-      ? BUSY_LINE.listening
+      ? t(BUSY_LINE.listening)
       : busy && status === "idle"
-        ? BUSY_LINE.working
+        ? t(BUSY_LINE.working)
         : more?.searchNext
-          ? "Search the web for…"
-          : placeholder || (wakeOn ? "Ask, or say “Hey Jarvis”" : "Ask JARVIS");
+          ? t("Search the web for…")
+          : placeholder || (wakeOn ? t("Ask, or say “Hey Jarvis”") : t("Ask Jirius"));
   return (
     <div className={`ph-bar ph-bar--${busy && status === "idle" ? "working" : status}`}>
       <span className="ph-glow" aria-hidden="true" />
@@ -243,7 +245,7 @@ export function Composer({
           <button
             type="button"
             className="ph-more"
-            aria-label="More: photo or file, web search, routines"
+            aria-label={t("More: photo or file, web search, routines")}
             aria-haspopup="dialog"
             aria-expanded={menu}
             onClick={() => setMenu(true)}
@@ -255,11 +257,11 @@ export function Composer({
           <button
             type="button"
             className="ph-chip"
-            aria-label="Web search on for the next request. Turn it off"
+            aria-label={t("Web search on for the next request. Turn it off")}
             onClick={() => more.onSearchNext(false)}
           >
             <Icon name="globe" size={15} />
-            Web
+            {t("Web")}
             <Icon name="close" size={13} />
           </button>
         )}
@@ -268,15 +270,15 @@ export function Composer({
           onChange={(e) => setText(e.target.value)}
           onFocus={onWarm}
           placeholder={hint}
-          aria-label="Ask JARVIS"
+          aria-label={t("Ask Jirius")}
           enterKeyHint="send"
         />
         {typed ? (
-          <button type="submit" className="ph-go ph-go--send" aria-label="Send">
+          <button type="submit" className="ph-go ph-go--send" aria-label={t("Send")}>
             <Icon name="arrowUp" size={22} strokeWidth={2} />
           </button>
         ) : busy ? (
-          <button type="button" className="ph-go ph-go--stop" onClick={onStop} aria-label="Stop">
+          <button type="button" className="ph-go ph-go--stop" onClick={onStop} aria-label={t("Stop")}>
             <Icon name="stop" size={18} strokeWidth={2} />
           </button>
         ) : (
@@ -286,7 +288,7 @@ export function Composer({
               rgb={rgb}
               paused={paused}
               onClick={onListen}
-              label={status === "listening" ? "Send now" : "Talk"}
+              label={status === "listening" ? t("Send now") : t("Talk")}
             />
           </span>
         )}
@@ -297,14 +299,14 @@ export function Composer({
           <input ref={fileRef} type="file" onChange={pickPhoto} hidden />
           <Sheet
             open={menu}
-            title="More"
+            title={t("More")}
             onClose={closeMenu}
             onBack={page ? () => setPage(null) : undefined}
-            backLabel="Routines"
+            backLabel={t("Routines")}
             className="mobile-tools-sheet"
           >
             {page === "routines" ? (
-              <nav className="mobile-tools-list" aria-label="Run a routine">
+              <nav className="mobile-tools-list" aria-label={t("Run a routine")}>
                 {more.routines.map((r) => (
                   <button
                     key={r.name}
@@ -316,7 +318,7 @@ export function Composer({
                     <Icon name="play" size={20} />
                     <span className="mobile-tools-item__text">
                       <span>{r.name.charAt(0).toUpperCase() + r.name.slice(1)}</span>
-                      <small>Run it now</small>
+                      <small>{t("Run it now")}</small>
                     </span>
                   </button>
                 ))}
@@ -327,14 +329,14 @@ export function Composer({
                 >
                   <Icon name={more.routines.length ? "edit" : "plus"} size={20} />
                   <span className="mobile-tools-item__text">
-                    <span>{more.routines.length ? "Edit routines" : "Make a routine"}</span>
-                    <small>In Ideas</small>
+                    <span>{more.routines.length ? t("Edit routines") : t("Make a routine")}</span>
+                    <small>{t("In Ideas")}</small>
                   </span>
                   <Icon name="chevronRight" size={15} />
                 </button>
               </nav>
             ) : (
-              <nav className="mobile-tools-list" aria-label="More for this request">
+              <nav className="mobile-tools-list" aria-label={t("More for this request")}>
                 <button
                   type="button"
                   className="mobile-tools-item"
@@ -343,9 +345,9 @@ export function Composer({
                 >
                   <Icon name="image" size={20} />
                   <span className="mobile-tools-item__text">
-                    <span>Ask about a photo or file</span>
+                    <span>{t("Ask about a photo or file")}</span>
                     <small>
-                      {typed ? `With “${text.trim()}”` : "A photo, a PDF, or a text file"}
+                      {typed ? t("With “{text}”", { text: text.trim() }) : t("A photo, a PDF, or a text file")}
                     </small>
                   </span>
                   <Icon name="chevronRight" size={15} />
@@ -359,8 +361,8 @@ export function Composer({
                 >
                   <Icon name="globe" size={20} />
                   <span className="mobile-tools-item__text">
-                    <span>Search the web</span>
-                    <small>For your next request, then it turns off</small>
+                    <span>{t("Search the web")}</span>
+                    <small>{t("For your next request, then it turns off")}</small>
                   </span>
                   <span className="mobile-tools-switch" aria-hidden="true" />
                 </button>
@@ -371,11 +373,11 @@ export function Composer({
                 >
                   <Icon name="play" size={20} />
                   <span className="mobile-tools-item__text">
-                    <span>Routines</span>
+                    <span>{t("Routines")}</span>
                     <small>
                       {more.routines.length
-                        ? `${more.routines.length} saved, one tap to run`
-                        : "None yet"}
+                        ? t("{n} saved, one tap to run", { n: more.routines.length })
+                        : t("None yet")}
                     </small>
                   </span>
                   <Icon name="chevronRight" size={15} />
