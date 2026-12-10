@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "JARVIS",
+  "productName": "Jirius",
   "version": "3.1.0",
   "identifier": "com.jarvis.app",
   "build": {
@@ -13,7 +13,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "J.A.R.V.I.S",
+        "title": "Jirius",
         "width": 1100,
         "height": 720,
         "minWidth": 800,
@@ -37,7 +37,7 @@
       },
       {
         "label": "browser-panel",
-        "title": "JARVIS",
+        "title": "Jirius",
         "width": 400,
         "height": 800,
         "decorations": false,
@@ -51,7 +51,7 @@
       },
       {
         "label": "control-overlay",
-        "title": "JARVIS",
+        "title": "Jirius",
         "width": 580,
         "height": 132,
         "decorations": false,
@@ -80,9 +80,9 @@
       "icons/128x128@2x.png",
       "icons/icon.ico"
     ],
-    "shortDescription": "JARVIS voice assistant for Windows",
-    "longDescription": "A JARVIS-style AI voice assistant with an Iron-Man HUD interface. Wake word, local transcription, cloud LLM, and PC automation.",
-    "copyright": "Copyright © 2026 JARVIS contributors",
+    "shortDescription": "Jirius voice assistant (Persian edition)",
+    "longDescription": "A Jirius-style AI voice assistant with an Iron-Man HUD interface. Wake word, local transcription, cloud LLM, and PC automation.",
+    "copyright": "Copyright © 2026 Jirius contributors",
     "category": "Productivity",
     "windows": {
       "nsis": {
@@ -90,7 +90,7 @@
         "languages": [
           "English"
         ],
-        "startMenuFolder": "JARVIS"
+        "startMenuFolder": "Jirius"
       }
     },
     "android": {

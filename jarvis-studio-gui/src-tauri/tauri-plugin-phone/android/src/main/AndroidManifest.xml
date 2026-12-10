@@ -78,13 +78,13 @@
             android:exported="false"
             android:foregroundServiceType="camera"
             android:stopWithTask="true" />
-        <!-- The JARVIS accessibility service. Enabled by the user in Settings ▸
+        <!-- The Jirius accessibility service. Enabled by the user in Settings ▸
              Accessibility (it cannot be granted programmatically). The manifest
              merger folds this into the app's final manifest. -->
         <service
             android:name="com.jarvis.phone.JarvisAccessibilityService"
             android:exported="false"
-            android:label="JARVIS"
+            android:label="Jirius"
             android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
             <intent-filter>
                 <action android:name="android.accessibilityservice.AccessibilityService" />
@@ -101,7 +101,7 @@
         <service
             android:name="com.jarvis.phone.JarvisNotificationListener"
             android:exported="false"
-            android:label="JARVIS"
+            android:label="Jirius"
             android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
             <intent-filter>
                 <action android:name="android.service.notification.NotificationListenerService" />

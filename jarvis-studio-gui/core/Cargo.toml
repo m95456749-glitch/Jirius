@@ -1,13 +1,13 @@
 [package]
-name = "jarvis-core"
+name = "jirius-core"
 version = "0.1.0"
 edition = "2021"
-description = "JARVIS's functional core: the brain's pure decisions, in Rust. Compiled to WebAssembly for the WebView; see docs/ARCHITECTURE.md §10."
+description = "Jirius's functional core: the brain's pure decisions, in Rust. Compiled to WebAssembly for the WebView; see docs/ARCHITECTURE.md §10."
 license = "MIT"
 publish = false
 
 [lib]
-name = "jarvis_core"
+name = "jirius_core"
 # cdylib → the .wasm the WebView loads; rlib → `cargo test` and, later, the Tauri shell.
 crate-type = ["cdylib", "rlib"]
 

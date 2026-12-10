@@ -1,4 +1,4 @@
-//! # jarvis-core — the brain's functional core
+//! # jirius-core — the brain's functional core
 //!
 //! JARVIS's brain is split in two (docs/ARCHITECTURE.md §10):
 //!

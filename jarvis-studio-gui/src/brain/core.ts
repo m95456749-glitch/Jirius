@@ -41,7 +41,7 @@ const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
 /** Where the bundler put the built core (Vite emits it as an asset). */
-const WASM_URL = new URL("../../core/pkg/jarvis_core.wasm", import.meta.url);
+const WASM_URL = new URL("../../core/pkg/jirius_core.wasm", import.meta.url);
 
 function adopt(instance: WebAssembly.Instance): void {
   loaded.exports = instance.exports as unknown as CoreExports;

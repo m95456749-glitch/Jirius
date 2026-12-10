@@ -2,6 +2,13 @@
 
 Guidance for Claude Code (claude.ai/code) working in this repository.
 
+> **Jirius:** this repository is **Jirius**, a personal Persian edition of JARVIS. It was imported
+> unchanged from `AnaaySampat/jarvis` at tag `v3.1.0` (full history + MIT license preserved) and
+> then Persian-ised. The default UI language is Persian (`fa`), replies are Persian by default,
+> and Persian voice input/output is supported. English remains available. See
+> [docs/FORK.md](docs/FORK.md) for the exact scope of the fork. Keep the upstream architecture
+> and rules below intact; the Persian layer is additive.
+
 ## What this is
 
 `aura-android` is the Android port of JARVIS (a voice assistant with app/PC control). It

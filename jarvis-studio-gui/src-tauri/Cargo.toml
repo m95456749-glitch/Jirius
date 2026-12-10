@@ -1,11 +1,11 @@
 [package]
-name = "jarvis-studio-gui"
+name = "jirius-studio-gui"
 version = "3.1.0"
-description = "JARVIS — local AI voice assistant"
+description = "Jirius — local AI voice assistant (Persian edition of JARVIS)"
 edition = "2021"
 
 [lib]
-name = "jarvis_studio_gui_lib"
+name = "jirius_studio_gui_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]

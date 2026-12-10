@@ -1,7 +1,16 @@
 
-# JARVIS for Android
+# Jirius for Android
 
-**Control your phone. Work on your PC. Boss your TV around.**
+**Jirius — نسخه‌ی فارسی JARVIS · Control your phone. Work on your PC. Boss your TV around.**
+
+Jirius is a personal Persian edition of **JARVIS** for Android. It is the upstream
+[`AnaaySampat/jarvis`](https://github.com/AnaaySampat/jarvis) project imported unchanged at
+tag **`v3.1.0`** (MIT license preserved, history preserved) and then Persian-ised: the interface
+defaults to Persian, replies are Persian by default, Persian voice input and Persian speech output
+are supported, and Persian direct commands are understood. English stays available.
+
+> **Fork note:** This repository is an independent fork for personal use. The upstream project is
+> unchanged; see [docs/FORK.md](docs/FORK.md) for what Jirius changes and what it deliberately keeps.
 
 JARVIS is a voice assistant for Android that can open your apps, handle stuff on your paired Windows PC, dig up answers with sources, build you pages and documents, and actually remember things about you. Say **"Hey Jarvis"**, type something, or pull it up over whatever app you're in. Your call.
 
@@ -9,9 +18,9 @@ JARVIS is a voice assistant for Android that can open your apps, handle stuff on
 
 There's an ecosystem foundation preview that adds Health and private diagnostics. It's off until you flip it on in Settings → Advanced → Ecosystem Health → Foundation preview. Nothing about your current setup changes, and the [later ecosystem milestones](docs/ECOSYSTEM-PLAN.md) are still waiting on the recorded [live acceptance gate](docs/acceptance/FOUNDATION.md).
 
-**[Download for Android](https://github.com/AnaaySampat/jarvis/releases/latest)**
+**[Download for Android](https://github.com/m95456749-glitch/Jirius/releases/latest)**
 · [Get started](#get-started)
-· [What's new in 3.1](https://github.com/AnaaySampat/jarvis/releases/tag/v3.1.0)
+· [What's new in 3.1 (upstream)](https://github.com/AnaaySampat/jarvis/releases/tag/v3.1.0)
 · [Windows companion](https://github.com/AnaaySampat/jarvis-windows)
 
 <p align="center"><img src="screenshot-home.png" width="340" alt="JARVIS for Android - home screen" /></p>

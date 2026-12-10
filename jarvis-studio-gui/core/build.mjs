@@ -1,4 +1,4 @@
-// Builds the Rust core (this folder) to core/pkg/jarvis_core.wasm, which
+// Builds the Rust core (this folder) to core/pkg/jirius_core.wasm, which
 // src/brain/core.ts loads. Vite runs it before a dev server or a build, Vitest
 // before a test run, so `npm run dev|build|test` never sees a stale core.
 //
@@ -14,14 +14,14 @@ import { fileURLToPath } from "node:url";
 const TARGET = "wasm32-unknown-unknown";
 export const CORE_DIR = dirname(fileURLToPath(import.meta.url));
 export const CORE_SRC = join(CORE_DIR, "src");
-export const CORE_WASM = join(CORE_DIR, "pkg", "jarvis_core.wasm");
-const BUILT = join(CORE_DIR, "target", TARGET, "release", "jarvis_core.wasm");
+export const CORE_WASM = join(CORE_DIR, "pkg", "jirius_core.wasm");
+const BUILT = join(CORE_DIR, "target", TARGET, "release", "jirius_core.wasm");
 
 function ensureTarget() {
   const listed = spawnSync("rustup", ["target", "list", "--installed"], { encoding: "utf8" });
   // No rustup (a distro Rust): let cargo report the missing target itself.
   if (listed.status !== 0 || listed.stdout.includes(TARGET)) return;
-  console.log(`[jarvis-core] adding the ${TARGET} Rust target (one time)`);
+  console.log(`[jirius-core] adding the ${TARGET} Rust target (one time)`);
   execFileSync("rustup", ["target", "add", TARGET], { stdio: "inherit" });
 }
 
@@ -55,7 +55,7 @@ export function buildCore() {
 /** Vite plugin: build before serving or bundling; rebuild and reload on a core edit. */
 export function jarvisCorePlugin() {
   return {
-    name: "jarvis-core",
+    name: "jirius-core",
     buildStart() {
       buildCore();
     },
@@ -67,7 +67,7 @@ export function jarvisCorePlugin() {
           buildCore();
           server.ws.send({ type: "full-reload" });
         } catch (err) {
-          server.config.logger.error(`[jarvis-core] ${err.message}`);
+          server.config.logger.error(`[jirius-core] ${err.message}`);
         }
       });
     },
