@@ -63,6 +63,9 @@ const MOBILE_SECTIONS = [
   ["", ["language", "voice", "keys", "models", "linked", "interface"]],
   ["Advanced", ["location", "calendar", "files", "skills", "routing", "gestures", "diagnostics"]],
 ];
+
+/** Module-level labels are translated where they are rendered, so a language change
+ *  re-renders them (t() at module load would freeze the first language). */
 const ADVANCED_IDS = MOBILE_SECTIONS[1][1];
 
 const isGemini = (m) => /^(gemini|gemma)/i.test(m || "");
@@ -83,9 +86,9 @@ function RemoveKey({ name, configured, onSave }) {
         onSave({ [name]: "" }); // an empty value deletes the stored secret
       }}
       onBlur={() => setArmed(false)}
-      title="Delete this saved key"
+      title={t("Delete this saved key")}
     >
-      {armed ? "Confirm remove" : "Remove"}
+      {armed ? t("Confirm remove") : t("Remove")}
     </button>
   );
 }
@@ -109,18 +112,18 @@ function KeyField({
       <div className="sp-key-hd">
         <span className="sp-label">{label}</span>
         <span className={`sp-lamp ${configured ? "sp-lamp--on" : ""}`}>
-          {status || (configured ? "Connected" : "Not set")}
+          {status || (configured ? t("Connected") : t("Not set"))}
         </span>
         {removeName && <RemoveKey name={removeName} configured={configured} onSave={onSave} />}
       </div>
-      {note && <div className="sp-desc">{note}</div>}
+      {note && <div className="sp-desc">{t(note)}</div>}
       <Input
         className="sp-input sp-mono"
         type={multiline ? undefined : "password"}
         rows={multiline ? 2 : undefined}
         value={value}
         onChange={(e) => onChange(e.target.value)}
-        placeholder={configured ? "Saved. Paste a new key to replace it" : placeholder}
+        placeholder={configured ? t("Saved. Paste a new key to replace it") : t(placeholder)}
         autoComplete="off"
         spellCheck={false}
       />
@@ -152,23 +155,23 @@ function QuotaPanel() {
 
   const label = (s) => {
     if (s < 60) return `${s}s`;
-    if (s < 3600) return `${Math.round(s / 60)} min`;
-    if (s < 86400) return `${Math.round(s / 3600)}h`;
-    return "tomorrow";
+    if (s < 3600) return t("{n} min", { n: Math.round(s / 60) });
+    if (s < 86400) return t("{n}h", { n: Math.round(s / 3600) });
+    return t("tomorrow");
   };
 
   return (
-    <Group title="Rate limits">
+    <Group title={t("Rate limits")}>
       <div className="sp-field">
         {benched.length === 0 ? (
           <div className="sp-status">
-            <span className="sp-lamp sp-lamp--on">All routes available</span>
+            <span className="sp-lamp sp-lamp--on">{t("All routes available")}</span>
           </div>
         ) : (
           <>
             <div className="sp-status">
               <span className="sp-lamp sp-lamp--warn">
-                {benched.length} resting after a rate limit
+                {t("{n} resting after a rate limit", { n: benched.length })}
               </span>
               <button
                 type="button"
@@ -178,14 +181,14 @@ function QuotaPanel() {
                   setSnap(quota.snapshot());
                 }}
               >
-                Clear all
+                {t("Clear all")}
               </button>
             </div>
             <div className="sp-table">
               {benched.map((b) => (
                 <div className="quota-row" key={`${b.route}`}>
                   <span className="quota-route">{b.route.split("\u001f").join(" / ")}</span>
-                  <span className="quota-eta">back in {label(b.secondsLeft)}</span>
+                  <span className="quota-eta">{t("back in {time}", { time: label(b.secondsLeft) })}</span>
                 </div>
               ))}
             </div>
@@ -193,13 +196,14 @@ function QuotaPanel() {
         )}
         {remaining.length > 0 && (
           <div className="sp-desc">
-            Reported remaining:{" "}
-            {remaining.map(([k, v]) => `${k.split("\u001f").pop()} ${v}`).join(", ")}
+            {t("Reported remaining: ") +
+              remaining.map(([k, v]) => `${k.split("\u001f").pop()} ${v}`).join(", ")}
           </div>
         )}
         <More>
-          A route is one model on one key. After a rate limit JARVIS rests that route and uses the
-          next one instead of failing. Clearing only helps if you&apos;ve fixed the cause.
+          {t(
+            "A route is one model on one key. After a rate limit Jirius rests that route and uses the next one instead of failing. Clearing only helps if you've fixed the cause.",
+          )}
         </More>
       </div>
     </Group>
@@ -220,15 +224,15 @@ function RoutingSection({ routing, onRerank }) {
   const models = r.models || [];
   const c = r.counts || {};
   return (
-    <Group title="Model ranking">
+    <Group title={t("Model ranking")}>
       <div className="sp-field">
         <div className="sp-status">
           <span className={`sp-lamp ${models.length ? "sp-lamp--on" : ""}`}>
             {r.in_progress
-              ? "Ranking…"
+              ? t("Ranking…")
               : models.length
-                ? `${models.length} models ranked`
-                : "Not ranked yet"}
+                ? t("{n} models ranked", { n: models.length })
+                : t("Not ranked yet")}
           </span>
           {onRerank && (
             <button
@@ -236,9 +240,11 @@ function RoutingSection({ routing, onRerank }) {
               className="sp-btn sp-btn--quiet"
               disabled={!!r.in_progress}
               onClick={onRerank}
-              title="Re-read every provider's models and look up the ones without benchmark data again"
+              title={t(
+                "Re-read every provider's models and look up the ones without benchmark data again",
+              )}
             >
-              {r.in_progress ? "Ranking…" : "Re-rank"}
+              {r.in_progress ? t("Ranking…") : t("Re-rank")}
             </button>
           )}
         </div>
@@ -246,16 +252,20 @@ function RoutingSection({ routing, onRerank }) {
             replaces the computed summary instead of repeating it. */}
         {models.length === 0 && !r.in_progress ? (
           <div className="sp-desc">
-            JARVIS ranks your models once it can see them. Until then it uses its built-in Gemini
-            and Groq tiers.
+            {t(
+              "Jirius ranks your models once it can see them. Until then it uses its built-in Gemini and Groq tiers.",
+            )}
           </div>
         ) : (
           !r.in_progress && (
             <div className="sp-desc">
               {r.last_result ||
-                `${c.benchmark || 0} of ${models.length} scored from benchmarks` +
-                  (c.llm ? `, ${c.llm} estimated` : "") +
-                  (c.guess ? `, ${c.guess} not scored yet` : "") +
+                t("{n} of {total} scored from benchmarks", {
+                  n: c.benchmark || 0,
+                  total: models.length,
+                }) +
+                  (c.llm ? `, ${t("{n} estimated", { n: c.llm })}` : "") +
+                  (c.guess ? `, ${t("{n} not scored yet", { n: c.guess })}` : "") +
                   "."}
             </div>
           )
@@ -268,13 +278,14 @@ function RoutingSection({ routing, onRerank }) {
               <span className="route-n">{i + 1}</span>
               <span className="route-id">{m.model}</span>
               <span className={`route-tier route-tier--${m.tier}`}>
-                {TIER_LABEL[m.tier] || m.tier}
+                {t(TIER_LABEL[m.tier] || m.tier)}
               </span>
               <span className="route-score">{m.score}</span>
               <span className={`route-note route-src--${m.source}`}>
-                {m.provider}, {(SOURCE_LABEL[m.source] || m.source).toLowerCase()}
+                {m.provider},{" "}
+                {t((SOURCE_LABEL[m.source] || m.source).toLowerCase())}
                 {m.basis ? ` (${m.basis})` : ""}
-                {!m.tools ? ". Chat only, no tool calling" : ""}
+                {!m.tools ? `. ${t("Chat only, no tool calling")}` : ""}
               </span>
             </div>
           ))}
@@ -282,16 +293,17 @@ function RoutingSection({ routing, onRerank }) {
       )}
       <div className="sp-field">
         <More>
-          Each request gets the weakest tier that can handle it: quick chat goes to Fast, everyday
-          commands to Everyday, hard reasoning to Flagship. If that model fails or hits a rate
-          limit, the next one in line takes over, then stronger tiers, then weaker. The ranking
-          refreshes on its own when you add or remove a key.
+          {t(
+            "Each request gets the weakest tier that can handle it: quick chat goes to Fast, everyday commands to Everyday, hard reasoning to Flagship. If that model fails or hits a rate limit, the next one in line takes over, then stronger tiers, then weaker. The ranking refreshes on its own when you add or remove a key.",
+          )}
           <br />
           <br />
-          Scores come from the Artificial Analysis Intelligence Index ({r.catalog ||
-            "benchmark"}{" "}
-          snapshot). Models it doesn&apos;t cover are estimated by {r.estimated_by || "an LLM"} with
-          Google Search when you press Re-rank.
+          {t("Scores come from the Artificial Analysis Intelligence Index ({catalog} snapshot).", {
+            catalog: r.catalog || "benchmark",
+          })}{" "}
+          {t("Models it doesn't cover are estimated by {by} with Google Search when you press Re-rank.", {
+            by: r.estimated_by || "an LLM",
+          })}
         </More>
       </div>
     </Group>
@@ -428,16 +440,18 @@ export default function Settings({
     if (!file) return;
     setImportingSkill(true);
     try {
-      if (file.size > MAX_SKILL_FILE_CHARS * 4) throw new Error("The skill file is too large.");
+      if (file.size > MAX_SKILL_FILE_CHARS * 4) throw new Error(t("The skill file is too large."));
       const imported = parseSkillFile(file.name, await file.text());
       const current = loadSkills();
-      if (current.length >= MAX_SKILLS) throw new Error("You have reached the 50-skill limit.");
+      if (current.length >= MAX_SKILLS) throw new Error(t("You have reached the 50-skill limit."));
       const next = [...current, imported];
       saveSkills(next);
       setSkills(next);
-      setSkillMessage(`Imported “${imported.name}”. Review its instructions, then enable it.`);
+      setSkillMessage(
+        t("Imported “{name}”. Review its instructions, then enable it.", { name: imported.name }),
+      );
     } catch (error) {
-      setSkillMessage(error?.message || "Could not import this skill.");
+      setSkillMessage(error?.message || t("Could not import this skill."));
     } finally {
       input.value = "";
       setImportingSkill(false);
@@ -448,9 +462,9 @@ export default function Settings({
     try {
       saveSkills(next);
       setSkills(next);
-      setSkillMessage("Skill library saved.");
+      setSkillMessage(t("Skill library saved."));
     } catch (error) {
-      setSkillMessage(error?.message || "Could not save the skill library.");
+      setSkillMessage(error?.message || t("Could not save the skill library."));
     }
   };
 
@@ -524,13 +538,13 @@ export default function Settings({
     setSaveError("");
     try {
       if ((await onSave(buildCfg())) === false) {
-        setSaveError("Some settings could not be saved. Check the warning and try again.");
+        setSaveError(t("Some settings could not be saved. Check the warning and try again."));
         return;
       }
       onRefreshModels && onRefreshModels();
       onClose();
     } catch (error) {
-      setSaveError(error?.message || "Could not save settings. Please try again.");
+      setSaveError(error?.message || t("Could not save settings. Please try again."));
     } finally {
       setSaving(false);
     }
@@ -544,61 +558,68 @@ export default function Settings({
 
   const desktopModelsPage = (
     <>
-      <Group title="Provider">
+      <Group title={t("Provider")}>
         <Field>
           <select
             className="sp-input"
             value={providerMode}
             onChange={(e) => setProviderMode(e.target.value)}
-            aria-label="AI provider"
+            aria-label={t("AI provider")}
           >
-            <option value="vertex">Vertex AI — Gemini on your Google Cloud credits</option>
-            <option value="gemini">Gemini API key — with Groq as fallback</option>
-            <option value="offline">Offline — a local Ollama model, no cloud</option>
+            <option value="vertex">
+              {t("Vertex AI — Gemini on your Google Cloud credits")}
+            </option>
+            <option value="gemini">{t("Gemini API key — with Groq as fallback")}</option>
+            <option value="offline">{t("Offline — a local Ollama model, no cloud")}</option>
           </select>
           {providerMode === "vertex" &&
             (sysInfo.has_vertex_sa ? (
               <div className="sp-desc">
-                Billed to your Google Cloud project through your gcloud login. Login detected.
+                {t(
+                  "Billed to your Google Cloud project through your gcloud login. Login detected.",
+                )}
               </div>
             ) : (
               <Warn>
-                No gcloud login found. Run <code>gcloud auth application-default login</code>.
+                {t("No gcloud login found. Run ")}
+                <code>gcloud auth application-default login</code>.
               </Warn>
             ))}
           {providerMode === "gemini" &&
             (sysInfo.has_gemini_key ? (
-              <div className="sp-desc">Gemini runs on your API key. Vertex stays off.</div>
+              <div className="sp-desc">{t("Gemini runs on your API key. Vertex stays off.")}</div>
             ) : (
-              <Warn>Add a Gemini key in API keys.</Warn>
+              <Warn>{t("Add a Gemini key in API keys.")}</Warn>
             ))}
         </Field>
         {providerMode === "offline" && (
           <>
             <Field
-              label="Local model"
-              hint="Slower and less capable than the cloud tiers. Commands still work."
+              label={t("Local model")}
+              hint={t("Slower and less capable than the cloud tiers. Commands still work.")}
             >
               <select
                 className="sp-input"
                 value={offlineModel}
                 onChange={(e) => setOfflineModel(e.target.value)}
               >
-                <option value="">Auto — first installed model</option>
+                <option value="">{t("Auto — first installed model")}</option>
                 {localOpts.map((o) => (
                   <option key={o.value} value={o.value}>
-                    {o.label}
+                    {t(o.label)}
                   </option>
                 ))}
               </select>
               {localOpts.length === 0 && (
                 <Warn>
-                  No local models at {ollamaUrl}. Install Ollama, then pull one, e.g.{" "}
+                  {t("No local models at {url}. Install Ollama, then pull one, e.g. ", {
+                    url: ollamaUrl,
+                  })}
                   <code>ollama pull llama3.1</code>.
                 </Warn>
               )}
             </Field>
-            <Field label="Ollama address">
+            <Field label={t("Ollama address")}>
               <input
                 type="text"
                 className="sp-input sp-mono"
@@ -611,7 +632,7 @@ export default function Settings({
         )}
       </Group>
 
-      <Group title="Chat model">
+      <Group title={t("Chat model")}>
         <Field>
           <select
             className="sp-input"
@@ -619,66 +640,76 @@ export default function Settings({
             onChange={(e) => {
               if (e.target.value !== "__custom") setModel(e.target.value);
             }}
-            aria-label="Chat model"
+            aria-label={t("Chat model")}
           >
             {modelGroups.map((g) => (
-              <optgroup key={g.label} label={g.label}>
+              <optgroup key={g.label} label={t(g.label)}>
                 {g.opts.map((o) => (
                   <option key={o.value} value={o.value} disabled={o.selectable === false}>
-                    {o.label}
+                    {t(o.label)}
                   </option>
                 ))}
               </optgroup>
             ))}
-            {!allValues.includes(model) && <option value="__custom">Custom: {model}</option>}
+            {!allValues.includes(model) && (
+              <option value="__custom">{t("Custom: {model}", { model })}</option>
+            )}
           </select>
           {geminiSelected && sysInfo.has_vertex_sa && (
-            <div className="sp-desc">Served through Vertex AI on your Google Cloud credits.</div>
+            <div className="sp-desc">
+              {t("Served through Vertex AI on your Google Cloud credits.")}
+            </div>
           )}
           {geminiSelected && !sysInfo.has_vertex_sa && !sysInfo.has_gemini_key && (
             <Warn>
-              This is a Gemini model. Add a Gemini key in API keys, or sign in to Vertex with
-              gcloud.
+              {t(
+                "This is a Gemini model. Add a Gemini key in API keys, or sign in to Vertex with gcloud.",
+              )}
             </Warn>
           )}
           {imageModelSelected && (
             <Warn>
-              Image models only make images, so saving keeps Auto for chat. Ask JARVIS for an image
-              and it uses this model on its own.
+              {t(
+                "Image models only make images, so saving keeps Auto for chat. Ask Jirius for an image and it uses this model on its own.",
+              )}
             </Warn>
           )}
           {nativeAudio && (
             <div className="sp-desc">
-              Native-audio models talk through Google&apos;s Live API: full-duplex voice with
-              barge-in, no Whisper or TTS. Typed messages use a Gemini text model. Needs Vertex or a
-              Gemini key.
+              {t(
+                "Native-audio models talk through Google's Live API: full-duplex voice with barge-in, no Whisper or TTS. Typed messages use a Gemini text model. Needs Vertex or a Gemini key.",
+              )}
             </div>
           )}
           <details className="sp-more" open={!allValues.includes(model)}>
-            <summary>Use a model ID</summary>
+            <summary>{t("Use a model ID")}</summary>
             <input
               type="text"
               className="sp-input sp-mono"
               value={model}
               onChange={(e) => setModel(e.target.value)}
-              placeholder="exact model id"
+              placeholder={t("exact model id")}
               spellCheck={false}
             />
           </details>
           <More>
-            In Auto, each request goes to the weakest ranked model that can handle it, across every
-            provider you have a key for. The order is under Routing. Image requests skip chat and go
-            straight to an image-only Gemini model.
+            {t(
+              "In Auto, each request goes to the weakest ranked model that can handle it, across every provider you have a key for. The order is under Routing. Image requests skip chat and go straight to an image-only Gemini model.",
+            )}
           </More>
         </Field>
         <Toggle
-          label="Fall back when a model is unavailable"
+          label={t("Fall back when a model is unavailable")}
           checked={autoSwitch}
           onChange={setAutoSwitch}
           hint={
             autoSwitch
-              ? "If your model is rate-limited or down, the next one in the routing order answers, and the reply says so."
-              : "Only this model is used. Several keys for it still rotate. When it runs out, the turn fails and says so."
+              ? t(
+                  "If your model is rate-limited or down, the next one in the routing order answers, and the reply says so.",
+                )
+              : t(
+                  "Only this model is used. Several keys for it still rotate. When it runs out, the turn fails and says so.",
+                )
           }
         />
       </Group>
@@ -711,55 +742,72 @@ export default function Settings({
   const fallbackHint =
     model !== "auto"
       ? autoSwitch
-        ? `If ${model} is rate-limited or down, another ${providerName} model answers first, then other providers. The reply says so.`
-        : `Only ${model} is used. Several keys for it still rotate. When it runs out, the turn fails and says so.`
+        ? t("If {model} is rate-limited or down, another {provider} model answers first, then other providers. The reply says so.", {
+            model,
+            provider: providerName,
+          })
+        : t("Only {model} is used. Several keys for it still rotate. When it runs out, the turn fails and says so.", {
+            model,
+          })
       : autoSwitch
-        ? `If every ${providerName} model is rate-limited or down, another provider answers, and the reply says so.`
-        : `Only ${providerName} models are used. When they're all out, the turn fails and says so.`;
+        ? t("If every {provider} model is rate-limited or down, another provider answers, and the reply says so.", {
+            provider: providerName,
+          })
+        : t("Only {provider} models are used. When they're all out, the turn fails and says so.", {
+            provider: providerName,
+          });
 
   const mobileModelsPage = (
     <>
-      <Group title="Provider">
+      <Group title={t("Provider")}>
         <Field
           hint={
             providerMode === "auto"
-              ? "Each request goes to the best model across all your keys."
-              : `Chat and phone tasks use ${providerName}. Voice input isn't affected.`
+              ? t("Each request goes to the best model across all your keys.")
+              : t("Chat and phone tasks use {provider}. Voice input isn't affected.", {
+                  provider: providerName,
+                })
           }
         >
           <select
             className="sp-input"
             value={providerMode}
             onChange={(e) => pickProvider(e.target.value)}
-            aria-label="AI provider"
+            aria-label={t("AI provider")}
           >
-            <option value="auto">Auto</option>
+            <option value="auto">{t("Auto")}</option>
             {keyedProviders.map((p) => (
               <option key={p} value={p}>
-                {PROVIDER_NAME[p]}
+                {t(PROVIDER_NAME[p])}
               </option>
             ))}
             {providerMode !== "auto" && !keyedProviders.includes(providerMode) && (
-              <option value={providerMode}>{providerName} (no key)</option>
+              <option value={providerMode}>{t("{provider} (no key)", { provider: providerName })}</option>
             )}
           </select>
           {["openrouter", "nvidia", "mistral"].includes(providerMode) && (
             <Warn>
-              {providerName}&apos;s free models run on shared capacity and are often busy, so
-              replies can be slow or fail.
+              {t(
+                "{provider}'s free models run on shared capacity and are often busy, so replies can be slow or fail.",
+                { provider: providerName },
+              )}
             </Warn>
           )}
         </Field>
       </Group>
 
-      <Group title="Chat model">
+      <Group title={t("Chat model")}>
         <Field
           hint={
             model !== "auto"
-              ? `Every request goes to ${model} on ${providerName}.`
+              ? t("Every request goes to {model} on {provider}.", { model, provider: providerName })
               : providerMode === "auto"
-                ? "JARVIS picks the model for each request: a quick one for small talk, a stronger one for real work."
-                : `JARVIS picks the best ${providerName} model for each request.`
+                ? t(
+                    "Jirius picks the model for each request: a quick one for small talk, a stronger one for real work.",
+                  )
+                : t("Jirius picks the best {provider} model for each request.", {
+                    provider: providerName,
+                  })
           }
         >
           <select
@@ -773,13 +821,15 @@ export default function Settings({
               setProviderMode(p);
               setModel(rest.join("::"));
             }}
-            aria-label="Chat model"
+            aria-label={t("Chat model")}
           >
             <option value="auto">
-              {providerMode === "auto" ? "Auto" : `Auto — best ${providerName} model`}
+              {providerMode === "auto"
+                ? t("Auto")
+                : t("Auto — best {provider} model", { provider: providerName })}
             </option>
             {reachable.map((g) => (
-              <optgroup key={g.provider} label={PROVIDER_NAME[g.provider]}>
+              <optgroup key={g.provider} label={t(PROVIDER_NAME[g.provider])}>
                 {g.models.map((m) => (
                   <option key={m} value={`${g.provider}::${m}`}>
                     {m}
@@ -788,19 +838,23 @@ export default function Settings({
               </optgroup>
             ))}
             {!modelListed && model !== "auto" && (
-              <option value="__custom">{model} (not reachable)</option>
+              <option value="__custom">{t("{model} (not reachable)", { model })}</option>
             )}
           </select>
           {reachable.length === 0 && (
-            <div className="sp-desc">Models appear here once your keys&apos; model lists load.</div>
+            <div className="sp-desc">
+              {t("Models appear here once your keys' model lists load.")}
+            </div>
           )}
           {!modelListed && model !== "auto" && (
-            <Warn>None of your keys list {model} any more. Pick another model or Auto.</Warn>
+            <Warn>
+              {t("None of your keys list {model} any more. Pick another model or Auto.", { model })}
+            </Warn>
           )}
         </Field>
         {!(providerMode === "auto" && model === "auto") && (
           <Toggle
-            label="Fall back when unavailable"
+            label={t("Fall back when unavailable")}
             checked={autoSwitch}
             onChange={setAutoSwitch}
             hint={fallbackHint}
@@ -808,9 +862,9 @@ export default function Settings({
         )}
         <div className="sp-field">
           <More>
-            Auto sends each request to the weakest ranked model that can handle it; the order is
-            under Routing. If that model is rate-limited, the next one takes over. Image requests
-            skip chat and go straight to an image-only Gemini model.
+            {t(
+              "Auto sends each request to the weakest ranked model that can handle it; the order is under Routing. If that model is rate-limited, the next one takes over. Image requests skip chat and go straight to an image-only Gemini model.",
+            )}
           </More>
         </div>
       </Group>
@@ -826,31 +880,42 @@ export default function Settings({
     </>
   );
 
-  const multiKeyHint =
-    "Free-tier limits count per key. Paste several, one per line, and JARVIS rotates through them.";
+  const multiKeyHint = t(
+    "Free-tier limits count per key. Paste several, one per line, and Jirius rotates through them.",
+  );
   const keysPage = (
     <>
       <p className="sp-lede">
         {IS_MOBILE
-          ? "Keys stay on this device. A saved key is never shown again; paste a new one to replace it."
-          : "Keys are stored in app data, outside the project folder. A saved key is never shown again."}
+          ? t(
+              "Keys stay on this device. A saved key is never shown again; paste a new one to replace it.",
+            )
+          : t(
+              "Keys are stored in app data, outside the project folder. A saved key is never shown again.",
+            )}
       </p>
       {IS_MOBILE && providerMode === "vertex" ? (
-        <Group title="Vertex AI">
+        <Group title={t("Vertex AI")}>
           <KeyField
-            label="Service account JSON"
+            label={t("Service account JSON")}
             configured={sysInfo.has_vertex_sa}
-            status={sysInfo.vertex_project ? `Project ${sysInfo.vertex_project}` : undefined}
-            note="Runs Gemini chat on your Google Cloud credits."
+            status={
+              sysInfo.vertex_project
+                ? t("Project {id}", { id: sysInfo.vertex_project })
+                : undefined
+            }
+            note={t("Runs Gemini chat on your Google Cloud credits.")}
             value={vertexSaJson}
             onChange={setVertexSaJson}
-            placeholder="Paste the whole JSON file"
+            placeholder={t("Paste the whole JSON file")}
             multiline
           />
           <KeyField
             label="Groq"
             configured={sysInfo.has_groq_key}
-            note="Optional. Uses Whisper for “Hey Jarvis” and voice input instead of Chirp. Chat stays on Vertex."
+            note={t(
+              "Optional. Uses Whisper for “Hey Jarvis” and voice input instead of Chirp. Chat stays on Vertex.",
+            )}
             value={groqKey}
             onChange={setGroqKey}
             placeholder="gsk_…"
@@ -859,24 +924,26 @@ export default function Settings({
           />
         </Group>
       ) : (
-        <Group title="Chat and voice">
+        <Group title={t("Chat and voice")}>
           <KeyField
             label="Groq"
             configured={sysInfo.has_groq_key}
-            note="Voice input and chat."
+            note={t("Voice input and chat.")}
             value={groqKey}
             onChange={setGroqKey}
-            placeholder="gsk_…  one per line"
+            placeholder={t("gsk_…  one per line")}
             multiline
             removeName="groq_api_key"
             onSave={onSave}
           />
           <KeyField
-            label={IS_MOBILE ? "Google" : "Gemini"}
+            label={IS_MOBILE ? t("Google") : t("Gemini")}
             configured={sysInfo.has_gemini_key}
             value={geminiKey}
             onChange={setGeminiKey}
-            placeholder={IS_MOBILE ? "AIza… or AQ.…  one per line" : "AIza…  one per line"}
+            placeholder={t(
+              IS_MOBILE ? "AIza… or AQ.…  one per line" : "AIza…  one per line",
+            )}
             multiline
             removeName="gemini_api_key"
             onSave={onSave}
@@ -887,15 +954,15 @@ export default function Settings({
         </Group>
       )}
       {IS_MOBILE && (
-        <Group title="Extra free providers">
+        <Group title={t("Extra free providers")}>
           {[
             ["OpenRouter", "openrouter", openrouterKey, setOpenrouterKey, "sk-or-…"],
             ["NVIDIA NIM", "nvidia", nvidiaKey, setNvidiaKey, "nvapi-…"],
-            ["Mistral", "mistral", mistralKey, setMistralKey, "Mistral API key"],
+            ["Mistral", "mistral", mistralKey, setMistralKey, t("Mistral API key")],
           ].map(([label, id, value, set, hint]) => (
             <KeyField
               key={id}
-              label={label}
+              label={t(label)}
               configured={sysInfo[`has_${id}_key`]}
               value={value}
               onChange={set}
@@ -906,21 +973,26 @@ export default function Settings({
           ))}
           <div className="sp-field">
             <div className="sp-desc">
-              More free quota. Their free models are found and ranked alongside Gemini and Groq.
+              {t(
+                "More free quota. Their free models are found and ranked alongside Gemini and Groq.",
+              )}
             </div>
             <Warn>
-              Whatever a fallback answers includes what&apos;s on screen during a phone task.
-              Mistral&apos;s free tier trains on the data it&apos;s sent.
+              {t(
+                "Whatever a fallback answers includes what's on screen during a phone task. Mistral's free tier trains on the data it's sent.",
+              )}
             </Warn>
           </div>
         </Group>
       )}
       {IS_MOBILE && (
-        <Group title="Web search backup">
+        <Group title={t("Web search backup")}>
           <KeyField
             label="Tavily"
             configured={sysInfo.has_tavily_key}
-            note="Used only when Gemini search can't answer — no key, or every key rate-limited."
+            note={t(
+              "Used only when Gemini search can't answer — no key, or every key rate-limited.",
+            )}
             value={tavilyKey}
             onChange={setTavilyKey}
             placeholder="tvly-…"
@@ -930,37 +1002,41 @@ export default function Settings({
           <KeyField
             label="Keenable"
             configured={sysInfo.has_keenable_key}
-            note="Used only when Gemini search can't answer, and after Tavily if a Tavily key is set. Search requests are logged under Keenable's default data policy; only an Enterprise zero-data-retention agreement differs."
+            note={t(
+              "Used only when Gemini search can't answer, and after Tavily if a Tavily key is set. Search requests are logged under Keenable's default data policy; only an Enterprise zero-data-retention agreement differs.",
+            )}
             value={keenableKey}
             onChange={setKeenableKey}
-            placeholder="Keenable API key"
+            placeholder={t("Keenable API key")}
             removeName="keenable_api_key"
             onSave={onSave}
           />
         </Group>
       )}
       {!IS_MOBILE && (
-        <Group title="Voice and places">
+        <Group title={t("Voice and places")}>
           <KeyField
             label="ElevenLabs"
             configured={sysInfo.has_elevenlabs_key}
-            note="Premium text-to-speech."
+            note={t("Premium text-to-speech.")}
             value={elevenKey}
             onChange={setElevenKey}
-            placeholder="ElevenLabs API key"
+            placeholder={t("ElevenLabs API key")}
           />
           <KeyField
-            label="Google Maps"
+            label={t("Google Maps")}
             configured={sysInfo.has_google_maps_key || sysInfo.places_source === "google"}
             status={
               !sysInfo.has_google_maps_key && sysInfo.places_source === "google"
-                ? "Via Vertex"
+                ? t("Via Vertex")
                 : undefined
             }
             note={
               sysInfo.places_source === "google"
-                ? "Accurate nearby places and distances. Active."
-                : "Accurate nearby places and distances, instead of OpenStreetMap. On Vertex, enabling “Places API (New)” in your project is enough."
+                ? t("Accurate nearby places and distances. Active.")
+                : t(
+                    "Accurate nearby places and distances, instead of OpenStreetMap. On Vertex, enabling “Places API (New)” in your project is enough.",
+                  )
             }
             value={mapsKey}
             onChange={setMapsKey}
@@ -977,14 +1053,16 @@ export default function Settings({
         {IS_MOBILE ? (
           <>
             <Toggle
-              label="“Hey Jarvis” wake word"
+              label={t("“Hey Jarvis” wake word")}
               checked={wakeWordOn}
               onChange={setWakeWordOn}
-              hint="Listens on the phone itself. Nothing is sent until it hears the wake word."
+              hint={t(
+                "Listens on the phone itself. Nothing is sent until it hears the wake word.",
+              )}
             />
-            <Field label={`Wake word sensitivity: ${wakeSensitivity}`}>
+            <Field label={t("Wake word sensitivity: {n}", { n: wakeSensitivity })}>
               <input
-                aria-label="Wake word sensitivity"
+                aria-label={t("Wake word sensitivity")}
                 type="range"
                 min="0"
                 max="100"
@@ -995,44 +1073,49 @@ export default function Settings({
                 style={{ width: "100%" }}
               />
               <p className="sp-desc">
-                Higher catches quieter speech but can trigger more often. Lower is stricter.
-                Default: 60. Applies when you save changes.
+                {t(
+                  "Higher catches quieter speech but can trigger more often. Lower is stricter. Default: 60. Applies when you save changes.",
+                )}
               </p>
             </Field>
             <div className="sp-field">
               <More>
-                Needs microphone permission. Speech-to-text uses Cloud Speech-to-Text on Vertex, or
-                Groq Whisper on Groq and Gemini. Replies are spoken by the phone&apos;s built-in
-                text-to-speech.
+                {t(
+                  "Needs microphone permission. Speech-to-text uses Cloud Speech-to-Text on Vertex, or Groq Whisper on Groq and Gemini. Replies are spoken by the phone's built-in text-to-speech.",
+                )}
               </More>
             </div>
           </>
         ) : (
-          <Field label="Voice">
+          <Field label={t("Voice")}>
             <select className="sp-input" value={tts} onChange={(e) => setTts(e.target.value)}>
               {TTS_OPTS.map((o) => (
                 <option key={o.value} value={o.value}>
-                  {o.label}
+                  {t(o.label)}
                 </option>
               ))}
             </select>
             {tts === "piper" && (
               <div className="sp-desc">
-                Private and unlimited. The 60 MB voice downloads the first time JARVIS speaks.
+                {t(
+                  "Private and unlimited. The 60 MB voice downloads the first time Jirius speaks.",
+                )}
               </div>
             )}
             {tts === "elevenlabs" &&
               (sysInfo.has_elevenlabs_key ? (
                 <div className="sp-desc">
-                  The most natural voice, but the free tier is about 10k characters a month.
+                  {t(
+                    "The most natural voice, but the free tier is about 10k characters a month.",
+                  )}
                 </div>
               ) : (
-                <Warn>ElevenLabs needs a key. Add it in API keys.</Warn>
+                <Warn>{t("ElevenLabs needs a key. Add it in API keys.")}</Warn>
               ))}
           </Field>
         )}
         <div className="sp-field sp-row">
-          <span className="sp-label">Wake phrase</span>
+          <span className="sp-label">{t("Wake phrase")}</span>
           <span className="sp-value sp-mono">{sysInfo.wakeWord || "hey_jarvis"}</span>
         </div>
       </Group>
@@ -1040,8 +1123,10 @@ export default function Settings({
         <Group>
           <ActionRow
             icon="mic"
-            title="Make JARVIS your phone's assistant"
-            desc="In the screen that opens, set Digital assistant app to JARVIS. Your assistant gesture then pops JARVIS up over the app you're in, already listening, in place of your current assistant."
+            title={t("Make Jirius your phone's assistant")}
+            desc={t(
+              "In the screen that opens, set Digital assistant app to Jirius. Your assistant gesture then pops Jirius up over the app you're in, already listening, in place of your current assistant.",
+            )}
             onClick={() => void androidPlatform.system.control("assistant")}
           />
         </Group>
@@ -1050,8 +1135,10 @@ export default function Settings({
         <Group>
           <ActionRow
             icon="camera"
-            title="Open activities"
-            desc="Read, follow steps and set up gestures in the Activities workspace."
+            title={t("Open activities")}
+            desc={t(
+              "Read, follow steps and set up gestures in the Activities workspace.",
+            )}
             onClick={() => onOpenHandsFree ? onOpenHandsFree() : setPage("gestures")}
           />
         </Group>
@@ -1061,13 +1148,16 @@ export default function Settings({
 
   const automationPage = (
     <>
-      <Group title="Autopilot">
+      <Group title={t("Autopilot")}>
         <Field
-          label="Model"
+          label={t("Model")}
           hint={
             sysInfo.autopilot_model_active
-              ? `Drives multi-step browser and desktop tasks. Now using ${sysInfo.autopilot_model_active}.`
-              : "Drives multi-step browser and desktop tasks. Leave blank for auto."
+              ? t(
+                  "Drives multi-step browser and desktop tasks. Now using {model}.",
+                  { model: sysInfo.autopilot_model_active },
+                )
+              : t("Drives multi-step browser and desktop tasks. Leave blank for auto.")
           }
         >
           <input
@@ -1080,45 +1170,51 @@ export default function Settings({
           />
         </Field>
         <Field
-          label="Step reasoning"
-          hint="Dynamic thinks harder on tricky steps. Off is quickest but picks worse moves on hard pages."
+          label={t("Step reasoning")}
+          hint={t(
+            "Dynamic thinks harder on tricky steps. Off is quickest but picks worse moves on hard pages.",
+          )}
         >
           <select
             className="sp-input"
             value={autopilotThinking}
             onChange={(e) => setAutopilotThinking(e.target.value)}
           >
-            <option value="dynamic">Dynamic (recommended)</option>
-            <option value="off">Off</option>
+            <option value="dynamic">{t("Dynamic (recommended)")}</option>
+            <option value="off">{t("Off")}</option>
           </select>
         </Field>
         <Toggle
-          label="Look at screenshots when stuck"
+          label={t("Look at screenshots when stuck")}
           checked={autopilotVision}
           onChange={setAutopilotVision}
         />
       </Group>
-      <Group title="Alerts">
+      <Group title={t("Alerts")}>
         <Toggle
-          label="Speak up about system load"
+          label={t("Speak up about system load")}
           checked={sysAlerts}
           onChange={setSysAlerts}
-          hint="High CPU, full memory or a low battery. Agenda reminders and timers aren't affected."
+          hint={t(
+            "High CPU, full memory or a low battery. Agenda reminders and timers aren't affected.",
+          )}
         />
       </Group>
-      <Group title="Status pill">
+      <Group title={t("Status pill")}>
         <Toggle
-          label="Show over other apps"
+          label={t("Show over other apps")}
           checked={ovlEnabled}
           onChange={setOvlEnabled}
-          hint="A small pill above the taskbar shows whether JARVIS is listening or working, with a stop button."
+          hint={t(
+            "A small pill above the taskbar shows whether Jirius is listening or working, with a stop button.",
+          )}
         />
         {ovlEnabled && (
-          <Field label="Hide it in these apps">
+          <Field label={t("Hide it in these apps")}>
             <div className="dirlist">
               {ovlApps.length === 0 && (
-                <StateMessage variant="empty" icon="info" title="Shown in every app">
-                  Add an app&apos;s process name, like chrome or code.
+                <StateMessage variant="empty" icon="info" title={t("Shown in every app")}>
+                  {t("Add an app's process name, like chrome or code.")}
                 </StateMessage>
               )}
               {ovlApps.map((a) => (
@@ -1128,7 +1224,7 @@ export default function Settings({
                   </span>
                   <button
                     className="dirlist-rm"
-                    aria-label={`Show in ${a} again`}
+                    aria-label={t("Show in {app} again", { app: a })}
                     onClick={() => removeApp(a)}
                   >
                     <Icon name="close" size={14} />
@@ -1146,7 +1242,7 @@ export default function Settings({
                 onKeyDown={(e) => e.key === "Enter" && addApp()}
               />
               <button type="button" className="sp-btn" onClick={addApp}>
-                Hide
+                {t("Hide")}
               </button>
             </div>
           </Field>
@@ -1158,17 +1254,21 @@ export default function Settings({
   const locationPage = (
     <Group>
       <div className="sp-field sp-row">
-        <span className="sp-label">Current</span>
+        <span className="sp-label">{t("Current")}</span>
         <span className="sp-value">
-          {pinnedLoc?.label ? pinnedLoc.label.split(",")[0] : "Automatic"}
+          {pinnedLoc?.label ? pinnedLoc.label.split(",")[0] : t("Automatic")}
         </span>
       </div>
       <Field
-        label={pinnedLoc?.label ? "Pin somewhere else" : "Pin a place"}
+        label={pinnedLoc?.label ? t("Pin somewhere else") : t("Pin a place")}
         hint={
           IS_MOBILE
-            ? "Uses GPS when allowed, otherwise your IP. Pin your area if weather or distances are off."
-            : "Uses browser GPS or your IP. A pin overrides it everywhere. You can also say “set my location to…”."
+            ? t(
+                "Uses GPS when allowed, otherwise your IP. Pin your area if weather or distances are off.",
+              )
+            : t(
+                "Uses browser GPS or your IP. A pin overrides it everywhere. You can also say “set my location to…”.",
+              )
         }
       >
         <div className="sp-inline">
@@ -1186,7 +1286,7 @@ export default function Settings({
             onClick={pinLocation}
             disabled={!locInput.trim()}
           >
-            Pin
+            {t("Pin")}
           </button>
         </div>
         {pinnedLoc?.label && (
@@ -1195,7 +1295,7 @@ export default function Settings({
             className="sp-link"
             onClick={() => onSetLocation && onSetLocation({ clear: true })}
           >
-            Go back to automatic
+            {t("Go back to automatic")}
           </button>
         )}
       </Field>
@@ -1203,20 +1303,24 @@ export default function Settings({
   );
 
   const linkedPage = (
-    <Group title="Your PC">
+    <Group title={t("Your PC")}>
       {IS_MOBILE && onPair && (
         <ActionRow
           icon="monitor"
-          title="Pair a PC or set up your TV"
-          desc="Scan your Windows PC's code, or find your Android TV on this Wi-Fi."
+          title={t("Pair a PC or set up your TV")}
+          desc={t(
+            "Scan your Windows PC's code, or find your Android TV on this Wi-Fi.",
+          )}
           onClick={onPair}
         />
       )}
       <Toggle
-        label="Let my PC ask this phone to do things"
+        label={t("Let my PC ask this phone to do things")}
         checked={pcCommands}
         onChange={setPcCommands}
-        hint="“Set an alarm on my phone”, said at the PC or sent to it on WhatsApp (also from a number you allowed there): alarms, timers, reminders, the flashlight, ringer, Do Not Disturb, volume and music. Never messages or calls anyone, and never reads the phone. JARVIS needs to be open, or recently used, to answer."
+        hint={t(
+          "“Set an alarm on my phone”, said at the PC or sent to it on WhatsApp (also from a number you allowed there): alarms, timers, reminders, the flashlight, ringer, Do Not Disturb, volume and music. Never messages or calls anyone, and never reads the phone. Jirius needs to be open, or recently used, to answer.",
+        )}
       />
     </Group>
   );
@@ -1224,22 +1328,26 @@ export default function Settings({
   // WhatsApp on this phone (WhatsAppInbox.kt): answers listed contacts through
   // WhatsApp's own notifications, e.g. while the PC is off.
   const whatsappGroup = (
-    <Group title="WhatsApp on this phone">
+    <Group title={t("WhatsApp on this phone")}>
       <Field
-        label="Answer WhatsApp here"
-        hint="Messages that start with “Jarvis” from the contacts below get an answer through WhatsApp's notification, with nothing opening on screen. With your PC's WhatsApp on too, “when my PC is offline” lets the PC answer while this phone is connected to it."
+        label={t("Answer WhatsApp here")}
+        hint={t(
+          "Messages that start with “Jarvis” from the contacts below get an answer through WhatsApp's notification, with nothing opening on screen. With your PC's WhatsApp on too, “when my PC is offline” lets the PC answer while this phone is connected to it.",
+        )}
       >
         <select className="sp-input" value={waMode} onChange={(e) => setWaMode(e.target.value)}>
-          <option value="off">Off</option>
-          <option value="pc_off">When my PC is offline</option>
-          <option value="always">Always</option>
+          <option value="off">{t("Off")}</option>
+          <option value="pc_off">{t("When my PC is offline")}</option>
+          <option value="always">{t("Always")}</option>
         </select>
       </Field>
       {waMode !== "off" && (
         <>
           <Field
-            label="Who may command JARVIS"
-            hint="Contact names exactly as saved, or numbers, separated by commas. Groups and everyone else are ignored."
+            label={t("Who may command Jirius")}
+            hint={t(
+              "Contact names exactly as saved, or numbers, separated by commas. Groups and everyone else are ignored.",
+            )}
           >
             <textarea
               className="sp-input"
@@ -1252,26 +1360,21 @@ export default function Settings({
           </Field>
           {sysInfo.wa_access === false && (
             <div className="sp-field">
-              <Warn>JARVIS needs notification access to see WhatsApp messages.</Warn>
+              <Warn>{t("Jirius needs notification access to see WhatsApp messages.")}</Warn>
               <button
                 type="button"
                 className="sp-btn"
                 onClick={() => void requestNotificationAccess()}
               >
-                Turn on notification access
+                {t("Turn on notification access")}
               </button>
             </div>
           )}
           <div className="sp-field">
-            <More label="Talking to JARVIS from your own WhatsApp">
-              WhatsApp never notifies you about your own messages, so your “Message yourself” chat
-              can&apos;t reach JARVIS on this phone (the PC&apos;s linked WhatsApp can). To chat
-              with it here, give JARVIS its own number — WhatsApp Business with a second number on
-              this phone works — and list your main number above. JARVIS answers only while Android
-              lets it run: when it has been in the background a while, a “tap to run” notification
-              appears instead, and opening JARVIS answers it. It can set alarms, timers and
-              reminders, flip the phone&apos;s switches, play music and look things up — it never
-              messages anyone else or reads your phone.
+            <More label={t("Talking to Jirius from your own WhatsApp")}>
+              {t(
+                "WhatsApp never notifies you about your own messages, so your “Message yourself” chat can't reach Jirius on this phone (the PC's linked WhatsApp can). To chat with it here, give Jirius its own number — WhatsApp Business with a second number on this phone works — and list your main number above. Jirius answers only while Android lets it run: when it has been in the background a while, a “tap to run” notification appears instead, and opening Jirius answers it. It can set alarms, timers and reminders, flip the phone's switches, play music and look things up — it never messages anyone else or reads your phone.",
+              )}
             </More>
           </div>
         </>
@@ -1282,7 +1385,7 @@ export default function Settings({
   const calendarPage = (
     <Group>
       <Toggle
-        label="Add agenda items to my phone's calendar"
+        label={t("Add agenda items to my phone's calendar")}
         checked={calendarSync}
         onChange={(on) => {
           setCalendarSync(on);
@@ -1291,12 +1394,15 @@ export default function Settings({
           // dialog would lose that race.
           if (on) void requestCalendarPermission();
         }}
-        hint="Items show up in Google Calendar and on your other devices. Turn off to keep the agenda inside JARVIS."
+        hint={t(
+          "Items show up in Google Calendar and on your other devices. Turn off to keep the agenda inside Jirius.",
+        )}
       />
       <div className="sp-field">
-        <More label="If you decline calendar permission">
-          JARVIS opens the calendar&apos;s own new-event screen instead, so you can still add the
-          item yourself.
+        <More label={t("If you decline calendar permission")}>
+          {t(
+            "Jirius opens the calendar's own new-event screen instead, so you can still add the item yourself.",
+          )}
         </More>
       </div>
     </Group>
@@ -1305,35 +1411,43 @@ export default function Settings({
   const filesPage = IS_MOBILE ? (
     <Group>
       <div className="sp-field sp-row">
-        <span className="sp-label">Folder</span>
-        <span className="sp-value sp-mono">{grantedFolder ? grantedFolder.name : "None"}</span>
+        <span className="sp-label">{t("Folder")}</span>
+        <span className="sp-value sp-mono">{grantedFolder ? grantedFolder.name : t("None")}</span>
       </div>
-      <Field hint="JARVIS can list this folder and read the text files in it. It can never write, move or delete anything.">
+      <Field
+        hint={t(
+          "Jirius can list this folder and read the text files in it. It can never write, move or delete anything.",
+        )}
+      >
         <button type="button" className="sp-btn" onClick={chooseFolder}>
-          {grantedFolder ? "Change folder" : "Choose folder"}
+          {grantedFolder ? t("Change folder") : t("Choose folder")}
         </button>
       </Field>
     </Group>
   ) : (
     <>
-      <Group title="Where JARVIS saves things">
-        <Field hint="Images, recordings and documents go into subfolders here.">
+      <Group title={t("Where Jirius saves things")}>
+        <Field hint={t("Images, recordings and documents go into subfolders here.")}>
           <input
             type="text"
             className="sp-input sp-mono"
             value={storageDir}
             onChange={(e) => setStorageDir(e.target.value)}
-            placeholder="C:\Users\you\Jarvis"
+            placeholder="C:\Users\you\Jirius"
             spellCheck={false}
           />
         </Field>
       </Group>
-      <Group title="Folders JARVIS can read">
-        <Field hint="It can list these and read files inside, asking you each time. It can never run, write, move or delete anything.">
+      <Group title={t("Folders Jirius can read")}>
+        <Field
+          hint={t(
+            "It can list these and read files inside, asking you each time. It can never run, write, move or delete anything.",
+          )}
+        >
           <div className="dirlist">
             {dirs.length === 0 && (
-              <StateMessage variant="empty" icon="folder" title="No folders yet">
-                Add one to let JARVIS read files from it.
+              <StateMessage variant="empty" icon="folder" title={t("No folders yet")}>
+                {t("Add one to let Jirius read files from it.")}
               </StateMessage>
             )}
             {dirs.map((d) => (
@@ -1343,7 +1457,7 @@ export default function Settings({
                 </span>
                 <button
                   className="dirlist-rm"
-                  aria-label={`Remove ${d}`}
+                  aria-label={t("Remove {path}", { path: d })}
                   onClick={() => removeDir(d)}
                 >
                   <Icon name="close" size={14} />
@@ -1362,7 +1476,7 @@ export default function Settings({
               spellCheck={false}
             />
             <button type="button" className="sp-btn" onClick={addDir}>
-              Add
+              {t("Add")}
             </button>
           </div>
         </Field>
@@ -1372,10 +1486,10 @@ export default function Settings({
 
   const skillsPage = (
     <>
-      <Group title="Import a skill">
-        <Field label="Choose skill file">
+      <Group title={t("Import a skill")}>
+        <Field label={t("Choose skill file")}>
           <input
-            aria-label="Choose skill file"
+            aria-label={t("Choose skill file")}
             className="sp-input"
             type="file"
             accept=".md,.markdown,.txt,.json,text/markdown,text/plain,application/json"
@@ -1383,12 +1497,14 @@ export default function Settings({
             disabled={importingSkill}
           />
           <p className="sp-desc">
-            Import English instructions from Markdown, text or JSON. Skills are saved immediately on
-            this device. Review each import before enabling it.
+            {t(
+              "Import English instructions from Markdown, text or JSON. Skills are saved immediately on this device. Review each import before enabling it.",
+            )}
           </p>
           <p className="sp-desc">
-            Optional keywords limit a skill to matching requests. Without keywords, an enabled skill
-            provides general guidance. Up to three matching skills are used per request.
+            {t(
+              "Optional keywords limit a skill to matching requests. Without keywords, an enabled skill provides general guidance. Up to three matching skills are used per request.",
+            )}
           </p>
           <a
             className="sp-link"
@@ -1400,7 +1516,7 @@ export default function Settings({
             }
             download="jarvis-skill-template.md"
           >
-            Download example skill
+            {t("Download example skill")}
           </a>
           {skillMessage && (
             <p className="sp-desc" role="status" aria-live="polite">
@@ -1409,10 +1525,12 @@ export default function Settings({
           )}
         </Field>
       </Group>
-      <Group title={`Your skills (${skills.length})`}>
+      <Group title={t("Your skills ({n})", { n: skills.length })}>
         {!skills.length ? (
-          <StateMessage icon="spark" title="No custom skills yet">
-            Import a skill for a reusable writing style, research method or checklist.
+          <StateMessage icon="spark" title={t("No custom skills yet")}>
+            {t(
+              "Import a skill for a reusable writing style, research method or checklist.",
+            )}
           </StateMessage>
         ) : (
           skills.map((skill) => (
@@ -1422,11 +1540,11 @@ export default function Settings({
                 <div className="sp-desc">{skill.description || skill.sourceName}</div>
                 <div className="sp-desc">
                   {skill.keywords.length
-                    ? `Keywords: ${skill.keywords.join(", ")}`
-                    : "General guidance"}
+                    ? t("Keywords: {words}", { words: skill.keywords.join(", ") })
+                    : t("General guidance")}
                 </div>
                 <details>
-                  <summary>Review instructions</summary>
+                  <summary>{t("Review instructions")}</summary>
                   <pre>{skill.content}</pre>
                 </details>
                 <label className="sp-check">
@@ -1441,13 +1559,13 @@ export default function Settings({
                       )
                     }
                   />
-                  Use this skill
+                  {t("Use this skill")}
                 </label>
               </div>
               <button
                 type="button"
                 className="dirlist-rm"
-                aria-label={`Remove skill ${skill.name}`}
+                aria-label={t("Remove skill {name}", { name: skill.name })}
                 onClick={() => changeSkills(skills.filter((item) => item.id !== skill.id))}
               >
                 <Icon name="close" size={14} />
@@ -1456,11 +1574,11 @@ export default function Settings({
           ))
         )}
       </Group>
-      <Group title="About skills">
+      <Group title={t("About skills")}>
         <p className="sp-desc">
-          Skills guide replies; they do not add tools or permissions. Imported scripts are never
-          executed. Up to 50 skills are stored locally, with 12,000 instruction characters per
-          skill.
+          {t(
+            "Skills guide replies; they do not add tools or permissions. Imported scripts are never executed. Up to 50 skills are stored locally, with 12,000 instruction characters per skill.",
+          )}
         </p>
       </Group>
     </>
@@ -1469,23 +1587,27 @@ export default function Settings({
   const diagnosticsPage = (
     <>
       {IS_MOBILE && (
-        <Group title="Ecosystem beta">
+        <Group title={t("Ecosystem beta")}>
           <Toggle
-            label="Foundation preview"
+            label={t("Foundation preview")}
             checked={sysInfo.ecosystem_beta === true}
             onChange={(value) => void onSave({ ecosystem_beta: value })}
-            hint="Enables conversation task cards, Ecosystem Health and private diagnostics. Device acceptance is pending; later milestones remain unavailable."
+            hint={t(
+              "Enables conversation task cards, Ecosystem Health and private diagnostics. Device acceptance is pending; later milestones remain unavailable.",
+            )}
           />
         </Group>
       )}
       {IS_MOBILE && (
-        <Group title="Updates">
+        <Group title={t("Updates")}>
           {updater && <UpdateSettings updater={updater} onCloseSettings={onClose} />}
           <Toggle
-            label="Include beta updates"
+            label={t("Include beta updates")}
             checked={sysInfo.update_channel === "beta"}
             onChange={(value) => void onSave({ update_channel: value ? "beta" : "stable" })}
-            hint="Stable is the default. Beta also checks prereleases; installing remains your choice. Existing installers and app data are retained."
+            hint={t(
+              "Stable is the default. Beta also checks prereleases; installing remains your choice. Existing installers and app data are retained.",
+            )}
           />
         </Group>
       )}
@@ -1500,28 +1622,32 @@ export default function Settings({
           onTest={onRepairSetup}
         />
       )}
-      <Group title="Now">
+      <Group title={t("Now")}>
         <div className="sp-field sp-row">
-          <span className="sp-label">Provider</span>
+          <span className="sp-label">{t("Provider")}</span>
           <span className="sp-value">
-            {PROVIDER_NAME[sysInfo.provider_mode || sysInfo.provider] ||
-              sysInfo.provider_mode ||
-              sysInfo.provider}
+            {t(
+              PROVIDER_NAME[sysInfo.provider_mode || sysInfo.provider] ||
+                sysInfo.provider_mode ||
+                sysInfo.provider,
+            )}
           </span>
         </div>
         {sysInfo.ram != null && (
           <div className="sp-field sp-row">
-            <span className="sp-label">Memory available</span>
+            <span className="sp-label">{t("Memory available")}</span>
             <span className="sp-value sp-mono">{sysInfo.ram} GB</span>
           </div>
         )}
       </Group>
-      <Group title={IS_MOBILE ? "Connection" : "Components"}>
+      <Group title={IS_MOBILE ? t("Connection") : t("Components")}>
         <Field
           hint={
             IS_MOBILE
-              ? "Checks the network and whether your keys can reach Groq and Gemini."
-              : "Re-downloads the browser engine, speech model or voice if a feature says it needs setup. Progress shows on the main screen."
+              ? t("Checks the network and whether your keys can reach Groq and Gemini.")
+              : t(
+                  "Re-downloads the browser engine, speech model or voice if a feature says it needs setup. Progress shows on the main screen.",
+                )
           }
         >
           <button
@@ -1533,7 +1659,7 @@ export default function Settings({
             }}
             disabled={!onRepairSetup}
           >
-            {IS_MOBILE ? "Run connection test" : "Repair components"}
+            {IS_MOBILE ? t("Run connection test") : t("Repair components")}
           </button>
         </Field>
       </Group>
@@ -1590,47 +1716,47 @@ export default function Settings({
       },
       {
         id: "models",
-        title: "Intelligence",
+        title: t("Intelligence"),
         icon: "spark",
-        desc: "Where JARVIS thinks, and with which model.",
-        words: "model provider llm vertex gemini groq auto level",
+        desc: t("Where Jirius thinks, and with which model."),
+        words: "model provider llm vertex gemini groq auto level مدل ارائه‌دهنده هوش",
         value: model !== "auto" ? model : PROVIDER_NAME[providerMode] || providerMode,
         tone: "on",
         body: modelsPage,
       },
       IS_MOBILE && {
         id: "skills",
-        title: "Skills",
+        title: t("Skills"),
         icon: "spark",
-        desc: "Import, review and enable reusable English guidance.",
-        words: "skills import upload markdown json instructions",
-        value: `${skills.filter((skill) => skill.enabled).length} enabled`,
+        desc: t("Import, review and enable reusable English guidance."),
+        words: "skills import upload markdown json instructions مهارت",
+        value: t("{n} enabled", { n: skills.filter((skill) => skill.enabled).length }),
         tone: skills.some((skill) => skill.enabled) ? "on" : "off",
         body: skillsPage,
       },
       {
         id: "routing",
-        title: "Routing & Quota",
+        title: t("Routing & Quota"),
         icon: "route",
-        desc: "How requests are spread across your models and keys.",
-        words: "rate limit benched rank quota",
+        desc: t("How requests are spread across your models and keys."),
+        words: "rate limit benched rank quota محدودیت نوبت",
         value: restingCount
-          ? `${restingCount} resting`
+          ? t("{n} resting", { n: restingCount })
           : rankedCount
-            ? `${rankedCount} ranked`
-            : "Not ranked",
+            ? t("{n} ranked", { n: rankedCount })
+            : t("Not ranked"),
         tone: restingCount ? "warn" : rankedCount ? "on" : "off",
         body: routingPage,
       },
       {
         id: "keys",
-        title: "API Keys",
+        title: t("API Keys"),
         icon: "key",
         desc: IS_MOBILE
-          ? "Credentials for model providers. Encrypted on this phone."
-          : "Credentials for model providers and services.",
-        words: "groq gemini openrouter nvidia mistral tavily keenable credentials",
-        value: keyCount ? `${keyCount} connected` : "None",
+          ? t("Credentials for model providers. Encrypted on this phone.")
+          : t("Credentials for model providers and services."),
+        words: "groq gemini openrouter nvidia mistral tavily keenable credentials کلید",
+        value: keyCount ? t("{n} connected", { n: keyCount }) : t("None"),
         tone: keyCount ? "on" : "warn",
         body: keysPage,
       },
@@ -1638,85 +1764,96 @@ export default function Settings({
     [
       {
         id: "voice",
-        title: "Voice",
+        title: t("Voice"),
         icon: "volume",
-        desc: "How JARVIS sounds, wakes up and speaks up on its own.",
-        words: "wake word speech tts hey jarvis",
+        desc: t("How Jirius sounds, wakes up and speaks up on its own."),
+        words: "wake word speech tts hey jarvis صدا بیدار",
         value: IS_MOBILE
           ? wakeWordOn
-            ? "Wake word on"
-            : "Wake word off"
+            ? t("Wake word on")
+            : t("Wake word off")
           : TTS_OPTS.find((o) => o.value === tts)?.short || tts,
         tone: (IS_MOBILE ? wakeWordOn : tts !== "off") ? "on" : "off",
         body: voicePage,
       },
       gestureControls && {
         id: "gestures",
-        title: "Activities & gestures",
+        title: t("Activities & gestures"),
         icon: "camera",
-        desc: "Control JARVIS with your hands. Try a pose, practice and choose its action.",
-        words: "hand gesture camera practice motion hands free recognition poses read reading steps activities",
-        value: gestureControls.status.running ? "Camera on" : "Camera off",
+        desc: t(
+          "Control Jirius with your hands. Try a pose, practice and choose its action.",
+        ),
+        words: "hand gesture camera practice motion hands free recognition poses read reading steps activities ژست دست دوربین",
+        value: gestureControls.status.running ? t("Camera on") : t("Camera off"),
         tone: gestureControls.status.running ? "on" : "off",
         body: <GestureControls controls={gestureControls} onOpen={onOpenHandsFree} />,
       },
       onOpenCustomize && {
         id: "interface",
-        title: "Interface",
+        title: t("Interface"),
         icon: "layout",
-        desc: "The home screen's look and layout.",
-        words: "home screen customize theme iron man look cards top bar toolbar header buttons",
+        desc: t("The home screen's look and layout."),
+        words: "home screen customize theme iron man look cards top bar toolbar header buttons صفحه اصلی ظاهر",
         value: "",
         tone: null,
         body: (
-          <Group title="Home screen">
+          <Group title={t("Home screen")}>
             <ActionRow
               icon="palette"
-              title="Customize the home screen"
-              desc="Theme, colours, Modern or Iron Man, background, and which cards show."
+              title={t("Customize the home screen")}
+              desc={t(
+                "Theme, colours, Modern or Iron Man, background, and which cards show.",
+              )}
               onClick={onOpenCustomize}
             />
-            {IS_MOBILE && <ActionRow icon="layout" title="Edit top bar" desc="Choose buttons, their order, status and labels." onClick={onOpenCustomize} />}
+            {IS_MOBILE && (
+              <ActionRow
+                icon="layout"
+                title={t("Edit top bar")}
+                desc={t("Choose buttons, their order, status and labels.")}
+                onClick={onOpenCustomize}
+              />
+            )}
           </Group>
         ),
       },
       !IS_MOBILE && {
         id: "automation",
-        title: "Autopilot",
+        title: t("Autopilot"),
         icon: "cursor",
-        desc: "The operator that drives the browser and desktop for multi-step tasks.",
-        words: "operator browser desktop agent",
-        value: autopilotModel.trim() || "Auto",
+        desc: t("The operator that drives the browser and desktop for multi-step tasks."),
+        words: "operator browser desktop agent خلبان",
+        value: autopilotModel.trim() || t("Auto"),
         tone: "on",
         body: automationPage,
       },
       {
         id: "location",
-        title: "Location",
+        title: t("Location"),
         icon: "pin",
-        desc: "Where you are, for the weather and places nearby.",
-        words: "city gps pin weather",
-        value: pinnedLoc?.label ? pinnedLoc.label.split(",")[0] : "Automatic",
+        desc: t("Where you are, for the weather and places nearby."),
+        words: "city gps pin weather مکان شهر",
+        value: pinnedLoc?.label ? pinnedLoc.label.split(",")[0] : t("Automatic"),
         tone: "on",
         body: locationPage,
       },
       {
         id: "calendar",
-        title: "Calendar",
+        title: t("Calendar"),
         icon: "calendar",
-        desc: "Your agenda, and whether it syncs with the phone's calendar.",
-        words: "agenda events sync",
-        value: calendarSync ? "Syncing" : "In app only",
+        desc: t("Your agenda, and whether it syncs with the phone's calendar."),
+        words: "agenda events sync تقویم دستور کار",
+        value: calendarSync ? t("Syncing") : t("In app only"),
         tone: calendarSync ? "on" : "off",
         body: calendarPage,
       },
       IS_MOBILE && {
         id: "linked",
-        title: "Devices",
+        title: t("Devices"),
         icon: "phone",
-        desc: "Your PC, your TV, and WhatsApp.",
-        words: "pc windows whatsapp paired remote tv television pair",
-        value: waMode !== "off" ? "WhatsApp on" : pcCommands ? "PC can ask" : "Off",
+        desc: t("Your PC, your TV, and WhatsApp."),
+        words: "pc windows whatsapp paired remote tv television pair دستگاه",
+        value: waMode !== "off" ? t("WhatsApp on") : pcCommands ? t("PC can ask") : t("Off"),
         tone: pcCommands || waMode !== "off" ? "on" : "off",
         body: (
           <>
@@ -1727,13 +1864,13 @@ export default function Settings({
       },
       {
         id: "files",
-        title: "Files",
+        title: t("Files"),
         icon: "folder",
-        desc: "Where JARVIS keeps files, and what it may read.",
-        words: "storage folder documents",
+        desc: t("Where Jirius keeps files, and what it may read."),
+        words: "storage folder documents پوشه فایل",
         value: IS_MOBILE
-          ? grantedFolder?.name || "No folder"
-          : `${dirs.length} folder${dirs.length === 1 ? "" : "s"}`,
+          ? grantedFolder?.name || t("No folder")
+          : t("{n} folders", { n: dirs.length }),
         tone: (IS_MOBILE ? grantedFolder : dirs.length) ? "on" : "off",
         body: filesPage,
       },
@@ -1741,10 +1878,10 @@ export default function Settings({
     [
       {
         id: "diagnostics",
-        title: "Ecosystem Health",
+        title: t("Ecosystem Health"),
         icon: "wrench",
-        desc: "Connections, permissions, readiness and private diagnostics.",
-        words: "health diagnostics permissions background compatibility version debug",
+        desc: t("Connections, permissions, readiness and private diagnostics."),
+        words: "health diagnostics permissions background compatibility version debug سلامت",
         value: "",
         tone: null,
         body: diagnosticsPage,
@@ -1766,7 +1903,10 @@ export default function Settings({
           ["System", ["diagnostics"]],
         ]
   )
-    .map(([label, ids]) => ({ label, items: ids.map((id) => byId[id]).filter(Boolean) }))
+    .map(([label, ids]) => ({
+      label: t(label),
+      items: ids.map((id) => byId[id]).filter(Boolean),
+    }))
     .filter((g) => g.items.length);
 
   const current = pages.find((p) => p.id === page);
@@ -1787,19 +1927,24 @@ export default function Settings({
         className={`sp ${wide ? "sp--wide" : ""}`}
         role="dialog"
         aria-modal="true"
-        aria-label="Settings"
+        aria-label={t("Settings")}
         onClick={(e) => e.stopPropagation()}
       >
         <header className="sp-hdr">
           {drilled ? (
             <button type="button" className="sp-back" onClick={() => setPage(null)}>
               <Icon name="chevronLeft" size={18} />
-              <span>Settings</span>
+              <span>{t("Settings")}</span>
             </button>
           ) : (
-            <h2 className="sp-title">Settings</h2>
+            <h2 className="sp-title">{t("Settings")}</h2>
           )}
-          <button type="button" className="sp-close" onClick={onClose} aria-label="Close settings">
+          <button
+            type="button"
+            className="sp-close"
+            onClick={onClose}
+            aria-label={t("Close settings")}
+          >
             <Icon name="close" size={18} />
           </button>
         </header>
@@ -1807,23 +1952,23 @@ export default function Settings({
         {/* On the phone each page starts at the top, not at the index's scroll. */}
         <div className="sp-body" key={wide ? "wide" : page || "index"}>
           {(wide || !current) && (
-            <nav className="sp-nav" aria-label="Settings sections">
+            <nav className="sp-nav" aria-label={t("Settings sections")}>
               <label className="sp-search sp-nav-search">
                 <Icon name="search" size={16} />
                 <input
                   type="search"
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
-                  placeholder="Search settings…"
-                  aria-label="Search settings"
+                  placeholder={t("Search settings…")}
+                  aria-label={t("Search settings")}
                 />
               </label>
               {shownSections.length === 0 && (
-                <p className="sp-none">No setting matches “{query}”.</p>
+                <p className="sp-none">{t("No setting matches “{query}”.", { query })}</p>
               )}
               {shownSections.map((group) => {
                 // Search shows matching Advanced pages without the fold.
-                const fold = IS_MOBILE && group.label === "Advanced" && !q;
+                const fold = IS_MOBILE && group.label === t("Advanced") && !q;
                 return (
                   <div className="sp-nav-block" key={group.label || "main"}>
                     {group.label && !fold && <div className="sp-nav-label">{group.label}</div>}
@@ -1836,7 +1981,7 @@ export default function Settings({
                           onClick={() => setAdvancedOpen((open) => !open)}
                         >
                           <Icon name="settings" size={18} className="sp-nav-ico" />
-                          <span className="sp-nav-title">Advanced</span>
+                          <span className="sp-nav-title">{t("Advanced")}</span>
                           <Icon
                             name={advancedOpen ? "chevronUp" : "chevronDown"}
                             size={16}
@@ -1890,7 +2035,7 @@ export default function Settings({
 
         <footer className="sp-foot">
           <span className="sp-foot-note" aria-live="polite">
-            {saveError || (dirty ? "Unsaved changes" : "")}
+            {saveError || (dirty ? t("Unsaved changes") : "")}
           </span>
           <button
             type="button"
@@ -1898,7 +2043,7 @@ export default function Settings({
             onClick={handleSave}
             disabled={saving}
           >
-            {saving ? "Saving…" : "Save changes"}
+            {saving ? t("Saving…") : t("Save changes")}
           </button>
         </footer>
       </div>
