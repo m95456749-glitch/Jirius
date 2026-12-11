@@ -46,9 +46,12 @@ jobs:
         run: npm ci
       - name: Build APK
         working-directory: jarvis-studio-gui
-        env:
-          NDK_HOME: ${{ env.ANDROID_NDK_LATEST_HOME }}
-        run: npx tauri android build --debug --apk --target aarch64
+        run: |
+          # The Actions `env` context does not hold runner variables, so setting NDK_HOME
+          # through it left the variable empty and Tauri's NDK check failed with
+          # "Android NDK invalid". Read the runner's own ANDROID_NDK_LATEST_HOME instead.
+          export NDK_HOME="${ANDROID_NDK_LATEST_HOME:-$ANDROID_NDK_HOME}"
+          npx tauri android build --debug --apk --target aarch64
       - uses: actions/upload-artifact@v4
         with:
           name: arvo-apk
