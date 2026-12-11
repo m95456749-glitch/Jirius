@@ -13,13 +13,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          # The build target is fixed: commit d75f57a, whatever ref is dispatched.
-          ref: d75f57aa579783d4ef50a0165092eb445d00dee6
+          # The build target is fixed: commit 8328ee9, whatever ref is dispatched.
+          ref: 8328ee902eb31fabacbc1ece818cc78c4b006516
       - name: Confirm the target commit
         run: |
           echo "Checked out $(git rev-parse HEAD)"
-          if [ "$(git rev-parse HEAD)" != "d75f57aa579783d4ef50a0165092eb445d00dee6" ]; then
-            echo "::error::Expected commit d75f57a but got $(git rev-parse --short HEAD). Run this workflow on the arena/758b37b1-jirius branch."
+          if [ "$(git rev-parse HEAD)" != "8328ee902eb31fabacbc1ece818cc78c4b006516" ]; then
+            echo "::error::Expected commit 8328ee9 but got $(git rev-parse --short HEAD). Run this workflow on the arena/758b37b1-jirius branch."
             exit 1
           fi
       - uses: actions/setup-node@v4
@@ -32,6 +32,15 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-linux-android, wasm32-unknown-unknown
+      # The built-in Persian voice (sherpa-onnx + Piper fa_IR «ganji_adabi» int8), pinned by
+      # SHA-256. Fetched into the phone plugin, which compiles it in only when it is present.
+      - name: Fetch the built-in Persian voice
+        run: node scripts/fetch-tts-fa.mjs
+      # Proves the fetched voice actually speaks Persian before the APK is built.
+      - name: The built-in voice speaks
+        run: |
+          python3 -m pip install --quiet sherpa-onnx==1.13.8 numpy
+          python3 scripts/tts-smoke.py
       - name: Install packages
         working-directory: jarvis-studio-gui
         run: npm ci
