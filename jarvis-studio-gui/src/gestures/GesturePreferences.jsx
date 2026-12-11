@@ -6,7 +6,8 @@ import GestureGlyph from "./GestureGlyph";
 import GestureActionEditor from "./GestureActionEditor";
 import { CameraView } from "./GestureSessionViews";
 import GestureFeedback from "./GestureFeedback";
-import { actionLabel, poseLabel, RESPONSE_PRESETS } from "./presentation";
+import { actionLabel, poseLabel, presetName, RESPONSE_PRESETS } from "./presentation";
+import { t } from "../i18n";
 
 export default function GesturePreferences({ controls, onDone }) {
   const [editing, setEditing] = useState(null);
@@ -50,26 +51,26 @@ export default function GesturePreferences({ controls, onDone }) {
     controls.setPaused(true);
   };
   return (
-    <section className="task-preferences" aria-label="Gesture settings">
+    <section className="task-preferences" aria-label={t("Gesture settings")}>
       <div className="task-preferences-heading">
-        <h3>Gesture settings</h3>
-        <button type="button" aria-label="Back" onClick={onDone}>
-          <Icon name="arrowLeft" size={16} /> Back
+        <h3>{t("Gesture settings")}</h3>
+        <button type="button" aria-label={t("Back")} onClick={onDone}>
+          <Icon name="arrowLeft" size={16} /> {t("Back")}
         </button>
       </div>
       {controls.practice && (
-        <section className="task-test" aria-label="Test gesture">
+        <section className="task-test" aria-label={t("Test gesture")}>
           <div className="task-preferences-heading">
             <strong>{poseLabel(controls.practiceTarget || "OPEN_PALM", cfg)}</strong>
             <button type="button" onClick={endTest}>
-              End test
+              {t("End test")}
             </button>
           </div>
           <CameraView controls={controls} target={controls.practiceTarget} simple />
           <GestureFeedback controls={controls} />
           {controls.practicePassed?.includes(controls.practiceTarget) && (
             <p role="status">
-              Detected <Icon name="check" size={16} />
+              {t("Detected")} <Icon name="check" size={16} />
             </p>
           )}
         </section>
@@ -78,7 +79,7 @@ export default function GesturePreferences({ controls, onDone }) {
         <GestureActionEditor pose={editing} controls={controls} onClose={() => setEditing(null)} />
       ) : (
         <details className="task-preference-section" open>
-          <summary>Gesture actions</summary>
+          <summary>{t("Gesture actions")}</summary>
           <div className="task-mappings">
             {(showAll ? names : assigned).map((pose) => (
               <div className="task-mapping" key={pose}>
@@ -90,7 +91,7 @@ export default function GesturePreferences({ controls, onDone }) {
                 <button
                   type="button"
                   disabled={controls.calibrating}
-                  aria-label={`Change ${poseLabel(pose, cfg)}`}
+                  aria-label={t("Change {pose}", { pose: poseLabel(pose, cfg) })}
                   onClick={() => setEditing(pose)}
                 >
                   <Icon name="edit" size={17} />
@@ -98,7 +99,7 @@ export default function GesturePreferences({ controls, onDone }) {
                 <button
                   type="button"
                   disabled={!controls.supported || controls.calibrating || controls.busy}
-                  aria-label={`Test ${poseLabel(pose, cfg)}`}
+                  aria-label={t("Test {pose}", { pose: poseLabel(pose, cfg) })}
                   onClick={() => test(pose)}
                 >
                   <Icon name="play" size={17} />
@@ -107,11 +108,11 @@ export default function GesturePreferences({ controls, onDone }) {
             ))}
           </div>
           <button type="button" onClick={() => setShowAll(!showAll)}>
-            {showAll ? "Fewer gestures" : "All gestures"}
+            {showAll ? t("Fewer gestures") : t("All gestures")}
           </button>
           <ConfirmButton
-            title="Restore default actions"
-            confirmLabel="Restore these actions?"
+            title={t("Restore default actions")}
+            confirmLabel={t("Restore these actions?")}
             onConfirm={() =>
               controls.changeConfig((current) => ({
                 bindings: {
@@ -121,18 +122,18 @@ export default function GesturePreferences({ controls, onDone }) {
               }))
             }
           >
-            Restore defaults
+            {t("Restore defaults")}
           </ConfirmButton>
         </details>
       )}
       <details className="task-preference-section">
-        <summary>Response</summary>
+        <summary>{t("Response")}</summary>
         <div className="task-presets">
           {RESPONSE_PRESETS.map((preset) => (
             <button
               key={preset.name}
               type="button"
-              aria-label={`Use ${preset.name} response`}
+              aria-label={t("Use {name} response", { name: presetName(preset) })}
               aria-pressed={["holdMs", "releaseMs", "confidence"].every(
                 (key) => cfg[key] === preset[key],
               )}
@@ -145,24 +146,24 @@ export default function GesturePreferences({ controls, onDone }) {
                 })
               }
             >
-              {preset.name}
+              {presetName(preset)}
             </button>
           ))}
         </div>
         <details>
-          <summary>Fine-tune</summary>
+          <summary>{t("Fine-tune")}</summary>
           {[
             ["holdMs", "Hold time", 200, 2000, 100],
             ["releaseMs", "Release time", 200, 1500, 100],
             ["confidence", "Confidence", 65, 98, 1],
           ].map(([key, label, min, max, step]) => (
             <label key={key}>
-              {label}{" "}
+              {t(label)}{" "}
               <output>
                 {key === "confidence" ? `${Math.round(cfg[key] * 100)}%` : `${cfg[key]} ms`}
               </output>
               <input
-                aria-label={label}
+                aria-label={t(label)}
                 type="range"
                 min={min}
                 max={max}
@@ -185,21 +186,21 @@ export default function GesturePreferences({ controls, onDone }) {
             disabled={active}
             onChange={(event) => controls.changeConfig({ mirror: event.target.checked })}
           />
-          Mirror camera and hand motion
+          {t("Mirror camera and hand motion")}
         </label>
         {controls.camera.devices?.length > 0 && (
           <label>
-            Camera
+            {t("Camera")}
             <select
-              aria-label="Webcam"
+              aria-label={t("Webcam")}
               value={cfg.cameraId}
               disabled={active}
               onChange={(event) => controls.changeConfig({ cameraId: event.target.value })}
             >
-              <option value="">Default camera</option>
+              <option value="">{t("Default camera")}</option>
               {controls.camera.devices.map((device, index) => (
                 <option key={device.deviceId} value={device.deviceId}>
-                  {device.label || `Camera ${index + 1}`}
+                  {device.label || t("Camera {n}", { n: index + 1 })}
                 </option>
               ))}
             </select>
@@ -207,11 +208,11 @@ export default function GesturePreferences({ controls, onDone }) {
         )}
       </details>
       <details className="task-preference-section">
-        <summary>My gestures</summary>
+        <summary>{t("My gestures")}</summary>
         <label>
-          Pose name
+          {t("Pose name")}
           <input
-            aria-label="Pose name"
+            aria-label={t("Pose name")}
             value={poseName}
             maxLength={40}
             disabled={controls.calibrating}
@@ -219,9 +220,9 @@ export default function GesturePreferences({ controls, onDone }) {
           />
         </label>
         <label>
-          Action
+          {t("Action")}
           <select
-            aria-label="Custom pose action"
+            aria-label={t("Custom pose action")}
             value={poseAction}
             disabled={controls.calibrating}
             onChange={(event) => setPoseAction(event.target.value)}
@@ -230,7 +231,7 @@ export default function GesturePreferences({ controls, onDone }) {
               .filter(([action]) => !["none", "feedback"].includes(action))
               .map(([action, label]) => (
                 <option key={action} value={action}>
-                  {label}
+                  {t(label)}
                 </option>
               ))}
           </select>
@@ -244,7 +245,7 @@ export default function GesturePreferences({ controls, onDone }) {
               void controls.start();
             }}
           >
-            Start camera
+            {t("Start camera")}
           </button>
         )}
         <button
@@ -260,7 +261,7 @@ export default function GesturePreferences({ controls, onDone }) {
             controls.calibrate(poseName, poseAction);
           }}
         >
-          {controls.calibrating ? "Capturing…" : "Capture pose"}
+          {controls.calibrating ? t("Capturing…") : t("Capture pose")}
         </button>
         {controls.calibration && (
           <div className="task-calibration" role="status">
@@ -268,26 +269,26 @@ export default function GesturePreferences({ controls, onDone }) {
               {controls.calibration.phase === "prepare"
                 ? `${controls.calibration.remaining}`
                 : controls.calibration.phase === "capture"
-                  ? "Capturing"
+                  ? t("Capturing")
                   : controls.calibration.phase === "saved"
-                    ? `${controls.calibration.name} saved`
+                    ? t("{name} saved", { name: controls.calibration.name })
                     : controls.calibration.message}
             </strong>
             {controls.calibrating && (
               <>
                 <progress
-                  aria-label="Pose capture progress"
+                  aria-label={t("Pose capture progress")}
                   max={8}
                   value={controls.calibration.samples || 0}
                 />
                 <button type="button" onClick={controls.cancelCalibration}>
-                  Cancel
+                  {t("Cancel")}
                 </button>
               </>
             )}
             {controls.calibration.phase === "saved" && (
               <button type="button" onClick={() => test(controls.calibration.poseId)}>
-                Test saved pose
+                {t("Test saved pose")}
               </button>
             )}
           </div>
@@ -300,25 +301,25 @@ export default function GesturePreferences({ controls, onDone }) {
               onDone();
             }}
           >
-            Use my gestures
+            {t("Use my gestures")}
           </button>
         )}
         {cfg.customPoses.map((pose) => (
           <div key={pose.id} className="task-mapping">
             <span>{pose.name}</span>
             <ConfirmButton
-              title={`Delete ${pose.name}`}
-              confirmLabel="Delete this pose?"
+              title={t("Delete {name}", { name: pose.name })}
+              confirmLabel={t("Delete this pose?")}
               disabled={active}
               onConfirm={() => controls.removePose(pose.id)}
             >
-              Delete
+              {t("Delete")}
             </ConfirmButton>
           </div>
         ))}
       </details>
       <details className="task-preference-section">
-        <summary>Point & pinch</summary>
+        <summary>{t("Point & pinch")}</summary>
         <button
           type="button"
           disabled={controls.calibrating}
@@ -327,12 +328,12 @@ export default function GesturePreferences({ controls, onDone }) {
             onDone();
           }}
         >
-          Use pointer controls
+          {t("Use pointer controls")}
         </button>
       </details>
       {controls.history?.length > 0 && (
         <details className="task-preference-section">
-          <summary>Recent actions</summary>
+          <summary>{t("Recent actions")}</summary>
           {controls.history.map((item) => (
             <div key={item.id} data-state={item.state}>
               <strong>{actionLabel(item.action)}</strong>

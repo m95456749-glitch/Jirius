@@ -1,5 +1,6 @@
 import { ACTIONS } from "./engine";
 import { POSE_GUIDES, poseName } from "./poseGuides";
+import { t } from "../i18n";
 
 export default function PoseGuide({ pose, action }) {
   const entry = POSE_GUIDES[pose];
@@ -44,12 +45,13 @@ export default function PoseGuide({ pose, action }) {
         </svg>
       )}
       <div>
-        <b>{poseName(pose)}</b>
+        <b>{t(poseName(pose))}</b>
         <p>
-          {entry?.[1] ||
-            "Point your index finger and move your hand in the named direction."}
+          {entry?.[1]
+            ? t(entry[1])
+            : t("Point your index finger and move your hand in the named direction.")}
         </p>
-        {action && <p className="pose-action">{ACTIONS[action] || action}</p>}
+        {action && <p className="pose-action">{t(ACTIONS[action] || action)}</p>}
       </div>
     </article>
   );

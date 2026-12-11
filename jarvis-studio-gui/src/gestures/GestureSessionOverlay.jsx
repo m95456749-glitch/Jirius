@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { Icon } from "./GestureIcon";
 import GestureGlyph from "./GestureGlyph";
-import { ACTIVITIES } from "./presentation";
+import { activityName } from "./presentation";
+import { t } from "../i18n";
 import { ActivityContent, CameraView, SessionFeedback } from "./GestureSessionViews";
 import "./gestures.css";
 
@@ -22,31 +23,31 @@ export default function GestureSessionOverlay({ controls, onOpen }) {
         <aside
           className={`gesture-workspace ${minimized ? "is-minimized" : ""}`}
           data-native={!controls.camera.preview}
-          aria-label="Active gesture session"
+          aria-label={t("Active gesture session")}
         >
           <header className="gesture-workspace__header">
             <div>
               <span className={`gesture-status-dot ${controls.paused ? "" : "is-on"}`}>
-                {controls.practice ? "Practice" : controls.paused ? "Paused" : "Gestures"}
+                {controls.practice ? t("Practice") : controls.paused ? t("Paused") : t("Gestures")}
               </span>
-              <strong>{ACTIVITIES[config.mode].name}</strong>
+              <strong>{activityName(config.mode)}</strong>
             </div>
             <div className="gesture-workspace__buttons">
               {onOpen && (
                 <button type="button" onClick={onOpen}>
-                  Open activities
+                  {t("Open activities")}
                 </button>
               )}
               <button
                 type="button"
-                aria-label={controls.paused ? "Resume gestures" : "Pause gestures"}
+                aria-label={controls.paused ? t("Resume gestures") : t("Pause gestures")}
                 onClick={() => controls.setPaused(!controls.paused)}
               >
                 <Icon name={controls.paused ? "play" : "eyeOff"} size={16} />
               </button>
               <button
                 type="button"
-                aria-label={minimized ? "Expand gesture session" : "Minimize gesture session"}
+                aria-label={minimized ? t("Expand gesture session") : t("Minimize gesture session")}
                 aria-expanded={!minimized}
                 onClick={() => setMinimized(!minimized)}
               >
@@ -55,12 +56,12 @@ export default function GestureSessionOverlay({ controls, onOpen }) {
               <button
                 type="button"
                 className="gesture-stop"
-                aria-label="Stop camera"
+                aria-label={t("Stop camera")}
                 onClick={controls.stop}
               >
                 <Icon name="stop" size={14} />
                 <GestureGlyph pose="FIST" size={24} />
-                Stop camera
+                {t("Stop camera")}
               </button>
             </div>
           </header>
@@ -68,13 +69,13 @@ export default function GestureSessionOverlay({ controls, onOpen }) {
             <div className="gesture-workspace__body">
               <SessionFeedback controls={controls} />
               {controls.practice ? (
-                <p className="gesture-notice">Testing · actions off</p>
+                <p className="gesture-notice">{t("Testing · actions off")}</p>
               ) : (
                 <ActivityContent controls={controls} location="workspace" simple />
               )}
               {controls.camera.preview && (
                 <details className="gesture-source">
-                  <summary>Camera</summary>
+                  <summary>{t("Camera")}</summary>
                   <CameraView controls={controls} simple />
                 </details>
               )}

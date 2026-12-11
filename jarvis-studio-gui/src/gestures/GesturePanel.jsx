@@ -1,6 +1,7 @@
 import { useId, useState } from "react";
 import { Icon } from "./GestureIcon";
-import { ACTIVITIES, TASKS, DEVICE_TASKS, poseForAction } from "./presentation";
+import { ACTIVITIES, activityName, activityDescription, TASKS, DEVICE_TASKS, poseForAction } from "./presentation";
+import { t } from "../i18n";
 import GesturePreferences from "./GesturePreferences";
 import GestureGlyph from "./GestureGlyph";
 import ActivityView from "./ActivityView";
@@ -17,7 +18,7 @@ export default function GesturePanel({ controls, routines = [] }) {
   const cameraHintId = useId();
   const { config, status } = controls;
   const active = Boolean(status.running || status.starting);
-  const state =
+  const state = t(
     status.starting || controls.busy
       ? "Starting"
       : !active
@@ -26,7 +27,8 @@ export default function GesturePanel({ controls, routines = [] }) {
           ? "Testing"
           : controls.paused || controls.blocked
             ? "Paused"
-            : "On";
+            : "On",
+  );
   const openSettings = () => setSettings(true);
   const closeSettings = () => setSettings(false);
   const toggleCamera = () => {
@@ -46,7 +48,7 @@ export default function GesturePanel({ controls, routines = [] }) {
   };
   const local = ["reading", "cooking"].includes(config.mode);
   const activity = ACTIVITIES[config.mode];
-  const cameraHint =
+  const cameraHint = t(
     state === "Starting"
       ? "Connecting camera · tap to cancel"
       : state === "Off"
@@ -57,14 +59,15 @@ export default function GesturePanel({ controls, routines = [] }) {
           ? "Practice only · actions are off"
           : state === "Paused"
             ? "Camera on · actions paused"
-            : "Camera on · ready for your gestures";
+            : "Camera on · ready for your gestures",
+  );
   return (
-    <section className="task-panel" aria-label="Gesture controls">
+    <section className="task-panel" aria-label={t("Gesture controls")}>
       <div className="task-toolbar">
         <button
           type="button"
           role="switch"
-          aria-label="Hands-free"
+          aria-label={t("Hands-free")}
           aria-checked={active}
           className="task-camera-switch"
           data-state={state}
@@ -76,9 +79,9 @@ export default function GesturePanel({ controls, routines = [] }) {
             <Icon name="hand" size={27} />
           </span>
           <span className="task-camera-copy">
-            <span className="task-camera-label">GESTURE CAMERA</span>
+            <span className="task-camera-label">{t("GESTURE CAMERA")}</span>
             <strong>
-              Hands-free <span className="task-camera-state">{state}</span>
+              {t("Hands-free")} <span className="task-camera-state">{state}</span>
             </strong>
             <span id={cameraHintId}>{cameraHint}</span>
           </span>
@@ -88,12 +91,12 @@ export default function GesturePanel({ controls, routines = [] }) {
         </button>
       </div>
 
-      <section className="task-activity-picker" aria-label="Choose an activity">
+      <section className="task-activity-picker" aria-label={t("Choose an activity")}>
         <div className="task-section-heading">
           <button
             type="button"
             className="task-activity-toggle"
-            aria-label="Change activity"
+            aria-label={t("Change activity")}
             aria-expanded={choosingActivity && !settings}
             onClick={() => {
               setSettings(false);
@@ -101,57 +104,57 @@ export default function GesturePanel({ controls, routines = [] }) {
             }}
           >
             {choosingActivity && !settings ? (
-              <span className="task-section-index">01 / CHOOSE AN ACTIVITY</span>
+              <span className="task-section-index">{t("01 / CHOOSE AN ACTIVITY")}</span>
             ) : (
               <>
                 <Icon name={activity.icon} size={19} />
-                <span>{activity.name}</span>
-                <small>Change</small>
+                <span>{activityName(config.mode)}</span>
+                <small>{t("Change")}</small>
               </>
             )}
           </button>
           <label className="task-picker">
-            <span className="sr-only">Activity</span>
+            <span className="sr-only">{t("Activity")}</span>
             <select
-              aria-label="Activity"
+              aria-label={t("Activity")}
               value={config.mode}
               disabled={controls.calibrating || controls.busy}
               onChange={(event) => chooseTask(event.target.value)}
             >
               {TASKS.map((mode) => (
                 <option key={mode} value={mode}>
-                  {ACTIVITIES[mode].name}
+                  {activityName(mode)}
                 </option>
               ))}
-              <optgroup label="Devices">
+              <optgroup label={t("Devices")}>
                 {DEVICE_TASKS.map((mode) => (
                   <option key={mode} value={mode}>
-                    {ACTIVITIES[mode].name}
+                    {activityName(mode)}
                   </option>
                 ))}
               </optgroup>
               {![...TASKS, ...DEVICE_TASKS].includes(config.mode) && (
-                <option value={config.mode}>{activity.name}</option>
+                <option value={config.mode}>{activityName(config.mode)}</option>
               )}
             </select>
             <span className="task-picker-caption" aria-hidden="true">
-              All activities <Icon name="chevDown" size={13} />
+              {t("All activities")} <Icon name="chevDown" size={13} />
             </span>
           </label>
         </div>
         {choosingActivity && !settings && (
-          <div className="task-shortcuts" role="group" aria-label="Quick activities">
+          <div className="task-shortcuts" role="group" aria-label={t("Quick activities")}>
             {SHORTCUTS.map((mode) => (
               <button
                 type="button"
                 key={mode}
-                aria-label={`${ACTIVITIES[mode].name} activity`}
+                aria-label={`${activityName(mode)} activity`}
                 aria-pressed={config.mode === mode}
                 disabled={controls.calibrating || controls.busy}
                 onClick={() => chooseTask(mode)}
               >
                 <Icon name={ACTIVITIES[mode].icon} size={21} />
-                <span>{ACTIVITIES[mode].name}</span>
+                <span>{activityName(mode)}</span>
               </button>
             ))}
           </div>
@@ -162,9 +165,9 @@ export default function GesturePanel({ controls, routines = [] }) {
       ) : (
         <>
           <div className="task-current-activity">
-            <span className="task-section-index">02 / CONTROLS</span>
-            <h3>{activity.name === "Read" ? "Reading" : activity.name} controls</h3>
-            <p>{activity.description}</p>
+            <span className="task-section-index">{t("02 / CONTROLS")}</span>
+            <h3>{t("{name} controls", { name: activityName(config.mode) === "Read" ? t("Reading") : activityName(config.mode) })}</h3>
+            <p>{activityDescription(config.mode)}</p>
           </div>
           {config.mode === "photo" && (
             <CameraView
@@ -187,7 +190,7 @@ export default function GesturePanel({ controls, routines = [] }) {
           <SessionFeedback controls={controls} />
           {controls.blocked && (
             <p className="task-state" role="status">
-              Waiting for your response
+              {t("Waiting for your response")}
             </p>
           )}
           <footer className="task-footer">
@@ -195,9 +198,9 @@ export default function GesturePanel({ controls, routines = [] }) {
               type="button"
               className="task-settings-button"
               onClick={openSettings}
-              aria-label="Gesture settings"
+              aria-label={t("Gesture settings")}
             >
-              <Icon name="settings" size={18} /> Gesture settings
+              <Icon name="settings" size={18} /> {t("Gesture settings")}
             </button>
             {active && (
               <>
@@ -207,22 +210,22 @@ export default function GesturePanel({ controls, routines = [] }) {
                   disabled={controls.busy || controls.blocked}
                 >
                   <Icon name={controls.paused ? "play" : "eyeOff"} size={17} />
-                  {controls.paused ? "Resume" : "Pause"}
+                  {controls.paused ? t("Resume") : t("Pause")}
                 </button>
                 <button
                   type="button"
                   className="task-stop"
-                  aria-label="Stop"
+                  aria-label={t("Stop")}
                   onClick={controls.stop}
                 >
                   <Icon name="stop" size={17} />
-                  <GestureGlyph pose="FIST" size={24} /> Stop
+                  <GestureGlyph pose="FIST" size={24} /> {t("Stop")}
                 </button>
               </>
             )}
           </footer>
           <p className="task-local-note">
-            <Icon name="shield" size={13} /> Gesture recognition stays on your device
+            <Icon name="shield" size={13} /> {t("Gesture recognition stays on your device")}
           </p>
         </>
       )}

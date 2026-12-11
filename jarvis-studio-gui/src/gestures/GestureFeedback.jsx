@@ -1,6 +1,7 @@
 import { Icon } from "./GestureIcon";
 import GestureGlyph from "./GestureGlyph";
 import { actionLabel } from "./presentation";
+import { t } from "../i18n";
 
 export default function GestureFeedback({ controls }) {
   const recognition = controls.recognition;
@@ -18,23 +19,23 @@ export default function GestureFeedback({ controls }) {
             size={15}
           />
           {paused
-            ? "Paused"
+            ? t("Paused")
             : controls.listening
-              ? "Listening"
+              ? t("Listening")
               : recognition.pose === "FIST"
-                ? "Stop camera"
+                ? t("Stop camera")
                 : hasPose
                   ? action && !["none", "feedback"].includes(action)
                     ? actionLabel(action)
-                    : "No shortcut"
+                    : t("No shortcut")
                   : recognition.phase === "neutral"
-                    ? "Resetting"
+                    ? t("Resetting")
                     : recognition.phase === "uncertain"
-                      ? "Hand not clear"
-                      : "Ready"}
+                      ? t("Hand not clear")
+                      : t("Ready")}
         </strong>
         {!paused && ["neutral", "recognized"].includes(recognition.phase) && (
-          <span className="task-release-cue" aria-label="Waiting for hand release">
+          <span className="task-release-cue" aria-label={t("Waiting for hand release")}>
             <GestureGlyph pose="OPEN_PALM" size={22} />
             <Icon name="arrowDown" size={14} />
           </span>
@@ -42,7 +43,7 @@ export default function GestureFeedback({ controls }) {
       </div>
       <div
         role="progressbar"
-        aria-label="Gesture hold progress"
+        aria-label={t("Gesture hold progress")}
         aria-valuemin={0}
         aria-valuemax={100}
         aria-valuenow={Math.round(progress * 100)}

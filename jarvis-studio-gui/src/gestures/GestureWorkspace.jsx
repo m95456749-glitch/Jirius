@@ -3,6 +3,7 @@ import GesturePanel from "./GesturePanel";
 import GestureSessionOverlay from "./GestureSessionOverlay";
 import { useAndroidBack } from "../hooks/useAndroidBack";
 import { Icon } from "./GestureIcon";
+import { t } from "../i18n";
 import "./gestures.css";
 
 export default function GestureWorkspace({
@@ -68,16 +69,16 @@ export default function GestureWorkspace({
         className="hands-free hands-free-console"
         role="dialog"
         aria-modal="true"
-        aria-label="Activities"
+        aria-label={t("Activities")}
       >
         <header className="activity-bar hands-free-header">
           <div className="hands-free-title">
             <span className="hands-free-kicker">
-              J.A.R.V.I.S. <span>/ GESTURE INTERFACE</span>
+              {t("Jirius")} <span>{t("/ GESTURE INTERFACE")}</span>
             </span>
-            <h2>Hands-free</h2>
+            <h2>{t("Hands-free")}</h2>
           </div>
-          <button type="button" onClick={onClose} aria-label="Close activities">
+          <button type="button" onClick={onClose} aria-label={t("Close activities")}>
             <Icon name="close" size={20} />
           </button>
         </header>

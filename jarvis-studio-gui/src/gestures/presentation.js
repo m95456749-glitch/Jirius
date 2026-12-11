@@ -1,4 +1,14 @@
 import { ACTIONS, defaults } from "./engine";
+import { t } from "../i18n";
+
+/* The data above stays English (it is also the storage key and the engine's name).
+   These accessors are what the UI renders, so they move with the language. */
+export const activityName = (id) => t(ACTIVITIES[id]?.name || id);
+export const activityDescription = (id) => t(ACTIVITIES[id]?.description || "");
+export const activityPrompt = (id) => t(ACTIVITIES[id]?.prompt || "");
+export const poseHelp = (pose) => t(POSE_HELP[pose] || "");
+export const presetName = (preset) => t(preset.name);
+export const presetDetail = (preset) => t(preset.detail);
 export const POSE_LABELS = {
   OPEN_PALM: "Open palm",
   PEACE: "Peace sign",
@@ -154,11 +164,11 @@ export function actionLabel(action) {
     SHORT_ACTIONS[action] ||
     ACTIONS[action]?.replace(/^(Phone|Music|PC|TV|Reader|Instructions): /, "") ||
     "No action";
-  return label[0].toUpperCase() + label.slice(1);
+  return t(label[0].toUpperCase() + label.slice(1));
 }
 export function poseLabel(pose, config) {
-  return (
-    config.customPoses.find((item) => item.id === pose)?.name || POSE_LABELS[pose] || "Your pose"
+  return t(
+    config.customPoses.find((item) => item.id === pose)?.name || POSE_LABELS[pose] || "Your pose",
   );
 }
 export function relevantActions(mode) {

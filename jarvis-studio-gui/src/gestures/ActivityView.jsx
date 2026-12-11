@@ -1,30 +1,34 @@
 import { useEffect, useRef, useState } from "react";
 import { readerPages } from "./engine";
 import { documentId } from "./storage";
-import { timeLeft, timerLabel } from "./timers";
+import { timeLeft } from "./timers";
 import { QuickControls } from "./GestureSessionViews";
+import { t } from "../i18n";
+
+const timerWord = (seconds) =>
+  seconds % 60 === 0 ? t("{n}-minute", { n: seconds / 60 }) : t("{n}-second", { n: seconds });
 
 export function TimerCards({ timers, showFeedback = true }) {
   const [notice, setNotice] = useState("");
   if (!timers) return null;
   return (
-    <section className="activity-timers" aria-label="Activity timers">
+    <section className="activity-timers" aria-label={t("Activity timers")}>
       {timers.timers.map((timer) => {
         const elapsed = timer.deadline <= timers.now;
         const finished = timer.state === "finished" || (timer.state === "running" && elapsed);
         const running = timer.state === "running" && !elapsed;
         return (
           <div key={timer.id} className={`activity-timer${finished ? " is-finished" : ""}`}>
-            <b>{timerLabel(timer.seconds)} timer</b>
+            <b>{timerWord(timer.seconds)} {t("timer")}</b>
             <span>{timer.label}</span>
             <strong>
               {running
-                ? `${timer.external ? "Estimated " : ""}${timeLeft(timer.deadline, timers.now)}`
+                ? t("{prefix}{left}", { prefix: timer.external ? t("Estimated ") : "", left: timeLeft(timer.deadline, timers.now) })
                 : timer.state === "cancelled"
-                  ? "Cancelled"
+                  ? t("Cancelled")
                   : timer.external
-                    ? "Expected duration elapsed — check Clock"
-                    : "Timer finished"}
+                    ? t("Expected duration elapsed — check Clock")
+                    : t("Timer finished")}
             </strong>
             {running && !timer.external && (
               <button
@@ -32,7 +36,7 @@ export function TimerCards({ timers, showFeedback = true }) {
                 disabled={timers.busy}
                 onClick={() => void timers.cancel(timer.id)}
               >
-                Cancel timer for {timer.label}
+                {t("Cancel timer for {label}", { label: timer.label })}
               </button>
             )}
             {timer.external && (
@@ -41,23 +45,23 @@ export function TimerCards({ timers, showFeedback = true }) {
                 onClick={async () => {
                   try {
                     const r = await timers.manage();
-                    setNotice(r?.summary || "Could not open Clock.");
+                    setNotice(r?.summary || t("Could not open Clock."));
                   } catch (e) {
                     setNotice(e.message || String(e));
                   }
                 }}
               >
-                Manage in Clock
+                {t("Manage in Clock")}
               </button>
             )}
             {!running && (
               <button type="button" onClick={() => timers.dismiss(timer.id)}>
-                {timer.external ? "Hide timer estimate" : "Dismiss timer"}
+                {timer.external ? t("Hide timer estimate") : t("Dismiss timer")}
               </button>
             )}
             {timer.external && (
               <small>
-                Managed by your system Clock. This display cannot confirm its current state.
+                {t("Managed by your system Clock. This display cannot confirm its current state.")}
               </small>
             )}
           </div>
@@ -66,14 +70,14 @@ export function TimerCards({ timers, showFeedback = true }) {
       <p className="activity-announcement" role="status">
         {timers.timers
           .filter((t) => !t.external && t.state !== "cancelled" && t.deadline <= timers.now)
-          .map((t) => `${timerLabel(t.seconds)} timer finished for ${t.label}.`)
+          .map((t) => t("{word} timer finished for {label}.", { word: timerWord(t.seconds), label: t.label }))
           .join(" ")}
       </p>
       {showFeedback && timers.error && (
         <div role="alert">
           <p>{timers.error}</p>
           <button type="button" onClick={timers.clearError}>
-            Dismiss timer message
+            {t("Dismiss timer message")}
           </button>
         </div>
       )}
@@ -89,7 +93,7 @@ function SourceEditor({ empty, title, children }) {
       <summary>{title}</summary>
       {children}
       <button type="button" onClick={() => setOpen(false)}>
-        Done editing
+        {t("Done editing")}
       </button>
     </details>
   );
@@ -118,27 +122,29 @@ export default function ActivityView({ controls, compact = false }) {
   const activeTimerLabel = controls.timers?.timers.some(
     (timer) => timer.external && timer.state === "running" && timer.deadline > controls.timers.now,
   )
-    ? "Timer in Clock"
-    : "Timer running";
+    ? t("Timer in Clock")
+    : t("Timer running");
   const startTimer = () => {
-    const label = steps.length ? `Step ${step + 1}: ${steps[step].slice(0, 120)}` : "Activity";
+    const label = steps.length
+      ? t("Step {n}: {text}", { n: step + 1, text: steps[step].slice(0, 120) })
+      : t("Activity");
     void controls.timers.start(config.timerSeconds, label, true);
   };
   return (
     <>
       {config.mode === "reading" && (
-        <section aria-label="Read" className="activity-content">
+        <section aria-label={t("Read")} className="activity-content">
           {!compact && (
-            <SourceEditor empty={!config.reader} title={config.reader ? "Edit text" : "Paste text"}>
+            <SourceEditor empty={!config.reader} title={config.reader ? t("Edit text") : t("Paste text")}>
               <button
                 type="button"
                 disabled={!controls.latestReply}
                 onClick={() => controls.changeConfig({ reader: controls.latestReply })}
               >
-                Use latest JARVIS reply
+                {t("Use latest Jirius reply")}
               </button>
               <label>
-                Reading text
+                {t("Reading text")}
                 <textarea
                   rows={5}
                   maxLength={30000}
@@ -150,19 +156,19 @@ export default function ActivityView({ controls, compact = false }) {
           )}
           <div className="activity-meta">
             <span>
-              Page {pages.length ? page + 1 : 0} of {pages.length}
+              {t("Page {n} of {total}", { n: pages.length ? page + 1 : 0, total: pages.length })}
             </span>
             <button
               type="button"
               aria-expanded={bookmarksOpen}
               onClick={() => setBookmarksOpen(!bookmarksOpen)}
             >
-              Bookmarks ({bookmarks.length})
+              {t("Bookmarks ({n})", { n: bookmarks.length })}
             </button>
           </div>
           {bookmarksOpen && (
-            <div className="activity-bookmarks" aria-label="Bookmarks">
-              {!bookmarks.length && <p>No bookmarks for this text yet.</p>}
+            <div className="activity-bookmarks" aria-label={t("Bookmarks")}>
+              {!bookmarks.length && <p>{t("No bookmarks for this text yet.")}</p>}
               {bookmarks.map((bookmark) => (
                 <div key={bookmark.at} className="activity-bookmark">
                   <button
@@ -173,10 +179,10 @@ export default function ActivityView({ controls, compact = false }) {
                       setRestore((n) => n + 1);
                     }}
                   >
-                    {bookmark.name || `Page ${bookmark.page + 1}: ${bookmark.excerpt}`}
+                    {bookmark.name || t("Page {n}: {excerpt}", { n: bookmark.page + 1, excerpt: bookmark.excerpt })}
                   </button>
                   <label>
-                    Name for page {bookmark.page + 1}
+                    {t("Name for page {n}", { n: bookmark.page + 1 })}
                     <input
                       maxLength={80}
                       value={bookmark.name || ""}
@@ -185,10 +191,10 @@ export default function ActivityView({ controls, compact = false }) {
                   </label>
                   <button
                     type="button"
-                    aria-label={`Remove bookmark for page ${bookmark.page + 1}`}
+                    aria-label={t("Remove bookmark for page {n}", { n: bookmark.page + 1 })}
                     onClick={() => controls.removeBookmark(bookmark.at)}
                   >
-                    Remove
+                    {t("Remove")}
                   </button>
                 </div>
               ))}
@@ -199,19 +205,19 @@ export default function ActivityView({ controls, compact = false }) {
             className="gesture-workspace__text activity-page"
             data-gesture-reader="panel"
             tabIndex={0}
-            aria-label={`Reading page ${pages.length ? page + 1 : 0}`}
+            aria-label={t("Reading page {n}", { n: pages.length ? page + 1 : 0 })}
           >
-            {pages[page] || "No text yet"}
+            {pages[page] || t("No text yet")}
           </div>
           <QuickControls controls={controls} />
         </section>
       )}
       {config.mode === "cooking" && (
-        <section className="activity-content" aria-label="Steps">
+        <section className="activity-content" aria-label={t("Steps")}>
           {!compact && (
-            <SourceEditor empty={!config.steps} title={config.steps ? "Edit steps" : "Add steps"}>
+            <SourceEditor empty={!config.steps} title={config.steps ? t("Edit steps") : t("Add steps")}>
               <label>
-                Steps
+                {t("Steps")}
                 <textarea
                   rows={5}
                   maxLength={15000}
@@ -222,21 +228,21 @@ export default function ActivityView({ controls, compact = false }) {
             </SourceEditor>
           )}
           <p>
-            Step {steps.length ? step + 1 : 0} of {steps.length}
+            {t("Step {n} of {total}", { n: steps.length ? step + 1 : 0, total: steps.length })}
           </p>
           <div className="gesture-workspace__text activity-page" tabIndex={0}>
-            {steps[step] || "No steps yet"}
+            {steps[step] || t("No steps yet")}
           </div>
           <QuickControls controls={controls} />
           <div className="task-timer">
             <label>
-              Timer (minutes)
+              {t("Timer (minutes)")}
               <input
                 type="number"
                 min={0.1}
                 max={1440}
                 step={0.5}
-                aria-label="Timer minutes"
+                aria-label={t("Timer minutes")}
                 value={config.timerSeconds / 60}
                 onChange={(e) =>
                   controls.changeConfig({
@@ -253,21 +259,26 @@ export default function ActivityView({ controls, compact = false }) {
               onClick={() => controls.act("timer.start")}
             >
               {controls.timers?.busy
-                ? "Updating timer…"
+                ? t("Updating timer…")
                 : activeTimer
                   ? activeTimerLabel
-                  : `Start ${config.timerSeconds % 60 === 0 ? `${config.timerSeconds / 60} min` : `${config.timerSeconds} sec`} timer`}
+                  : t("Start {len} timer", {
+                      len:
+                        config.timerSeconds % 60 === 0
+                          ? t("{n} min", { n: config.timerSeconds / 60 })
+                          : t("{n} sec", { n: config.timerSeconds }),
+                    })}
             </button>
             {activeTimer && (
               <button type="button" disabled={controls.timers?.busy} onClick={startTimer}>
-                Start another timer
+                {t("Start another timer")}
               </button>
             )}
           </div>
         </section>
       )}
       {config.mode === "media" && (
-        <section className="activity-bar" aria-label="Music controls">
+        <section className="activity-bar" aria-label={t("Music controls")}>
           {[
             ["media.previous", "Previous track"],
             ["media.toggle", "Play / pause"],
@@ -276,14 +287,14 @@ export default function ActivityView({ controls, compact = false }) {
             ["media.up", "Volume up"],
           ].map(([action, label]) => (
             <button type="button" key={action} onClick={() => controls.act(action)}>
-              {label}
+              {t(label)}
             </button>
           ))}
         </section>
       )}
       {config.mode === "phone" && (
-        <section className="activity-content" aria-label="Phone controls">
-          <p>Control sound, flashlight and brightness. Keep JARVIS visible for hand gestures.</p>
+        <section className="activity-content" aria-label={t("Phone controls")}>
+          <p>{t("Control sound, flashlight and brightness. Keep Jirius visible for hand gestures.")}</p>
           <QuickControls controls={controls} />
         </section>
       )}

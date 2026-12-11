@@ -1,6 +1,7 @@
 import { useId, useState } from "react";
 import { ACTIONS, POSES } from "./engine";
 import { poseName } from "./poseGuides";
+import { t } from "../i18n";
 import "./gestures.css";
 
 const PRESETS = {
@@ -16,12 +17,12 @@ export default function GestureTune({ controls, routines = [] }) {
   const active = status.running || status.starting;
   const change = controls.changeConfig;
   return (
-    <section className="gesture-settings" aria-label="Tune gestures">
-      <h3>Make gestures comfortable</h3>
+    <section className="gesture-settings" aria-label={t("Tune gestures")}>
+      <h3>{t("Make gestures comfortable")}</h3>
       <p>
-        Stop the camera before changing recognition or mappings. Your choices save automatically.
+        {t("Stop the camera before changing recognition or mappings. Your choices save automatically.")}
       </p>
-      <div className="activity-bar" role="group" aria-label="Recognition presets">
+      <div className="activity-bar" role="group" aria-label={t("Recognition presets")}>
         {Object.entries(PRESETS).map(([name, values]) => (
           <button
             type="button"
@@ -30,26 +31,25 @@ export default function GestureTune({ controls, routines = [] }) {
             aria-pressed={Object.entries(values).every(([key, value]) => cfg[key] === value)}
             onClick={() => change(values)}
           >
-            {name}
+            {t(name)}
           </button>
         ))}
       </div>
       <ul className="gesture-help">
         <li>
-          Accidental actions or repeats: try Deliberate, then lower your hand fully between poses.
+          {t("Accidental actions or repeats: try Deliberate, then lower your hand fully between poses.")}
         </li>
         <li>
-          Missed poses: light your hand from the front, show the whole hand and face the camera. Try
-          Balanced before lowering confidence a little.
+          {t("Missed poses: light your hand from the front, show the whole hand and face the camera. Try Balanced before lowering confidence a little.")}
         </li>
         <li>
-          Comfortable and want less waiting: try Quick. It can accept accidental poses more easily.
+          {t("Comfortable and want less waiting: try Quick. It can accept accidental poses more easily.")}
         </li>
       </ul>
       <details>
-        <summary>Fine-tune recognition</summary>
+        <summary>{t("Fine-tune recognition")}</summary>
         <label>
-          Hold time: {cfg.holdMs} ms
+          {t("Hold time: {n} ms", { n: cfg.holdMs })}
           <input
             type="range"
             min={200}
@@ -60,9 +60,9 @@ export default function GestureTune({ controls, routines = [] }) {
             onChange={(e) => change({ holdMs: Number(e.target.value) })}
           />
         </label>
-        <p>How long to hold a pose before its action runs.</p>
+        <p>{t("How long to hold a pose before its action runs.")}</p>
         <label>
-          Release time: {cfg.releaseMs} ms
+          {t("Release time: {n} ms", { n: cfg.releaseMs })}
           <input
             type="range"
             min={200}
@@ -73,9 +73,9 @@ export default function GestureTune({ controls, routines = [] }) {
             onChange={(e) => change({ releaseMs: Number(e.target.value) })}
           />
         </label>
-        <p>How long to lower your hand before the same pose can run again.</p>
+        <p>{t("How long to lower your hand before the same pose can run again.")}</p>
         <label>
-          Recognition confidence: {Math.round(cfg.confidence * 100)}%
+          {t("Recognition confidence: {n}%", { n: Math.round(cfg.confidence * 100) })}
           <input
             type="range"
             min={65}
@@ -87,8 +87,7 @@ export default function GestureTune({ controls, routines = [] }) {
           />
         </label>
         <p id={`${id}-confidence`}>
-          Higher requires a stronger match and reduces accidental triggers, but can miss poses.
-          Lower accepts more matches, including mistakes.
+          {t("Higher requires a stronger match and reduces accidental triggers, but can miss poses. Lower accepts more matches, including mistakes.")}
         </p>
         <label className="gesture-settings__check">
           <input
@@ -97,14 +96,14 @@ export default function GestureTune({ controls, routines = [] }) {
             disabled={active}
             onChange={(e) => change({ mirror: e.target.checked })}
           />
-          Mirror pointer and swipe direction
+          {t("Mirror pointer and swipe direction")}
         </label>
       </details>
       <details>
-        <summary>Change gesture actions</summary>
+        <summary>{t("Change gesture actions")}</summary>
         {[...POSES, ...cfg.customPoses.map((p) => p.id)].map((name) => (
           <label key={name}>
-            {cfg.customPoses.find((p) => p.id === name)?.name || poseName(name)}
+            {cfg.customPoses.find((p) => p.id === name)?.name || t(poseName(name))}
             <select
               value={cfg.bindings[cfg.mode][name] || "none"}
               disabled={active}
@@ -122,26 +121,25 @@ export default function GestureTune({ controls, routines = [] }) {
             >
               {Object.entries(ACTIONS).map(([value, label]) => (
                 <option key={value} value={value}>
-                  {label}
+                  {t(label)}
                 </option>
               ))}
             </select>
           </label>
         ))}
         <p>
-          A closed fist always stops the camera and cannot be remapped. Gestures cannot approve
-          requests.
+          {t("A closed fist always stops the camera and cannot be remapped. Gestures cannot approve requests.")}
         </p>
       </details>
       {cfg.mode === "routines" && (
         <label>
-          Saved routine
+          {t("Saved routine")}
           <select
             value={cfg.routineName}
             disabled={active}
             onChange={(e) => change({ routineName: e.target.value })}
           >
-            <option value="">Choose a saved routine</option>
+            <option value="">{t("Choose a saved routine")}</option>
             {routines.map((r) => (
               <option key={r.id || r.name} value={r.name}>
                 {r.name}
@@ -152,13 +150,12 @@ export default function GestureTune({ controls, routines = [] }) {
       )}
       {cfg.mode === "custom" && (
         <section>
-          <h3>Personal poses</h3>
+          <h3>{t("Personal poses")}</h3>
           <p>
-            Name a distinct pose, start the camera and hold still for calibration. Only hand
-            geometry is saved.
+            {t("Name a distinct pose, start the camera and hold still for calibration. Only hand geometry is saved.")}
           </p>
           <label>
-            Pose name
+            {t("Pose name")}
             <input maxLength={40} value={pose} onChange={(e) => setPose(e.target.value)} />
           </label>
           <button
@@ -166,13 +163,13 @@ export default function GestureTune({ controls, routines = [] }) {
             disabled={!status.running || controls.calibrating || controls.practice || !pose.trim()}
             onClick={() => controls.calibrate(pose)}
           >
-            {controls.calibrating ? "Hold still…" : "Capture pose"}
+            {controls.calibrating ? t("Hold still…") : t("Capture pose")}
           </button>
           {cfg.customPoses.map((p) => (
             <div key={p.id} className="activity-bar">
               <span>{p.name}</span>
               <button type="button" disabled={active} onClick={() => controls.removePose(p.id)}>
-                Delete {p.name}
+                {t("Delete {name}", { name: p.name })}
               </button>
             </div>
           ))}
@@ -180,12 +177,11 @@ export default function GestureTune({ controls, routines = [] }) {
       )}
       {cfg.mode === "pc" && controls.armControl && (
         <button type="button" onClick={controls.armControl}>
-          Open computer-control approval
+          {t("Open computer-control approval")}
         </button>
       )}
       <p>
-        Microphone controls affect the default input; a meeting app can use a different microphone.
-        Photo actions use a three-second countdown. Routines retain their existing approval checks.
+        {t("Microphone controls affect the default input; a meeting app can use a different microphone. Photo actions use a three-second countdown. Routines retain their existing approval checks.")}
       </p>
     </section>
   );

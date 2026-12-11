@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { ACTIONS } from "./engine";
 import { Icon } from "./GestureIcon";
 import { actionLabel, poseLabel, relevantActions } from "./presentation";
+import { t } from "../i18n";
 
 export default function GestureActionEditor({ pose, controls, onClose, resume }) {
   const cfg = controls.config;
@@ -31,7 +32,7 @@ export default function GestureActionEditor({ pose, controls, onClose, resume })
   return (
     <section
       className="gesture-editor"
-      aria-label={`Change action for ${poseLabel(pose, cfg)}`}
+      aria-label={t("Change action for {pose}", { pose: poseLabel(pose, cfg) })}
       tabIndex={-1}
       ref={root}
       onKeyDown={(e) => {
@@ -46,11 +47,11 @@ export default function GestureActionEditor({ pose, controls, onClose, resume })
         <div>
           <h4>{poseLabel(pose, cfg)}</h4>
         </div>
-        <button type="button" aria-label="Cancel editing" onClick={close}>
+        <button type="button" aria-label={t("Cancel editing")} onClick={close}>
           <Icon name="close" />
         </button>
       </div>
-      <div className="gesture-action-options" role="group" aria-label="Suggested actions">
+      <div className="gesture-action-options" role="group" aria-label={t("Suggested actions")}>
         {actions.map((action) => (
           <button
             type="button"
@@ -69,7 +70,7 @@ export default function GestureActionEditor({ pose, controls, onClose, resume })
         aria-expanded={more}
         onClick={() => setMore(!more)}
       >
-        More actions
+        {t("More actions")}
         <Icon name={more ? "chevUp" : "chevDown"} size={14} />
       </button>
       {more && (
@@ -77,8 +78,8 @@ export default function GestureActionEditor({ pose, controls, onClose, resume })
           <input
             autoFocus
             type="search"
-            aria-label="Search actions"
-            placeholder="Find an action…"
+            aria-label={t("Search actions")}
+            placeholder={t("Find an action…")}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
           />
@@ -96,7 +97,7 @@ export default function GestureActionEditor({ pose, controls, onClose, resume })
                   aria-pressed={draft === action}
                   onClick={() => setDraft(action)}
                 >
-                  {ACTIONS[action]}
+                  {t(ACTIONS[action])}
                 </button>
               ))}
           </div>
@@ -104,10 +105,10 @@ export default function GestureActionEditor({ pose, controls, onClose, resume })
       )}
       <div className="gesture-editor__footer">
         <button type="button" onClick={close}>
-          Cancel
+          {t("Cancel")}
         </button>
         <button type="button" className="gesture-primary" onClick={save}>
-          Save action
+          {t("Save action")}
           <Icon name="check" size={16} />
         </button>
       </div>

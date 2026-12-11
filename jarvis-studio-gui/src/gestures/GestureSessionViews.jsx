@@ -3,11 +3,12 @@ import { Icon } from "./GestureIcon";
 import { readerPages } from "./engine";
 import {
   QUICK_ACTIONS,
-  ACTIVITIES,
+  activityPrompt,
   PRIMARY_ACTIONS,
   SECONDARY_ACTIONS,
   actionLabel,
 } from "./presentation";
+import { t } from "../i18n";
 import GestureGlyph from "./GestureGlyph";
 import GestureFeedback from "./GestureFeedback";
 import ActionButton from "./ActionButton";
@@ -90,9 +91,9 @@ export function QuickControls({ controls, actions: selectedActions, onAction }) 
       (action === "steps.next" && controls.step >= steps.length - 1);
     const label =
       action === "timer.start"
-        ? `Start ${Math.round((cfg.timerSeconds / 60) * 10) / 10} min timer`
+        ? t("Start {n} min timer", { n: Math.round((cfg.timerSeconds / 60) * 10) / 10 })
         : action === "voice.listen" && controls.listening
-          ? "Finish listening"
+          ? t("Finish listening")
           : actionLabel(action);
     return (
       <ActionButton
@@ -120,7 +121,7 @@ export function QuickControls({ controls, actions: selectedActions, onAction }) 
     );
   };
   return (
-    <div className="gesture-quick task-action-set" role="group" aria-label="Touch controls">
+    <div className="gesture-quick task-action-set" role="group" aria-label={t("Touch controls")}>
       <div className="task-actions">{primary.map((action) => renderAction(action, true))}</div>
       {secondary.length > 0 && (
         <div className="task-secondary-actions">
@@ -142,7 +143,7 @@ export function CameraView({ controls, target, simple = false }) {
     };
   }, [running, controls.camera]);
   return (
-    <div className={`gesture-camera ${running ? "is-live" : ""}`} aria-label="Camera view">
+    <div className={`gesture-camera ${running ? "is-live" : ""}`} aria-label={t("Camera view")}>
       {running && controls.camera.preview ? (
         <video
           ref={video}
@@ -156,18 +157,18 @@ export function CameraView({ controls, target, simple = false }) {
           <GestureGlyph pose={target || "OPEN_PALM"} size={92} />
           <strong>
             {controls.status.starting
-              ? "Opening camera…"
+              ? t("Opening camera…")
               : running
                 ? simple
-                  ? "Camera on"
-                  : "Keep your whole hand in view"
-                : "Your camera is off"}
+                  ? t("Camera on")
+                  : t("Keep your whole hand in view")
+                : t("Your camera is off")}
           </strong>
           {!simple && (
             <span>
               {running
-                ? "Use the floating camera preview on your phone. You can move or collapse it."
-                : "Recognition runs on your device."}
+                ? t("Use the floating camera preview on your phone. You can move or collapse it.")
+                : t("Recognition runs on your device.")}
             </span>
           )}
         </div>
@@ -176,11 +177,11 @@ export function CameraView({ controls, target, simple = false }) {
         <span className={running ? "is-live" : ""} />
         {running
           ? controls.practice
-            ? "Practice · no actions"
+            ? t("Practice · no actions")
             : controls.paused
-              ? "Paused · camera on"
-              : "Camera on"
-          : "Camera off"}
+              ? t("Paused · camera on")
+              : t("Camera on")
+          : t("Camera off")}
       </div>
       {running && controls.camera.preview && (
         <span className="gesture-camera__framing" aria-hidden="true" />
@@ -221,13 +222,13 @@ export function ActivityContent({
         </div>
       )}
       {cfg.mode === "reading" && (
-        <section className="gesture-content" aria-label="Reading session">
+        <section className="gesture-content" aria-label={t("Reading session")}>
           {pages.length > 0 && (
             <>
               <div className="gesture-section-title">
-                <strong>Your reading</strong>
+                <strong>{t("Your reading")}</strong>
                 <span>
-                  Page {page + 1} of {pages.length}
+                  {t("Page {n} of {total}", { n: page + 1, total: pages.length })}
                 </span>
               </div>
               <div
@@ -243,16 +244,16 @@ export function ActivityContent({
             <SourceEditor
               key="reader-source"
               initialOpen={!pages.length}
-              summary={pages.length ? "Change reading text" : "Add something to read"}
+              summary={pages.length ? t("Change reading text") : t("Add something to read")}
             >
               <label>
-                Reading text
+                {t("Reading text")}
                 <textarea
-                  aria-label="Reading text"
+                  aria-label={t("Reading text")}
                   rows={4}
                   value={cfg.reader}
                   maxLength={30000}
-                  placeholder="Paste an article, a note, or a reply…"
+                  placeholder={t("Paste an article, a note, or a reply…")}
                   onChange={(e) => change({ reader: e.target.value })}
                 />
               </label>
@@ -262,47 +263,47 @@ export function ActivityContent({
                 onClick={() => change({ reader: controls.latestReply })}
               >
                 <Icon name="chat" size={16} />
-                Use latest reply
+                {t("Use latest reply")}
               </button>
             </SourceEditor>
           )}
         </section>
       )}
       {cfg.mode === "cooking" && (
-        <section className="gesture-content" aria-label="Instruction session">
+        <section className="gesture-content" aria-label={t("Instruction session")}>
           {steps.length > 0 && (
             <>
               <div className="gesture-section-title">
-                <strong>Your next step</strong>
+                <strong>{t("Your next step")}</strong>
                 <span>
-                  {step + 1} of {steps.length}
+                  {t("{n} of {total}", { n: step + 1, total: steps.length })}
                 </span>
               </div>
               <p className="gesture-step">{steps[step]}</p>
-              <progress aria-label="Steps completed" value={step + 1} max={steps.length} />
+              <progress aria-label={t("Steps completed")} value={step + 1} max={steps.length} />
             </>
           )}
           {editable && (
             <SourceEditor
               key="steps-source"
               initialOpen={!steps.length}
-              summary={steps.length ? "Edit instructions & timer" : "Add your steps"}
+              summary={steps.length ? t("Edit instructions & timer") : t("Add your steps")}
             >
               <label>
-                One step per line
+                {t("One step per line")}
                 <textarea
-                  aria-label="Instructions"
+                  aria-label={t("Instructions")}
                   value={cfg.steps}
                   maxLength={15000}
                   rows={4}
-                  placeholder={"Prepare ingredients\nMix together\nCook for five minutes"}
+                  placeholder={t("Prepare ingredients\nMix together\nCook for five minutes")}
                   onChange={(e) => change({ steps: e.target.value })}
                 />
               </label>
               <label>
-                Timer (minutes)
+                {t("Timer (minutes)")}
                 <input
-                  aria-label="Timer minutes"
+                  aria-label={t("Timer minutes")}
                   type="number"
                   min={0.1}
                   max={1440}
@@ -318,13 +319,13 @@ export function ActivityContent({
       {cfg.mode === "routines" && editable && (
         <section className="gesture-content">
           <label>
-            Routine to run
+            {t("Routine to run")}
             <select
-              aria-label="Saved routine"
+              aria-label={t("Saved routine")}
               value={cfg.routineName}
               onChange={(e) => change({ routineName: e.target.value })}
             >
-              <option value="">Choose a saved routine</option>
+              <option value="">{t("Choose a saved routine")}</option>
               {routines.map((r) => (
                 <option value={r.name} key={r.id || r.name}>
                   {r.name}
@@ -334,30 +335,30 @@ export function ActivityContent({
           </label>
           {!routines.length && (
             <p className="gesture-muted">
-              Save a routine in JARVIS first. You can still practice the gesture here.
+              {t("Save a routine in Jirius first. You can still practice the gesture here.")}
             </p>
           )}
         </section>
       )}
       {!simple && !["reading", "cooking", "routines", "custom"].includes(cfg.mode) && (
-        <p className="gesture-activity-hint">{ACTIVITIES[cfg.mode].prompt}</p>
+        <p className="gesture-activity-hint">{activityPrompt(cfg.mode)}</p>
       )}
       <QuickControls controls={controls} />
       {!simple && !controls.status.running && (QUICK_ACTIONS[cfg.mode] || []).length > 0 && (
         <p className="gesture-muted gesture-touch-hint">
           {cfg.mode === "photo"
-            ? "Start the camera to take a photo."
-            : "These buttons work with the camera off. Start the camera when you want gestures."}
+            ? t("Start the camera to take a photo.")
+            : t("These buttons work with the camera off. Start the camera when you want gestures.")}
         </p>
       )}
       {!simple && controls.practice && (
         <p className="gesture-muted gesture-touch-hint">
-          Touch actions are off while you practice.
+          {t("Touch actions are off while you practice.")}
         </p>
       )}
       {!simple && controls.status.running && !controls.practice && (
         <p className="gesture-muted gesture-touch-hint">
-          You can tap these controls too. Keep JARVIS visible.
+          {t("You can tap these controls too. Keep Jirius visible.")}
         </p>
       )}
     </>
