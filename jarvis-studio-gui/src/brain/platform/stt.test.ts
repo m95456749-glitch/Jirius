@@ -74,6 +74,12 @@ describe("isNoiseTranscript", () => {
     expect(isNoiseTranscript("A voice command for a phone assistant.")).toBe(true);
     expect(isNoiseTranscript("open YouTube")).toBe(false);
   });
+  it("screens Persian filler and the Persian prompt echo", () => {
+    expect(isNoiseTranscript("متشکرم")).toBe(true);
+    expect(isNoiseTranscript("مرسی.")).toBe(true);
+    expect(isNoiseTranscript("یک دستور به فارسی برای دستیار صوتی")).toBe(true);
+    expect(isNoiseTranscript("چراغ را روشن کن")).toBe(false);
+  });
 });
 
 describe("a chain cut by a pause", () => {

@@ -363,7 +363,28 @@ const HALLUCINATION_PHRASES = new Set([
   "[applause]",
   "you're welcome",
   "see you next time",
+  // Persian equivalents, so the same screening protects a fa-IR ear.
+  "متشکرم",
+  "متشکرم.",
+  "خیلی ممنون",
+  "ممنون",
+  "ممنون.",
+  "مرسی",
+  "مرسی.",
+  "سلام",
+  "سلام.",
+  "خداحافظ",
+  "خداحافظ.",
+  "بدرود",
+  "لطفا",
+  "لطفاً",
+  "لطفاً.",
+  "خوب",
+  "خیلی خوب",
 ]);
+
+// The Persian vocabulary nudge must be screened exactly like the English one.
+const PROMPT_ECHO_FA = /^(یک دستور به فارسی برای دستیار صوتی|دستور صوتی)[.؟!]?$/;
 
 // The wake word may already be stripped, so match the prompt's tail.
 const PROMPT_ECHO = /^(hey jarvis )?a voice command for a phone assistant$/;
@@ -371,11 +392,15 @@ const PROMPT_ECHO = /^(hey jarvis )?a voice command for a phone assistant$/;
 export function isNoiseTranscript(text: string): boolean {
   const norm = (text || "")
     .toLowerCase()
-    .replace(/[.!?,;:"'”“]/g, "")
+    // Persian punctuation and ZWNJ count as separators, exactly like English ones.
+    .replace(/[.!?…,;:"'”“،؛؟!]/g, "")
+    .replace(/\u200c/g, " ")
     .replace(/\s+/g, " ")
     .trim();
   if (!norm) return true;
-  return HALLUCINATION_PHRASES.has(norm) || PROMPT_ECHO.test(norm);
+  return (
+    HALLUCINATION_PHRASES.has(norm) || PROMPT_ECHO.test(norm) || PROMPT_ECHO_FA.test(norm)
+  );
 }
 
 /*
