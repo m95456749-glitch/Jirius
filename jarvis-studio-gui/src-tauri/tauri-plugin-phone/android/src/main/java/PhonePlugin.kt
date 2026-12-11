@@ -608,6 +608,21 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
     @Volatile
     private var speaking = false
 
+    // ── Built-in Persian voice (optional — see scripts/fetch-tts-fa.mjs) ──────────────
+    // The engine is compiled into the plugin only when the voice was fetched, so it is reached
+    // by reflection: a build without it leaves every code path below on the system engine, which
+    // is exactly today's behaviour. Persian runs of a reply go to the neural voice; Latin runs
+    // (and the whole of an English reply) stay on the system engine, which pronounces them.
+    private var embedded: EmbeddedSpeaker? = null
+    private var embeddedLookedUp = false
+
+    /** Bumped by every new utterance and by stop(): the playback sequence checks it before each
+     *  step, so a superseded reply stops instead of carrying on over the next one. */
+    private var speakGeneration = 0
+
+    /** Advances the current sequence after a system-engine (Latin) run finishes. */
+    private var systemAdvance: (() -> Unit)? = null
+
     // Rolling /proc/stat sample for CPU % (needs two reads).
     private var lastCpuIdle = 0L
     private var lastCpuTotal = 0L
@@ -620,12 +635,13 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
     // outright unless a foreground service with the "microphone" type is holding it).
 
     private fun ensureTts() {
+        ensureEmbedded()
         if (tts != null) return
         tts = TextToSpeech(activity) { status ->
             if (status == TextToSpeech.SUCCESS) {
                 ttsReady = true
                 configureTtsVoice()
-                pendingSpeak?.let { speakNow(it) }
+                pendingSpeak?.let { startSpeech(it) }
                 pendingSpeak = null
             }
         }
@@ -635,18 +651,40 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
             }
 
             override fun onDone(utteranceId: String?) {
-                speaking = false
+                advanceSystemSpeech()
             }
 
             @Deprecated("Deprecated in Java", ReplaceWith(""))
             override fun onError(utteranceId: String?) {
-                speaking = false
+                advanceSystemSpeech()
             }
 
             override fun onError(utteranceId: String?, errorCode: Int) {
-                speaking = false
+                advanceSystemSpeech()
             }
         })
+    }
+
+    /** The built-in Persian voice, or null in a build that did not fetch it (or on a phone whose
+     *  ABI the APK does not carry). Never throws: the class is simply absent. */
+    private fun ensureEmbedded() {
+        if (embeddedLookedUp) return
+        embeddedLookedUp = true
+        embedded = try {
+            val clazz = Class.forName("com.jarvis.phone.EmbeddedTts")
+            clazz.getConstructor(Context::class.java).newInstance(activity) as EmbeddedSpeaker
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    private fun embeddedReady(): Boolean = embedded?.ok() == true
+
+    /** A system-engine run finished (or failed): carry on with the rest of the reply. */
+    private fun advanceSystemSpeech() {
+        val advance = systemAdvance
+        systemAdvance = null
+        advance?.invoke()
     }
 
     /**
@@ -702,9 +740,69 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
         if (picked != null) engine.voice = picked
     }
 
-    private fun speakNow(text: String) {
+    /**
+     * Speak a whole reply as a sequence of script runs, each with the voice that reads it best:
+     * Persian runs on the built-in neural voice, Latin runs ("Groq", "API", "Redmi") on the phone's
+     * own engine. An English reply ([ttsLanguage] == "en") is left whole for the system engine, so
+     * English is unchanged.
+     */
+    private fun startSpeech(text: String) {
+        val generation = ++speakGeneration
+        stopCurrentSpeech()
+        speaking = true
+        val parts = if (ttsLanguage == "fa") {
+            TtsSegments.split(text)
+        } else {
+            listOf(TtsSegments.Part(text, false))
+        }
+        playParts(generation, parts, 0)
+    }
+
+    private fun playParts(generation: Int, parts: List<TtsSegments.Part>, index: Int) {
+        if (generation != speakGeneration) return
+        if (index >= parts.size) {
+            speaking = false
+            return
+        }
+        val part = parts[index]
+        if (part.persian && embeddedReady()) {
+            embedded?.speak(part.text) { finished, error ->
+                // The engine reports back on its own worker thread.
+                activity.runOnUiThread {
+                    if (generation != speakGeneration) return@runOnUiThread
+                    when {
+                        error != null -> systemSpeak(part.text) {
+                            playParts(generation, parts, index + 1)
+                        }
+                        finished -> playParts(generation, parts, index + 1)
+                    }
+                }
+            }
+        } else {
+            systemSpeak(part.text) { playParts(generation, parts, index + 1) }
+        }
+    }
+
+    /** One run through the phone's own engine; [next] runs on the main thread once it is done. */
+    private fun systemSpeak(text: String, next: () -> Unit) {
+        val engine = tts
+        if (!ttsReady || engine == null) {
+            next()
+            return
+        }
+        systemAdvance = next
         // QUEUE_FLUSH so a fresh reply (or a rapid double-greeting) replaces the last.
-        tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "jarvis")
+        engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, "jarvis")
+    }
+
+    /** Silence whatever is playing and invalidate the current sequence. */
+    private fun stopCurrentSpeech() {
+        systemAdvance = null
+        try {
+            tts?.stop()
+        } catch (_: Exception) {
+        }
+        embedded?.stop()
     }
 
     @Command
@@ -719,7 +817,7 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
         ensureTts()
         if (ttsReady) {
             configureTtsVoice()
-            speakNow(text)
+            startSpeech(text)
         } else pendingSpeak = text
         invoke.resolve(result(true, "speaking"))
     }
@@ -739,12 +837,10 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
 
     @Command
     fun stopSpeaking(invoke: Invoke) {
+        speakGeneration++
         pendingSpeak = null
         speaking = false
-        try {
-            tts?.stop()
-        } catch (_: Exception) {
-        }
+        stopCurrentSpeech()
         invoke.resolve(result(true, "stopped"))
     }
 
@@ -753,11 +849,15 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
      *  banner — tracks real TTS completion instead of an estimated duration. */
     @Command
     fun pollSpeaking(invoke: Invoke) {
+        // Also the moment the built-in voice is loaded for the first time, so it is ready before
+        // the user's first question rather than after it.
+        ensureEmbedded()
         invoke.resolve(
             JSObject().apply {
                 put("speaking", speaking)
                 put("tts_language", ttsLanguage)
                 put("tts_language_status", ttsLanguageStatus)
+                put("tts_engine", if (embeddedReady()) "embedded" else if (tts != null) "system" else "none")
             },
         )
     }
@@ -1118,9 +1218,16 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
             tts?.shutdown()
         } catch (_: Exception) {
         }
+        // The built-in voice holds its own thread, AudioTrack and the loaded model.
+        try {
+            embedded?.shutdown()
+        } catch (_: Exception) {
+        }
+        embedded = null
         tts = null
         ttsReady = false
         pendingSpeak = null
+        systemAdvance = null
         speaking = false
         hideAppStopOverlay()  // don't leak the app-overlay window if we drew one
         autonomyScope.cancel()
