@@ -141,6 +141,23 @@ jobs:
           bash "$base/reports/run-segmentation-tests.sh" 2>&1 | tee "$base/reports/segmentation.txt"
           echo '::notice::Production TtsSegments.kt passed its Kotlin/JUnit tests.'
 
+      - name: Test EmbeddedTts cancellation with Android and engine doubles
+        shell: bash
+        run: |
+          set -euo pipefail
+          base="$RUNNER_TEMP/tts-voice"
+          cp -R scripts/tts-lifecycle-test "$base/reports/tts-lifecycle-test"
+          cat > "$base/reports/run-lifecycle-tests.sh" <<'SH'
+          set -euo pipefail
+          base="$RUNNER_TEMP/tts-voice"
+          src=jarvis-studio-gui/src-tauri/tauri-plugin-phone/android/src
+          kotlinc "$src/main/java/EmbeddedSpeaker.kt" "$src/embedded/java/com/jarvis/phone/EmbeddedTts.kt" \
+            scripts/tts-lifecycle-test/*.kt -include-runtime -d "$base/files/lifecycle-test.jar"
+          java -jar "$base/files/lifecycle-test.jar"
+          SH
+          bash "$base/reports/run-lifecycle-tests.sh" 2>&1 | tee "$base/reports/lifecycle.txt"
+          echo '::notice::EmbeddedTts stop and replacement tests passed with Android and engine test doubles; device playback remains untested.'
+
       - name: Upload test scripts, reports and audio
         if: always()
         uses: actions/upload-artifact@v4
