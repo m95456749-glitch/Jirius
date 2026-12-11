@@ -1,0 +1,98 @@
+name: Test official TTS downloads
+
+on:
+  push:
+    branches: ["arena/758b37b1-jirius"]
+    paths: [".github/workflows/test-tts-download.yml"]
+
+permissions: {}
+
+jobs:
+  verify-downloads:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Verify TLS, official downloads, hashes and model files
+        shell: bash
+        run: |
+          set -uo pipefail
+          tmp="$(mktemp -d "$RUNNER_TEMP/tts-download.XXXXXX")"
+          trap 'rm -rf "$tmp"' EXIT
+          failed=0
+
+          for host in github.com release-assets.githubusercontent.com; do
+            printf '\nTLS check: %s\n' "$host"
+            if curl --silent --show-error --connect-timeout 30 --max-time 60 \
+              --output /dev/null --write-out 'HTTP status: %{http_code}; TLS verification code: %{ssl_verify_result}\n' \
+              "https://$host/"; then
+              echo "TLS connection succeeded (HTTP status is informational)."
+            else
+              echo "ERROR: TLS connection failed for $host"
+              failed=1
+            fi
+          done
+
+          download_and_verify() {
+            local name="$1" url="$2" expected="$3" destination="$4" actual size
+            printf '\nFile: %s\nExpected SHA-256: %s\n' "$name" "$expected"
+            if ! curl --fail --location --silent --show-error \
+              --connect-timeout 30 --max-time 300 --retry 2 --output "$destination" "$url"; then
+              echo "ERROR: download failed for $name"
+              return 1
+            fi
+            size="$(wc -c < "$destination" | tr -d '[:space:]')"
+            actual="$(sha256sum "$destination" | cut -d ' ' -f 1)"
+            printf 'Downloaded bytes: %s\nActual SHA-256: %s\n' "$size" "$actual"
+            if [ "$actual" != "$expected" ]; then
+              echo "ERROR: SHA-256 mismatch for $name"
+              return 1
+            fi
+            echo "SHA-256 matches for $name"
+          }
+
+          download_and_verify "sherpa-onnx AAR" \
+            "https://github.com/k2-fsa/sherpa-onnx/releases/download/v1.13.8/sherpa-onnx-static-link-onnxruntime-1.13.8.aar" \
+            "b22c3fc1b6a45666d28892bb2f7694beeb77a8362d7ebd77c1a5431ec9435471" \
+            "$tmp/sherpa.aar" || failed=1
+
+          if download_and_verify "Persian Piper model archive" \
+            "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-fa_IR-ganji_adabi-medium-int8.tar.bz2" \
+            "42cc4a913e9e5a703a5a5d758267dd38ae6d86b47d4defad1e826be7885b050c" \
+            "$tmp/voice.tar.bz2"; then
+            if ! python3 - "$tmp/voice.tar.bz2" <<'PY'
+          import sys
+          import tarfile
+
+          root = "vits-piper-fa_IR-ganji_adabi-medium-int8/"
+          required = [
+              "fa_IR-ganji_adabi-medium.onnx", "tokens.txt",
+              "espeak-ng-data/phondata", "espeak-ng-data/phonindex",
+              "espeak-ng-data/phontab", "espeak-ng-data/intonations",
+              "espeak-ng-data/fa_dict", "espeak-ng-data/en_dict",
+              "espeak-ng-data/lang/ira/fa", "espeak-ng-data/lang/gmw/en",
+          ]
+          with tarfile.open(sys.argv[1], "r:bz2") as archive:
+              members = {m.name.removeprefix("./"): m for m in archive.getmembers()}
+              missing = []
+              for path in required:
+                  member = members.get(root + path)
+                  ok = member is not None and member.isfile() and member.size > 0
+                  print(("OK: " if ok else "MISSING OR EMPTY: ") + path)
+                  if not ok:
+                      missing.append(path)
+              if missing:
+                  sys.exit(1)
+          PY
+            then
+              echo "ERROR: required model files are missing, empty, or unreadable"
+              failed=1
+            fi
+          else
+            failed=1
+          fi
+
+          if [ "$failed" -ne 0 ]; then
+            echo "TTS download verification FAILED"
+            exit 1
+          fi
+          echo "TTS download verification PASSED"
