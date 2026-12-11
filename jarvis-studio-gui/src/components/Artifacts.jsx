@@ -22,6 +22,7 @@ import {
 } from "../brain/artifacts";
 import { artifactAction } from "../brain/platform";
 import { isPreviewableCode } from "../brain/formatting";
+import { t } from "../i18n";
 import "./artifacts.css";
 
 const KIND = {
@@ -29,12 +30,12 @@ const KIND = {
   doc: { icon: "note", label: "Document" },
   code: { icon: "terminal", label: "Code" },
 };
+const kindLabel = (a) => t(a.kind === "code" && a.language ? `Code · ${a.language}` : (KIND[a.kind] ?? KIND.doc).label);
 
 function describe(a) {
-  const kind =
-    a.kind === "code" && a.language ? `Code · ${a.language}` : (KIND[a.kind] ?? KIND.doc).label;
+  const kind = kindLabel(a);
   const day = new Date(a.updated).toLocaleDateString(undefined, { day: "numeric", month: "short" });
-  const versions = a.versions?.length ? ` · ${a.versions.length + 1} versions` : "";
+  const versions = a.versions?.length ? t(" · {n} versions", { n: a.versions.length + 1 }) : "";
   return `${kind} · ${day}${versions}`;
 }
 
@@ -78,12 +79,12 @@ function ArtifactSheet({ id, onClose, onBack }) {
   const restore = async () => {
     try {
       const restored = await restoreVersion(id, at);
-      if (!restored) return setNote("That version is gone.");
+      if (!restored) return setNote(t("That version is gone."));
       setArtifact(restored);
       setAt(null);
-      setNote("Restored. The version it replaced is kept as well.");
+      setNote(t("Restored. The version it replaced is kept as well."));
     } catch {
-      setNote("Couldn't restore it.");
+      setNote(t("Couldn't restore it."));
     }
   };
   const act = async (action) => {
@@ -99,7 +100,7 @@ function ArtifactSheet({ id, onClose, onBack }) {
       action === "share" ? fileName(shown) : shown.title,
       content,
     );
-    if (!r.ok) setNote(r.summary || "That didn't work.");
+    if (!r.ok) setNote(r.summary || t("That didn't work."));
   };
   const edit = () => {
     setNote("");
@@ -113,7 +114,7 @@ function ArtifactSheet({ id, onClose, onBack }) {
         setNote(r.summary);
         return false;
       }
-      setNote("Saved. The version before it is kept: step back to see it.");
+      setNote(t("Saved. The version before it is kept: step back to see it."));
     }
     setEditing(null);
     return true;
@@ -121,22 +122,22 @@ function ArtifactSheet({ id, onClose, onBack }) {
   const copy = () =>
     navigator.clipboard
       ?.writeText(shown.content)
-      .then(() => setNote("Copied."))
-      .catch(() => setNote("Couldn't copy it."));
+      .then(() => setNote(t("Copied.")))
+      .catch(() => setNote(t("Couldn't copy it.")));
   const remove = async () => {
     if (!confirming) return setConfirming(true);
     try {
       await deleteArtifact(id);
       (onBack ?? onClose)();
     } catch {
-      setNote("Couldn't delete it.");
+      setNote(t("Couldn't delete it."));
     }
   };
 
   return (
     <Sheet
       open
-      title={artifact?.title || "Artifact"}
+      title={artifact?.title || t("Artifact")}
       sub={artifact ? describe(artifact) : undefined}
       // Leaving with unsaved typing saves it first: Back leaves the editor, × the artifact.
       onClose={editing ? () => finishEdit().then((ok) => ok && onClose()) : onClose}
@@ -145,17 +146,17 @@ function ArtifactSheet({ id, onClose, onBack }) {
       className="artifact-sheet"
       actions={
         artifact &&
-        !editing && <HeaderButton icon="share" label="Share" onClick={() => act("share")} />
+        !editing && <HeaderButton icon="share" label={t("Share")} onClick={() => act("share")} />
       }
       footer={
         artifact &&
         (editing ? (
           <button type="button" className="artifact-delete" onClick={() => setEditing(null)}>
-            Discard changes
+            {t("Discard changes")}
           </button>
         ) : (
           <button type="button" className="artifact-delete" onClick={remove}>
-            {confirming ? "Tap again to delete" : "Delete"}
+            {confirming ? t("Tap again to delete") : t("Delete")}
           </button>
         ))
       }
@@ -164,11 +165,11 @@ function ArtifactSheet({ id, onClose, onBack }) {
         <div className="sp-page">
           <button type="button" className="artifact-run" onClick={finishEdit}>
             <Icon name="check" size={18} />
-            Done
+            {t("Done")}
           </button>
           {artifact && artifact.updated !== editing.base && (
             <p className="artifact-note" role="status">
-              JARVIS changed this while you were editing. Saving keeps its version in the history.
+              {t("Jirius changed this while you were editing. Saving keeps its version in the history.")}
             </p>
           )}
           {note && (
@@ -178,7 +179,7 @@ function ArtifactSheet({ id, onClose, onBack }) {
           )}
           <textarea
             className={`artifact-editor${artifact?.kind === "doc" ? "" : " artifact-editor--code"}`}
-            aria-label={`Edit ${artifact?.title ?? "artifact"}`}
+            aria-label={t("Edit {title}", { title: artifact?.title ?? t("artifact") })}
             value={editing.text}
             onChange={(e) => {
               const text = e.target.value;
@@ -189,24 +190,24 @@ function ArtifactSheet({ id, onClose, onBack }) {
         </div>
       ) : (
         <div className="sp-page">
-          {artifact === null && <p className="artifact-note">This artifact was deleted.</p>}
+          {artifact === null && <p className="artifact-note">{t("This artifact was deleted.")}</p>}
           {count > 1 && (
             <div className="artifact-versions">
               <button
                 type="button"
-                aria-label="Older version"
+                aria-label={t("Older version")}
                 disabled={position === 1}
                 onClick={() => step(-1)}
               >
                 <Icon name="chevronLeft" size={18} />
               </button>
               <span>
-                Version {position} of {count}
-                {at === null ? " · current" : ""}
+                {t("Version {n} of {c}", { n: position, c: count })}
+                {at === null ? ` ${t("· current")}` : ""}
               </span>
               <button
                 type="button"
-                aria-label="Newer version"
+                aria-label={t("Newer version")}
                 disabled={at === null}
                 onClick={() => step(1)}
               >
@@ -217,26 +218,26 @@ function ArtifactSheet({ id, onClose, onBack }) {
           {at !== null && (
             <button type="button" className="artifact-second" onClick={restore}>
               <Icon name="undo" size={17} />
-              Restore this version
+              {t("Restore this version")}
             </button>
           )}
           {(shown?.kind === "page" ||
             (shown?.kind === "code" && isPreviewableCode(shown.language ?? "", shown.content))) && (
             <button type="button" className="artifact-run" onClick={() => act("open")}>
               <Icon name="play" size={18} />
-              {shown.kind === "page" ? "Run" : "Preview"}
+              {shown.kind === "page" ? t("Run") : t("Preview")}
             </button>
           )}
           {shown?.kind === "doc" && (
             <button type="button" className="artifact-second" onClick={() => act("print")}>
               <Icon name="download" size={17} />
-              Save as PDF
+              {t("Save as PDF")}
             </button>
           )}
           {artifact && at === null && (
             <button type="button" className="artifact-second" onClick={edit}>
               <Icon name="pencil" size={17} />
-              Edit
+              {t("Edit")}
             </button>
           )}
           {note && (
@@ -249,7 +250,7 @@ function ArtifactSheet({ id, onClose, onBack }) {
             <div className="artifact-code">
               <button type="button" className="artifact-copy" onClick={copy}>
                 <Icon name="copy" size={15} />
-                Copy
+                {t("Copy")}
               </button>
               <pre>
                 <code>{shown.content}</code>
@@ -274,7 +275,7 @@ export function ArtifactCard({ id, title, kind }) {
         </span>
         <span className="artifact-card__text">
           <span className="artifact-card__title">{title}</span>
-          <small>{k.label} · tap to open</small>
+          <small>{t(k.label)} · {t("tap to open")}</small>
         </span>
         <Icon name="chevronRight" size={16} />
       </button>
@@ -298,12 +299,11 @@ export function ArtifactsPage({ open, onClose }) {
   // One sheet at a time: the artifact replaces the list, and Back returns to it.
   if (openId) return <ArtifactSheet id={openId} onClose={close} onBack={() => setOpenId(null)} />;
   return (
-    <Sheet open title="Artifacts" sub="Pages, documents and code JARVIS made" onClose={close}>
+    <Sheet open title={t("Artifacts")} sub={t("Pages, documents and code Jirius made")} onClose={close}>
       <div className="sp-page">
         {items?.length === 0 && (
           <p className="artifact-empty">
-            Nothing yet. Ask JARVIS to make something, like “make me a tip calculator” or “write my
-            photosynthesis notes up as a document”.
+            {t("Nothing yet. Ask Jirius to make something, like “make me a tip calculator” or “write my photosynthesis notes up as a document”.")}
           </p>
         )}
         {items?.length > 0 && (

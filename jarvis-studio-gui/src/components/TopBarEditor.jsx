@@ -1,6 +1,7 @@
 import Icon from "./Icon";
 import { Switch } from "./controls";
 import { cleanTopBar, TOP_BAR_ACTIONS } from "../brain/mobile/topBarConfig";
+import { t } from "../i18n";
 import "./mobile-app-bar.css";
 
 export default function TopBarEditor({ value, onChange, onReplayIntro, showHeading = true }) {
@@ -18,12 +19,12 @@ export default function TopBarEditor({ value, onChange, onReplayIntro, showHeadi
     patch({ buttons: next });
   };
   return (
-    <section className="cz-sec top-bar-editor" aria-label="Edit top bar">
-      {showHeading && <h3>Shortcut bar</h3>}
+    <section className="cz-sec top-bar-editor" aria-label={t("Edit top bar")}>
+      {showHeading && <h3>{t("Shortcut bar")}</h3>}
       <p className="cz-note">
-        Add as many shortcuts as you like, in any order. Swipe the bar when they don&apos;t all fit.
+        {t("Add as many shortcuts as you like, in any order. Swipe the bar when they don't all fit.")}
       </p>
-      <div className="top-bar-preview" role="img" aria-label="Top bar preview">
+      <div className="top-bar-preview" role="img" aria-label={t("Top bar preview")}>
         <span>
           <Icon name="menu" size={19} />
         </span>
@@ -31,32 +32,32 @@ export default function TopBarEditor({ value, onChange, onReplayIntro, showHeadi
           {buttons.map((id) => (
             <span key={id} className="top-bar-preview__button">
               <Icon name={TOP_BAR_ACTIONS[id].icon} size={19} />
-              {config.showLabels && <small>{TOP_BAR_ACTIONS[id].label}</small>}
+              {config.showLabels && <small>{t(TOP_BAR_ACTIONS[id].label)}</small>}
             </span>
           ))}
         </div>
       </div>
       <label className="top-bar-editor__option">
-        <span>Show button labels</span>
+        <span>{t("Show button labels")}</span>
         <Switch
-          label="Show button labels"
+          label={t("Show button labels")}
           checked={config.showLabels}
           onChange={(showLabels) => patch({ showLabels })}
         />
       </label>
-      <ol className="top-bar-editor__selected" aria-label="Top bar button order">
+      <ol className="top-bar-editor__selected" aria-label={t("Top bar button order")}>
         {buttons.map((id, index) => (
           <li key={id}>
             <Icon name={TOP_BAR_ACTIONS[id].icon} size={18} />
             <span>
-              {TOP_BAR_ACTIONS[id].label}
-              <small>{TOP_BAR_ACTIONS[id].description}</small>
+              {t(TOP_BAR_ACTIONS[id].label)}
+              <small>{t(TOP_BAR_ACTIONS[id].description)}</small>
             </span>
             <button
               type="button"
               className="cz-move"
               disabled={index === 0}
-              aria-label={`Move ${TOP_BAR_ACTIONS[id].label} left`}
+              aria-label={t("Move {label} left", { label: t(TOP_BAR_ACTIONS[id].label) })}
               onClick={() => move(index, -1)}
             >
               <Icon name="chevronLeft" size={17} />
@@ -65,7 +66,7 @@ export default function TopBarEditor({ value, onChange, onReplayIntro, showHeadi
               type="button"
               className="cz-move"
               disabled={index === buttons.length - 1}
-              aria-label={`Move ${TOP_BAR_ACTIONS[id].label} right`}
+              aria-label={t("Move {label} right", { label: t(TOP_BAR_ACTIONS[id].label) })}
               onClick={() => move(index, 1)}
             >
               <Icon name="chevronRight" size={17} />
@@ -74,7 +75,7 @@ export default function TopBarEditor({ value, onChange, onReplayIntro, showHeadi
               type="button"
               className="cz-move"
               disabled={protectedButton(id)}
-              aria-label={`Remove ${TOP_BAR_ACTIONS[id].label}`}
+              aria-label={t("Remove {label}", { label: t(TOP_BAR_ACTIONS[id].label) })}
               onClick={() => patch({ buttons: buttons.filter((item) => item !== id) })}
             >
               <Icon name="close" size={17} />
@@ -82,7 +83,7 @@ export default function TopBarEditor({ value, onChange, onReplayIntro, showHeadi
           </li>
         ))}
       </ol>
-      <div className="top-bar-editor__available" role="group" aria-label="Add top bar button">
+      <div className="top-bar-editor__available" role="group" aria-label={t("Add top bar button")}>
         {Object.entries(TOP_BAR_ACTIONS)
           .filter(([id]) => !buttons.includes(id))
           .map(([id, item]) => (
@@ -91,31 +92,30 @@ export default function TopBarEditor({ value, onChange, onReplayIntro, showHeadi
               key={id}
               className="btn btn--ghost btn--sm"
               onClick={() => patch({ buttons: [...buttons, id] })}
-              title={item.description}
-              aria-label={item.label}
+              title={t(item.description)}
+              aria-label={t(item.label)}
             >
               <Icon name="plus" size={14} />
               <span>
-                {item.label}
-                <small>{item.description}</small>
+                {t(item.label)}
+                <small>{t(item.description)}</small>
               </span>
             </button>
           ))}
       </div>
       <p className="cz-note">
-        Keep Settings or Menu so you can edit the bar later. Stop is in the bar at the bottom while
-        JARVIS works or speaks.
+        {t("Keep Settings or Menu so you can edit the bar later. Stop is in the bar at the bottom while Jirius works or speaks.")}
       </p>
       <button
         type="button"
         className="btn btn--ghost btn--sm"
         onClick={() => onChange(cleanTopBar(undefined))}
       >
-        Reset top bar
+        {t("Reset top bar")}
       </button>
       {onReplayIntro && (
         <button type="button" className="btn btn--ghost btn--sm" onClick={onReplayIntro}>
-          Replay introduction
+          {t("Replay introduction")}
         </button>
       )}
     </section>

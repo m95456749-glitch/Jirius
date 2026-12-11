@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { LIVE_TOOL_STATES } from "../hooks/chatToolActivity";
+import { t } from "../i18n";
 import "./chat-tool-activity.css";
 
 const LABELS = {
@@ -50,7 +51,7 @@ export default function ChatToolActivity({ rows = [], finished = false, onOpenTa
       );
   const completed = rows.filter((row) => row.state === "completed").length;
   return (
-    <section className="chat-tools" aria-label="Tools used">
+    <section className="chat-tools" aria-label={t("Tools used")}>
       <button
         type="button"
         className="chat-tools-toggle"
@@ -58,11 +59,11 @@ export default function ChatToolActivity({ rows = [], finished = false, onOpenTa
         onClick={() => setChoice(!expanded)}
       >
         <span>
-          Tools used <span className="chat-tools-count">{rows.length}</span>
+          {t("Tools used")} <span className="chat-tools-count">{rows.length}</span>
         </span>
         <span className="chat-tools-overview">
-          {!finished ? "Working…" : `${completed} completed`}
-          {attention ? " · Needs attention" : ""} {expanded ? "⌃" : "⌄"}
+          {!finished ? t("Working…") : t("{n} completed", { n: completed })}
+          {attention ? ` ${t("· Needs attention")}` : ""} {expanded ? "⌃" : "⌄"}
         </span>
       </button>
       {visible.length > 0 && (
@@ -78,46 +79,48 @@ export default function ChatToolActivity({ rows = [], finished = false, onOpenTa
                     <span>{row.title}</span>
                     <code>{row.tool}</code>
                   </span>
-                  <span className="chat-tool-state">{LABELS[row.state] || "Unconfirmed"}</span>
+                  <span className="chat-tool-state">{t(LABELS[row.state] || "Unconfirmed")}</span>
                 </summary>
                 <dl className="chat-tool-details">
-                  <dt>Input</dt>
+                  <dt>{t("Input")}</dt>
                   <dd>{row.input}</dd>
-                  <dt>Result</dt>
+                  <dt>{t("Result")}</dt>
                   <dd>
                     {row.summary ||
                       (row.state === "waiting_for_approval"
-                        ? "Waiting for your decision."
-                        : "No result yet.")}
+                        ? t("Waiting for your decision.")
+                        : t("No result yet."))}
                   </dd>
-                  <dt>Elapsed</dt>
+                  <dt>{t("Elapsed")}</dt>
                   <dd>{duration(row.elapsedMs ?? Math.max(0, now - row.startedAt))}</dd>
                 </dl>
                 {row.steps?.length > 0 && (
-                  <ol className="chat-tool-progress" aria-label="Task progress">
+                  <ol className="chat-tool-progress" aria-label={t("Task progress")}>
                     {row.steps.map((step) => (
                       <li key={step.id}>
                         <span>
                           {
-                            {
-                              plan: "Plan received",
-                              tap: "Tap step",
-                              type: "Text entry step",
-                              scroll: "Scroll step",
-                              open: "Navigation step",
-                              search: "Search step",
-                              wait: "Wait step",
-                              check: "Check step",
-                              step: "Task step",
-                            }[step.kind]
+                            t(
+                              {
+                                plan: "Plan received",
+                                tap: "Tap step",
+                                type: "Text entry step",
+                                scroll: "Scroll step",
+                                open: "Navigation step",
+                                search: "Search step",
+                                wait: "Wait step",
+                                check: "Check step",
+                                step: "Task step",
+                              }[step.kind],
+                            )
                           }
                         </span>
                         <span>
                           {step.state === "planned"
-                            ? "Planned"
+                            ? t("Planned")
                             : step.state === "failed"
-                              ? "Failed"
-                              : "Reported"}
+                              ? t("Failed")
+                              : t("Reported")}
                         </span>
                       </li>
                     ))}
@@ -127,12 +130,12 @@ export default function ChatToolActivity({ rows = [], finished = false, onOpenTa
                   <div className="chat-tool-controls">
                     {onOpenTasks && (
                       <button type="button" onClick={onOpenTasks}>
-                        View tasks
+                        {t("View tasks")}
                       </button>
                     )}
                     {!finished && LIVE_TOOL_STATES.has(row.state) && onStopTask && (
                       <button type="button" onClick={() => onStopTask(row.taskId)}>
-                        Stop task
+                        {t("Stop task")}
                       </button>
                     )}
                   </div>

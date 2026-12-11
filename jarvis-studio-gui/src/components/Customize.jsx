@@ -11,6 +11,7 @@ import TopBarEditor from "./TopBarEditor";
 import Icon from "./Icon";
 import { Switch, ConfirmButton, AddField } from "./controls";
 import { IS_MOBILE } from "../hooks/useAssistant";
+import { t } from "../i18n";
 import { DEFAULT_LOOK, moveInColumn, panelShown, THEMES } from "../brain/mobile/screenConfig";
 
 const SWATCHES = [
@@ -26,6 +27,20 @@ const SWATCHES = [
   "orange",
   "white",
 ];
+// The swatch ids stay in the stored config; only the name shown to the user moves.
+const SWATCH_LABELS = {
+  cyan: "cyan",
+  blue: "blue",
+  amber: "amber",
+  gold: "gold",
+  red: "red",
+  green: "green",
+  purple: "purple",
+  magenta: "magenta",
+  pink: "pink",
+  orange: "orange",
+  white: "white",
+};
 
 // The built-in presets (screenConfig.SCREEN_PRESETS): they keep your colours.
 const BUILT_IN = [
@@ -40,6 +55,7 @@ const BUILT_IN = [
     look: { font: "hud", corners: 3, glow: 100, cards: "hud", core: "reactor", gauges: "rings" },
   },
 ];
+// Labels are translated at render, so these stay the English ids in the config.
 const LOOK_KEYS = [
   "accent",
   "accent2",
@@ -115,10 +131,11 @@ const PANEL_LABELS = IS_MOBILE
       network: "Network",
       terminal: "Command log",
     };
+const panelLabel = (key) => t(PANEL_LABELS[key] || key);
 
 function Seg({ label, value, options, onPick }) {
   return (
-    <div className="seg" role="radiogroup" aria-label={label}>
+    <div className="seg" role="radiogroup" aria-label={t(label)}>
       {options.map(([id, text]) => (
         <button
           key={id}
@@ -128,7 +145,7 @@ function Seg({ label, value, options, onPick }) {
           className={`seg-btn${value === id ? " is-on" : ""}`}
           onClick={() => onPick(id)}
         >
-          {text}
+          {t(text)}
         </button>
       ))}
     </div>
@@ -211,7 +228,7 @@ export default function Customize({ screen, onClose, onPatch, onReplayIntro }) {
       onPatch({ background: "image", image: await shrinkImage(file) });
       setError("");
     } catch {
-      setError("That picture couldn't be opened — try a JPEG or PNG.");
+      setError(t("That picture couldn't be opened — try a JPEG or PNG."));
     }
   };
   const importTheme = async (e) => {
@@ -227,41 +244,42 @@ export default function Customize({ screen, onClose, onPatch, onReplayIntro }) {
       });
       setError("");
     } catch {
-      setError("That file isn't a JARVIS theme.");
+      setError(t("That file isn't a Jirius theme."));
     }
   };
 
   return (
     <Sheet
       open
-      title="Customize"
+      title={t("Customize")}
       onClose={onClose}
       className="sp--cz"
       footer={
         <div className="cz-foot">
           <ConfirmButton
-            confirmLabel="Reset everything?"
+            confirmLabel={t("Reset everything?")}
             onConfirm={() => onPatch({ reset: true })}
-            title="Back to the default look and layout (your saved themes stay)"
+            title={t("Back to the default look and layout (your saved themes stay)")}
           >
-            Reset to defaults
+            {t("Reset to defaults")}
           </ConfirmButton>
           <button type="button" className="btn btn--primary" onClick={onClose}>
-            Done
+            {t("Done")}
           </button>
         </div>
       }
     >
       <div className="cz-body">
         <p className="cz-note cz-lede">
-          Changes apply live. You can also just tell JARVIS — “make the screen amber”, or “switch to
-          Iron Man mode”.
+          {t(
+            "Changes apply live. You can also just tell Jirius — “make the screen amber”, or “switch to Iron Man mode”.",
+          )}
         </p>
 
         <section className="cz-sec">
-          <h3>Theme</h3>
+          <h3>{t("Theme")}</h3>
           <p className="cz-note">
-            Start from one, change anything below, then save it as your own.
+            {t("Start from one, change anything below, then save it as your own.")}
           </p>
           <div className="cz-presets">
             {BUILT_IN.map((p) => (
@@ -271,7 +289,7 @@ export default function Customize({ screen, onClose, onPatch, onReplayIntro }) {
                 className={`cz-preset${isOn(p.look) ? " is-on" : ""}`}
                 onClick={() => onPatch({ style: p.id })}
               >
-                {p.label}
+                {t(p.label)}
               </button>
             ))}
             {saved.map((p) => (
@@ -289,15 +307,15 @@ export default function Customize({ screen, onClose, onPatch, onReplayIntro }) {
                     type="button"
                     className="cz-preset-act"
                     onClick={() => saveThemeFile(p)}
-                    aria-label={`Save ${p.name} to a file`}
+                    aria-label={t("Save {name} to a file", { name: p.name })}
                   >
                     <Icon name="download" size={13} />
                   </button>
                 )}
                 <ConfirmButton
                   className="cz-preset-act"
-                  confirmLabel="Delete?"
-                  title={`Delete ${p.name}`}
+                  confirmLabel={t("Delete?")}
+                  title={t("Delete {name}", { name: p.name })}
                   onConfirm={() => onPatch({ delete_preset: p.name })}
                 >
                   <Icon name="trash" size={13} />
@@ -307,10 +325,10 @@ export default function Customize({ screen, onClose, onPatch, onReplayIntro }) {
           </div>
           <div className="cz-preset-bar">
             <AddField
-              placeholder="Name this look to save it"
-              button="Save"
+              placeholder={t("Name this look to save it")}
+              button={t("Save")}
               mono={false}
-              label="Theme name"
+              label={t("Theme name")}
               onAdd={(name) => onPatch({ save_preset: name })}
             />
             <button
@@ -319,7 +337,7 @@ export default function Customize({ screen, onClose, onPatch, onReplayIntro }) {
               onClick={() => themeFile.current?.click()}
             >
               <Icon name="upload" size={14} />
-              Import…
+              {t("Import…")}
             </button>
             <input
               ref={themeFile}
@@ -337,9 +355,9 @@ export default function Customize({ screen, onClose, onPatch, onReplayIntro }) {
         </section>
 
         <section className="cz-sec">
-          <h3>Colours</h3>
+          <h3>{t("Colours")}</h3>
           <div className="cz-colors">
-            <div className="cz-swatches" role="radiogroup" aria-label="Accent colour">
+            <div className="cz-swatches" role="radiogroup" aria-label={t("Accent colour")}>
               {SWATCHES.map((name) => {
                 const [a, a2] = THEMES[name];
                 const on = accent === a;
@@ -349,11 +367,12 @@ export default function Customize({ screen, onClose, onPatch, onReplayIntro }) {
                     type="button"
                     role="radio"
                     aria-checked={on}
-                    aria-label={name}
+                    aria-label={t(SWATCH_LABELS[name])}
                     className={`cz-swatch ${on ? "cz-swatch--on" : ""}`}
                     style={{ "--sw": a }}
                     onClick={() => onPatch({ accent: a, accent2: a2 })}
                   >
+                    {t(SWATCH_LABELS[name])}
                     {on && <Icon name="check" size={14} strokeWidth={2.4} />}
                   </button>
                 );
@@ -366,7 +385,7 @@ export default function Customize({ screen, onClose, onPatch, onReplayIntro }) {
                   value={accent}
                   onChange={(e) => live({ accent: e.target.value })}
                 />
-                Main
+                {t("Main")}
               </label>
               <label className="cz-pick">
                 <input
@@ -374,20 +393,20 @@ export default function Customize({ screen, onClose, onPatch, onReplayIntro }) {
                   value={(s.accent2 || "#6fe9ff").toLowerCase()}
                   onChange={(e) => live({ accent2: e.target.value })}
                 />
-                Second
+                {t("Second")}
               </label>
             </span>
           </div>
         </section>
 
         <section className="cz-sec">
-          <h3>Look</h3>
+          <h3>{t("Look")}</h3>
           <div className="cz-look">
             {CHOICES.map((c) => (
               <div key={c.key} className="cz-look-row">
-                <span className="cz-look-l">{c.label}</span>
+                <span className="cz-look-l">{t(c.label)}</span>
                 <Seg
-                  label={c.label}
+                  label={t(c.label)}
                   value={s[c.key]}
                   options={c.options}
                   onPick={(v) => onPatch({ [c.key]: v })}
@@ -399,7 +418,7 @@ export default function Customize({ screen, onClose, onPatch, onReplayIntro }) {
               ["glow", "Glow", 100, "%"],
             ].map(([k, label, max, unit]) => (
               <label key={k} className="cz-look-row">
-                <span className="cz-look-l">{label}</span>
+                <span className="cz-look-l">{t(label)}</span>
                 <input
                   type="range"
                   className="cz-range"
@@ -418,8 +437,8 @@ export default function Customize({ screen, onClose, onPatch, onReplayIntro }) {
         </section>
 
         <section className="cz-sec">
-          <h3>Background</h3>
-          <div className="cz-bgs" role="radiogroup" aria-label="Background">
+          <h3>{t("Background")}</h3>
+          <div className="cz-bgs" role="radiogroup" aria-label={t("Background")}>
             {BACKGROUNDS.map((bg) => (
               <button
                 key={bg.id}
@@ -430,7 +449,7 @@ export default function Customize({ screen, onClose, onPatch, onReplayIntro }) {
                 onClick={() => onPatch({ background: bg.id })}
               >
                 <span className={`cz-bg-prev cz-bg-prev--${bg.id}`} aria-hidden />
-                <span className="cz-bg-l">{bg.label}</span>
+                <span className="cz-bg-l">{t(bg.label)}</span>
               </button>
             ))}
             <button
@@ -449,7 +468,7 @@ export default function Customize({ screen, onClose, onPatch, onReplayIntro }) {
               >
                 {!s.image && <Icon name="image" size={18} />}
               </span>
-              <span className="cz-bg-l">Picture</span>
+              <span className="cz-bg-l">{t("Picture")}</span>
             </button>
           </div>
           {background === "image" && (
@@ -459,16 +478,16 @@ export default function Customize({ screen, onClose, onPatch, onReplayIntro }) {
               onClick={() => picture.current?.click()}
             >
               <Icon name="image" size={13} />
-              Choose another picture…
+              {t("Choose another picture…")}
             </button>
           )}
           <input ref={picture} type="file" accept="image/*" hidden onChange={choosePicture} />
         </section>
 
         <section className="cz-sec">
-          <h3>Density</h3>
+          <h3>{t("Density")}</h3>
           <Seg
-            label="Density"
+            label={t("Density")}
             value={s.density || "normal"}
             onPick={(v) => onPatch({ density: v })}
             options={DENSITIES}
@@ -476,21 +495,21 @@ export default function Customize({ screen, onClose, onPatch, onReplayIntro }) {
         </section>
 
         <section className="cz-sec">
-          <h3>Cards</h3>
+          <h3>{t("Cards")}</h3>
           <p className="cz-note">
-            Show or hide each card, and move it up or down.
-            {IS_MOBILE ? " The Status and Routines cards always stay at the top." : ""}
+            {t("Show or hide each card, and move it up or down.")}
+            {IS_MOBILE ? t(" The Status and Routines cards always stay at the top.") : ""}
           </p>
           <div className="cz-railcol">
             {column.map((key, i) => {
               const visible = panelShown(panels, key);
-              const name = PANEL_LABELS[key] || key;
+              const name = panelLabel(key);
               const move = (delta) => onPatch({ order: moveInColumn(s.order, key, delta) });
               return (
                 <div key={key} className={`cz-panel-row ${visible ? "" : "is-hidden"}`}>
                   <Switch
                     checked={visible}
-                    label={`Show ${name}`}
+                    label={t("Show {name}", { name })}
                     onChange={(on) => onPatch({ panels: { [key]: on } })}
                   />
                   <span className="cz-panel-name">{name}</span>
@@ -498,7 +517,7 @@ export default function Customize({ screen, onClose, onPatch, onReplayIntro }) {
                     type="button"
                     className="cz-move"
                     disabled={i === 0}
-                    aria-label={`Move ${name} up`}
+                    aria-label={t("Move {name} up", { name })}
                     onClick={() => move(-1)}
                   >
                     <Icon name="chevUp" size={17} />
@@ -507,7 +526,7 @@ export default function Customize({ screen, onClose, onPatch, onReplayIntro }) {
                     type="button"
                     className="cz-move"
                     disabled={i === column.length - 1}
-                    aria-label={`Move ${name} down`}
+                    aria-label={t("Move {name} down", { name })}
                     onClick={() => move(1)}
                   >
                     <Icon name="chevDown" size={17} />

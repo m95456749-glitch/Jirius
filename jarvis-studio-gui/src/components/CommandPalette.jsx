@@ -8,6 +8,7 @@ import Icon from "./Icon";
 import { rankCommands } from "../utils/commandSearch";
 import { useAndroidBack } from "../hooks/useAndroidBack";
 import { IS_MOBILE } from "../hooks/useAssistant";
+import { t } from "../i18n";
 
 export default function CommandPalette({ commands, onClose, onAsk }) {
   const [query, setQuery] = useState("");
@@ -19,7 +20,7 @@ export default function CommandPalette({ commands, onClose, onAsk }) {
   const results = useMemo(() => {
     const ranked = rankCommands(commands, q);
     return q
-      ? [...ranked, { id: "__ask", label: `Ask JARVIS: “${q}”`, group: "Chat", icon: "send" }]
+      ? [...ranked, { id: "__ask", label: t("Ask Jirius: “{q}”", { q }), group: "Chat", icon: "send" }]
       : ranked;
   }, [commands, q]);
 
@@ -58,7 +59,7 @@ export default function CommandPalette({ commands, onClose, onAsk }) {
         className="cmdk"
         role="dialog"
         aria-modal="true"
-        aria-label="Command palette"
+        aria-label={t("Command palette")}
         onMouseDown={(e) => e.stopPropagation()}
       >
         <div className="cmdk-input">
@@ -68,10 +69,10 @@ export default function CommandPalette({ commands, onClose, onAsk }) {
             value={query}
             placeholder={
               IS_MOBILE
-                ? "Search menus and actions, or ask…"
-                : "Search menus, settings and actions — or ask JARVIS…"
+                ? t("Search menus and actions, or ask…")
+                : t("Search menus, settings and actions — or ask Jirius…")
             }
-            aria-label="Command"
+            aria-label={t("Command")}
             aria-controls="cmdk-list"
             spellCheck={false}
             enterKeyHint="go"
@@ -83,7 +84,7 @@ export default function CommandPalette({ commands, onClose, onAsk }) {
             onKeyDown={onKey}
           />
           {IS_MOBILE ? (
-            <button type="button" className="cmdk-x" onClick={onClose} aria-label="Close">
+            <button type="button" className="cmdk-x" onClick={onClose} aria-label={t("Close")}>
               <Icon name="close" size={17} />
             </button>
           ) : (
@@ -92,7 +93,7 @@ export default function CommandPalette({ commands, onClose, onAsk }) {
         </div>
         <div className="cmdk-list" id="cmdk-list" role="listbox" ref={listRef}>
           {results.length === 0 && (
-            <div className="cmdk-empty">Type to search, or to ask JARVIS anything.</div>
+            <div className="cmdk-empty">{t("Type to search, or to ask Jirius anything.")}</div>
           )}
           {results.map((c, i) => {
             // Group headers only for the unfiltered list; a search is one ranked list.
@@ -124,10 +125,10 @@ export default function CommandPalette({ commands, onClose, onAsk }) {
           <div className="cmdk-foot">
             <span>
               <kbd>↑</kbd>
-              <kbd>↓</kbd> move
+              <kbd>↓</kbd> {t("move")}
             </span>
             <span>
-              <kbd>Enter</kbd> run
+              <kbd>Enter</kbd> {t("run")}
             </span>
           </div>
         )}

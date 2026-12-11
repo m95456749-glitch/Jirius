@@ -5,6 +5,7 @@ import { stepIcon } from "../hooks/agentActivity";
 import { ACTIVE_TASK_STATES, TERMINAL_TASK_STATES } from "../hooks/taskCenter";
 import { taskDisplayState, TASK_LABELS } from "../hooks/workflowTasks";
 import { toolPerformance } from "../brain/toolMetrics";
+import { t } from "../i18n";
 
 const STATUS = {
   accepted: { label: "accepted", cls: "activity-pill--run" },
@@ -47,8 +48,14 @@ function planLines(plan) {
   if (!Array.isArray(plan)) return [];
   return plan.map((step, index) => {
     if (typeof step === "string") return step;
-    if (!step || typeof step !== "object") return `Step ${index + 1}`;
-    return step.description || step.action || step.type || step.step_id || `Step ${index + 1}`;
+    if (!step || typeof step !== "object") return t("Step {n}", { n: index + 1 });
+    return (
+      step.description ||
+      step.action ||
+      step.type ||
+      step.step_id ||
+      t("Step {n}", { n: index + 1 })
+    );
   });
 }
 
@@ -103,19 +110,19 @@ export default function AgentActivity({
 
   return (
     <ModalPanel
-      title="Tasks"
+      title={t("Tasks")}
       onClose={onClose}
       className="activity-panel"
       actions={
         <div className="activity-hdr-actions">
           {hasActive && onStopAll && (
             <button className="activity-stop-all" onClick={onStopAll}>
-              STOP ALL
+              {t("STOP ALL")}
             </button>
           )}
           {ordered.length > 0 && (
             <button className="activity-clear" onClick={onClear}>
-              Clear finished
+              {t("Clear finished")}
             </button>
           )}
         </div>
@@ -125,34 +132,42 @@ export default function AgentActivity({
         {(performance.tasks > 0 || timings.length > 0) && (
           <details className="activity-notice">
             <summary>
-              Tool performance · {performance.verified}/{performance.tasks} tasks verified
+              {t("Tool performance · {v} of {n} tasks verified", {
+                v: performance.verified,
+                n: performance.tasks,
+              })}
             </summary>
-            {timings.length > 0 && <p>Recent requests, newest first:</p>}
+            {timings.length > 0 && <p>{t("Recent requests, newest first:")}</p>}
             {[...timings].reverse().map((line, i) => (
               <p key={i}>{line}</p>
             ))}
             <p>
-              Choosing: {performance.choosing_ms} ms · Executing: {performance.executing_ms} ms ·
-              Verifying: {performance.verifying_ms} ms
+              {t("Choosing: {n} ms · Executing: {e} ms · Verifying: {v} ms", {
+                n: performance.choosing_ms,
+                e: performance.executing_ms,
+                v: performance.verifying_ms,
+              })}
             </p>
             <p>
-              {performance.invalid}/{performance.proposed} proposed calls invalid ·{" "}
-              {performance.duplicates} duplicate actions prevented
+              {t("{i} of {p} proposed calls invalid · {d} duplicate actions prevented", {
+                i: performance.invalid,
+                p: performance.proposed,
+                d: performance.duplicates,
+              })}
             </p>
             <p>
-              {performance.requests} model requests · {performance.fallbacks} fallback replies ·{" "}
-              {performance.hedges} hedges
+              {t("{r} model requests · {f} fallback replies · {h} hedges", {
+                r: performance.requests,
+                f: performance.fallbacks,
+                h: performance.hedges,
+              })}
             </p>
-            <p>
-              Measured tasks in this list. Execution time sums tool durations, including overlapping
-              reads. Tool-selection accuracy requires labelled evaluations.
-            </p>
+            <p>{t("Measured tasks in this list. Execution time sums tool durations, including overlapping reads. Tool-selection accuracy requires labelled evaluations.")}</p>
           </details>
         )}
         {ordered.length === 0 ? (
-          <StateMessage variant="empty" icon="inbox" title="No tasks yet">
-            Conversations, PC and phone work appear here with live progress, recovery details and
-            the evidence it verified against.
+          <StateMessage variant="empty" icon="inbox" title={t("No tasks yet")}>
+            {t("Conversations, PC and phone work appear here with live progress, recovery details and the evidence it verified against.")}
           </StateMessage>
         ) : (
           <div className="activity-list">
@@ -168,17 +183,17 @@ export default function AgentActivity({
                 <article key={task.id} className="activity-task">
                   <div className="activity-task-hd">
                     <span className="activity-task-ico">{taskIcon(task)}</span>
-                    <span className="activity-task-goal">{task.goal || "Task"}</span>
+                    <span className="activity-task-goal">{task.goal || t("Task")}</span>
                     <span className={`activity-pill ${status.cls}`}>
-                      {TASK_LABELS[displayState]}
+                      {t(TASK_LABELS[displayState])}
                     </span>
                     {canStop && onStopTask && (
                       <button
                         className="activity-task-stop"
                         onClick={() => onStopTask(task.id)}
-                        aria-label={`Stop ${task.goal || "task"}`}
+                        aria-label={t("Stop {goal}", { goal: task.goal || t("task") })}
                       >
-                        Stop
+                        {t("Stop")}
                       </button>
                     )}
                   </div>
@@ -187,18 +202,18 @@ export default function AgentActivity({
                     <span>
                       {task.deviceLabel ||
                         (task.source === "phone" || task.kind === "phone"
-                          ? "On this phone"
-                          : "Windows host")}
+                          ? t("On this phone")
+                          : t("Windows host"))}
                     </span>
                     {updated && (
                       <time dateTime={updated.toISOString()}>
-                        Updated {updated.toLocaleString()}
+                        {t("Updated {when}", { when: updated.toLocaleString() })}
                       </time>
                     )}
                     {Number.isFinite(Number(task.currentStep)) && Number(task.currentStep) > 0 && (
                       <span>
-                        Step {task.currentStep}
-                        {plan.length ? ` of ${plan.length}` : ""}
+                        {t("Step {n}", { n: task.currentStep })}
+                        {plan.length ? t(" of {n}", { n: plan.length }) : ""}
                       </span>
                     )}
                     {task.risk && <span>{task.risk}</span>}
@@ -206,13 +221,17 @@ export default function AgentActivity({
 
                   {task.recoveryInfo && (
                     <div className="activity-notice activity-notice--recovery">
-                      Recovery: {task.recoveryInfo}
+                      {t("Recovery: {info}", { info: task.recoveryInfo })}
                     </div>
                   )}
-                  {task.retryInfo && <div className="activity-notice">Retry: {task.retryInfo}</div>}
+                  {task.retryInfo && (
+                    <div className="activity-notice">
+                      {t("Retry: {info}", { info: task.retryInfo })}
+                    </div>
+                  )}
                   {task.completed?.length > 0 && (
                     <div className="activity-notice">
-                      <strong>Completed</strong>
+                      <strong>{t("Completed")}</strong>
                       <ul>
                         {task.completed.map((line, i) => (
                           <li key={i}>{line}</li>
@@ -222,7 +241,7 @@ export default function AgentActivity({
                   )}
                   {task.uncertain?.length > 0 && (
                     <div className="activity-notice">
-                      <strong>Uncertain</strong>
+                      <strong>{t("Uncertain")}</strong>
                       <ul>
                         {task.uncertain.map((line, i) => (
                           <li key={i}>{line}</li>
@@ -232,7 +251,7 @@ export default function AgentActivity({
                   )}
                   {task.remaining?.length > 0 && (
                     <div className="activity-notice">
-                      <strong>Remaining</strong>
+                      <strong>{t("Remaining")}</strong>
                       <ul>
                         {task.remaining.map((line, i) => (
                           <li key={i}>{line}</li>
@@ -246,7 +265,7 @@ export default function AgentActivity({
                       disabled={!!busy}
                       onClick={() => recoveryAction(task)}
                     >
-                      {busy === task.id ? "Checking…" : "Check outcomes"}
+                      {busy === task.id ? t("Checking…") : t("Check outcomes")}
                     </button>
                   )}
                   {task.canCheck && reports[task.id]?.canResume && onResumeWorkflow && (
@@ -255,7 +274,7 @@ export default function AgentActivity({
                       disabled={!!busy}
                       onClick={() => recoveryAction(task, true)}
                     >
-                      Continue remaining work
+                      {t("Continue remaining work")}
                     </button>
                   )}
                   {reports[task.id] && (
@@ -265,36 +284,40 @@ export default function AgentActivity({
                   )}
                   {["needs_you", "partial"].includes(displayState) && onReview && (
                     <button className="activity-clear" onClick={() => onReview(task)}>
-                      Review saved work
+                      {t("Review saved work")}
                     </button>
                   )}
                   {task.waitingReason && (
                     <div className="activity-notice activity-notice--waiting">
-                      Waiting: {task.waitingReason}
+                      {t("Waiting: {reason}", { reason: task.waitingReason })}
                     </div>
                   )}
 
                   {task.approval && (
                     <div className="activity-approval" role="status">
                       <div className="activity-approval-title">
-                        {task.approval.risk || "R2"} approval required
+                        {t("{risk} approval required", { risk: task.approval.risk || "R2" })}
                       </div>
-                      {task.approval.action && <div>Action: {task.approval.action}</div>}
-                      {task.approval.target && <div>Target: {task.approval.target}</div>}
+                      {task.approval.action && (
+                        <div>{t("Action: {a}", { a: task.approval.action })}</div>
+                      )}
+                      {task.approval.target && (
+                        <div>{t("Target: {t}", { t: task.approval.target })}</div>
+                      )}
                       {task.approval.consequence && (
-                        <div>Consequence: {task.approval.consequence}</div>
+                        <div>{t("Consequence: {c}", { c: task.approval.consequence })}</div>
                       )}
                       {task.approval.expiresAt && (
-                        <div>Expires: {approvalExpiry(task.approval.expiresAt)}</div>
+                        <div>{t("Expires: {e}", { e: approvalExpiry(task.approval.expiresAt) })}</div>
                       )}
                       <div className="activity-approval-note">
-                        Display only — approve this exact action on the trusted host.
+                        {t("Display only — approve this exact action on the trusted host.")}
                       </div>
                     </div>
                   )}
 
                   {plan.length > 0 && (
-                    <ol className="activity-plan" aria-label="Current plan">
+                    <ol className="activity-plan" aria-label={t("Current plan")}>
                       {plan.map((line, index) => (
                         <li
                           key={`${index}:${line}`}
@@ -317,10 +340,12 @@ export default function AgentActivity({
                   {task.proof && (
                     <div className="activity-proof">
                       <span>
-                        {task.verified ? "Verified against the screen" : "Verification evidence"}
+                        {task.verified
+                          ? t("Verified against the screen")
+                          : t("Verification evidence")}
                       </span>
                       <details className="activity-proof-details">
-                        <summary>Details</summary>
+                        <summary>{t("Details")}</summary>
                         <code>{printable(task.proof)}</code>
                       </details>
                     </div>
@@ -333,7 +358,7 @@ export default function AgentActivity({
                           key={item.receiptKey || index}
                           className="activity-shot"
                           src={item.image}
-                          alt="Task evidence screenshot"
+                          alt={t("Task evidence screenshot")}
                           loading="lazy"
                           onClick={() => setZoom(item.image)}
                         />
@@ -352,10 +377,10 @@ export default function AgentActivity({
                         <span className="activity-step-ico">⏳</span>
                         <span className="activity-step-txt">
                           {task.status === "verifying"
-                            ? "Checking the result…"
+                            ? t("Checking the result…")
                             : task.status === "cancelling"
-                              ? "Stopping…"
-                              : "Working…"}
+                              ? t("Stopping…")
+                              : t("Working…")}
                         </span>
                       </div>
                     )}
@@ -367,8 +392,7 @@ export default function AgentActivity({
         )}
 
         <div className="activity-foot">
-          A task is marked done only after JARVIS has checked the result. Closing this screen
-          doesn&apos;t stop anything; use Stop for that.
+          {t("A task is marked done only after Jirius has checked the result. Closing this screen doesn't stop anything; use Stop for that.")}
         </div>
 
         {zoom && (
@@ -379,14 +403,18 @@ export default function AgentActivity({
               setZoom(null);
             }}
           >
-            <img src={zoom} alt="Task evidence" onClick={(event) => event.stopPropagation()} />
+            <img
+              src={zoom}
+              alt={t("Task evidence")}
+              onClick={(event) => event.stopPropagation()}
+            />
             <button
               className="activity-lightbox-x"
               onClick={(event) => {
                 event.stopPropagation();
                 setZoom(null);
               }}
-              aria-label="Close evidence preview"
+              aria-label={t("Close evidence preview")}
             >
               ✕
             </button>
