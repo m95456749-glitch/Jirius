@@ -96,7 +96,7 @@ export function androidGestureHost(options: HostOptions) {
       if (action === "photo.capture") return camera.photo();
       if (action === "routine.run") {
         if (!options.isReady())
-          return { ok: false, summary: "Wait for JARVIS to finish before launching a routine." };
+          return { ok: false, summary: "Wait for Jirius to finish before launching a routine." };
         const routine = listRoutines().find((r) => r.name === cfg.routineName);
         if (!routine)
           return { ok: false, summary: "Choose an existing saved routine in gesture settings." };

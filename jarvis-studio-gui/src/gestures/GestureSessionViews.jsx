@@ -365,6 +365,26 @@ export function ActivityContent({
   );
 }
 
+// The hook keeps English keys so its tests stay language-independent; the
+// status line is where they become words the user reads, so translate there.
+const STATUS_RULES = [
+  [/^Form your pose: capturing in (\d+) seconds\.\.\.$/, "Form your pose: capturing in {n} seconds..."],
+  [/^Hold still: (\d+) \/ 8 frames\.$/, "Hold still: {n} / 8 frames."],
+  [/^Page (\d+)\.$/, "Page {n}."],
+  [/^Step (\d+)\.$/, "Step {n}."],
+  [/^Saved pose (.+)\. Choose its action on the gesture card\.$/, "Saved pose {name}. Choose its action on the gesture card."],
+  [/^too similar to (.+)$/, "too similar to {name}"],
+];
+
+function translateStatus(text) {
+  if (!text) return "";
+  for (const [pattern, key] of STATUS_RULES) {
+    const match = pattern.exec(text);
+    if (match) return t(key, { n: match[1], name: match[1] });
+  }
+  return t(text);
+}
+
 export function SessionFeedback({ controls }) {
   return (
     <>
@@ -374,7 +394,7 @@ export function SessionFeedback({ controls }) {
           controls.message,
         ) && (
           <p className="gesture-result" role="status">
-            {controls.message}
+            {translateStatus(controls.message)}
           </p>
         )}
       {!controls.message &&
@@ -382,7 +402,7 @@ export function SessionFeedback({ controls }) {
         controls.status.summary &&
         !/^(Camera is off\.|Webcam is off\.)$/.test(controls.status.summary) && (
           <p className="gesture-result" role="status">
-            {controls.status.summary}
+            {translateStatus(controls.status.summary)}
           </p>
         )}
     </>
