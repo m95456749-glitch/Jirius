@@ -35,6 +35,13 @@ local.properties
 .env.*
 *service-account*.json
 
+# Built-in Persian voice — downloaded by scripts/fetch-tts-fa.mjs at build time
+# (the engine AAR + the Piper fa_IR model are ~20 MB; the plugin falls back to the
+# phone's own TextToSpeech when they are absent).
+jarvis-studio-gui/src-tauri/tauri-plugin-phone/android/libs/
+jarvis-studio-gui/src-tauri/tauri-plugin-phone/android/src/embedded/assets/
+jarvis-studio-gui/src-tauri/tauri-plugin-phone/android/tts-fetch/
+
 # Build output — regenerate with `npm run android:build[:debug]`
 *.apk
 *.idsig
