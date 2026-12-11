@@ -1,0 +1,129 @@
+name: Validate Persian voice
+
+on:
+  push:
+    branches: ["arena/758b37b1-jirius"]
+    paths: [".github/workflows/test-tts-voice.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  voice:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Prepare temporary reports
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/tts-voice/reports" "$RUNNER_TEMP/tts-voice/files"
+
+      - name: Download and verify official TTS files
+        shell: bash
+        run: |
+          set -euo pipefail
+          base="$RUNNER_TEMP/tts-voice"
+          exec > >(tee "$base/reports/downloads.txt") 2>&1
+          aar_url=https://github.com/k2-fsa/sherpa-onnx/releases/download/v1.13.8/sherpa-onnx-static-link-onnxruntime-1.13.8.aar
+          model_url=https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-fa_IR-ganji_adabi-medium-int8.tar.bz2
+          curl --fail --location --silent --show-error --retry 2 --connect-timeout 30 --max-time 300 -o "$base/files/sherpa.aar" "$aar_url"
+          echo 'b22c3fc1b6a45666d28892bb2f7694beeb77a8362d7ebd77c1a5431ec9435471  '"$base/files/sherpa.aar" | sha256sum --check
+          curl --fail --location --silent --show-error --retry 2 --connect-timeout 30 --max-time 300 -o "$base/files/voice.tar.bz2" "$model_url"
+          echo '42cc4a913e9e5a703a5a5d758267dd38ae6d86b47d4defad1e826be7885b050c  '"$base/files/voice.tar.bz2" | sha256sum --check
+          printf 'Official sources:\n%s\n%s\n' "$aar_url" "$model_url"
+          sha256sum "$base/files/sherpa.aar" "$base/files/voice.tar.bz2"
+          wc -c "$base/files/sherpa.aar" "$base/files/voice.tar.bz2"
+          unzip -tq "$base/files/sherpa.aar"
+          unzip -Z1 "$base/files/sherpa.aar" | grep -Fx 'jni/arm64-v8a/libsherpa-onnx-jni.so'
+          echo '::notice::Both official files downloaded and SHA-256 verified; AAR ZIP and ARM64 JNI entry verified.'
+
+      - name: Prepare and validate model files
+        shell: bash
+        run: |
+          set -euo pipefail
+          base="$RUNNER_TEMP/tts-voice"
+          cat > "$base/reports/prepare-model.py" <<'PY'
+          import os, shutil, sys, tarfile
+          from pathlib import Path
+          base = Path(os.environ['RUNNER_TEMP']) / 'tts-voice'
+          root = 'vits-piper-fa_IR-ganji_adabi-medium-int8/'
+          files = ['fa_IR-ganji_adabi-medium.onnx', 'tokens.txt',
+                   'espeak-ng-data/phondata', 'espeak-ng-data/phonindex',
+                   'espeak-ng-data/phontab', 'espeak-ng-data/intonations',
+                   'espeak-ng-data/fa_dict', 'espeak-ng-data/en_dict',
+                   'espeak-ng-data/lang/ira/fa', 'espeak-ng-data/lang/gmw/en']
+          with tarfile.open(base / 'files/voice.tar.bz2', 'r:bz2') as tar:
+              members = {m.name.removeprefix('./'): m for m in tar.getmembers()}
+              for name in files:
+                  member = members.get(root + name)
+                  if member is None or not member.isfile() or member.size <= 0:
+                      sys.exit('Missing, empty or non-regular file: ' + name)
+                  dest = base / 'files/model' / name
+                  dest.parent.mkdir(parents=True, exist_ok=True)
+                  with tar.extractfile(member) as source, dest.open('wb') as target:
+                      shutil.copyfileobj(source, target)
+                  print(f'OK {name}: {member.size} bytes')
+          PY
+          python3 "$base/reports/prepare-model.py" 2>&1 | tee "$base/reports/model-files.txt"
+          echo '::notice::Model and pruned espeak-ng-data files verified and extracted.'
+
+      - name: Install isolated official inference dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          base="$RUNNER_TEMP/tts-voice"
+          python3 -m venv "$base/venv"
+          "$base/venv/bin/pip" install 'sherpa-onnx==1.13.8' numpy 2>&1 | tee "$base/reports/dependencies.txt"
+
+      - name: Generate and validate real Persian WAV files
+        shell: bash
+        run: |
+          set -euo pipefail
+          base="$RUNNER_TEMP/tts-voice"
+          cat > "$base/reports/generate-audio.py" <<'PY'
+          import math, os, wave
+          from pathlib import Path
+          import numpy as np
+          import sherpa_onnx
+          base = Path(os.environ['RUNNER_TEMP']) / 'tts-voice'
+          model = base / 'files/model'
+          cfg = sherpa_onnx.OfflineTtsConfig(model=sherpa_onnx.OfflineTtsModelConfig(
+              vits=sherpa_onnx.OfflineTtsVitsModelConfig(
+                  model=str(model / 'fa_IR-ganji_adabi-medium.onnx'),
+                  tokens=str(model / 'tokens.txt'), data_dir=str(model / 'espeak-ng-data')),
+              num_threads=2))
+          tts = sherpa_onnx.OfflineTts(cfg)
+          cases = [('persian-long.wav', 'دلار آزاد الان دویست و شصت و هشت هزار و سیصد تومان؛ امروز دو دهم درصد بالا رفته.', 4.0, 9.0),
+                   ('persian-short.wav', 'ثبت کنم؟', 0.3, 2.0)]
+          for name, text, low, high in cases:
+              audio = tts.generate(text, sid=0, speed=1.0)
+              samples = np.asarray(audio.samples, dtype=np.float32)
+              if samples.size == 0 or not np.isfinite(samples).all() or audio.sample_rate != 22050:
+                  raise RuntimeError(f'{name}: empty, non-finite, or unexpected sample rate')
+              duration = samples.size / audio.sample_rate
+              rms = float(np.sqrt(np.mean(samples * samples)))
+              peak = float(np.max(np.abs(samples)))
+              if not low <= duration <= high or not math.isfinite(rms) or rms <= 0.02:
+                  raise RuntimeError(f'{name}: duration={duration:.3f}s rms={rms:.5f}')
+              pcm = (np.clip(samples, -1, 1) * 32767).astype('<i2')
+              path = base / 'reports' / name
+              with wave.open(str(path), 'wb') as out:
+                  out.setnchannels(1); out.setsampwidth(2); out.setframerate(audio.sample_rate)
+                  out.writeframes(pcm.tobytes())
+              with wave.open(str(path), 'rb') as check:
+                  assert check.getnframes() == samples.size and check.getframerate() == 22050
+                  assert len(check.readframes(check.getnframes())) == samples.size * 2
+              print(f'{name}: rate={audio.sample_rate} samples={samples.size} duration={duration:.3f}s rms={rms:.5f} peak={peak:.5f} bytes={path.stat().st_size}')
+              print(f'::notice::{name}: duration={duration:.3f}s rms={rms:.5f} samples={samples.size}')
+          PY
+          "$base/venv/bin/python" "$base/reports/generate-audio.py" 2>&1 | tee "$base/reports/audio.txt"
+
+      - name: Upload test scripts, reports and audio
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: persian-tts-voice-test
+          path: ${{ runner.temp }}/tts-voice/reports/
+          if-no-files-found: warn
+          retention-days: 14
