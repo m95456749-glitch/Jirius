@@ -83,7 +83,7 @@ export default function MobileRemotePC({
       parsed = JSON.parse(text);
     } catch {
       setScanError(
-        t("That QR code isn't a Jirius pairing code — try the one shown in the Jirius window."),
+        t("That QR code isn't a ARVO pairing code — try the one shown in the ARVO window."),
       );
       return;
     }
@@ -235,7 +235,7 @@ export default function MobileRemotePC({
                   ? t("Scan a fresh pairing code to reconnect this phone.")
                   : online
                     ? t("Confirm on this phone when asked. Progress and the result appear in chat.")
-                    : t("Jirius will try to reconnect before sending. Keep the PC and Tailscale on.")
+                    : t("ARVO will try to reconnect before sending. Keep the PC and Tailscale on.")
               }
             >
               <form onSubmit={(event) => {
@@ -263,7 +263,7 @@ export default function MobileRemotePC({
           <ActionRow
             icon="camera"
             title={paired ? t("Scan a new pairing code") : t("Scan the code on your PC")}
-            desc={t("On the PC: Jirius, Settings, Remote Access.")}
+            desc={t("On the PC: ARVO, Settings, Remote Access.")}
             onClick={() => {
               setScanError("");
               setScanning(true);
@@ -276,7 +276,7 @@ export default function MobileRemotePC({
           )}
           <div className="sp-field">
             <More label={t("How pairing works")}>
-              {t("The code carries the PC's address and an expiring identity challenge, never a password. When Tailscale is set up it includes that address too, so Jirius reaches the PC from any network. Keep Tailscale connected on both devices.")}
+              {t("The code carries the PC's address and an expiring identity challenge, never a password. When Tailscale is set up it includes that address too, so ARVO reaches the PC from any network. Keep Tailscale connected on both devices.")}
               {paired && pcConfig.hostFingerprint && (
                 <> {t("This PC's identity: {f}", { f: pcConfig.hostFingerprint.slice(0, 24) })}…</>
               )}
@@ -308,7 +308,7 @@ export default function MobileRemotePC({
           </div>
           <Field
             label={t("TV's IP address")}
-            hint={t("On the TV: Settings, Network shows it. Two routers at home? Add the TV's Tailscale address after a comma; Jirius uses whichever answers.")}
+            hint={t("On the TV: Settings, Network shows it. Two routers at home? Add the TV's Tailscale address after a comma; ARVO uses whichever answers.")}
           >
             <div className="sp-inline">
               <input

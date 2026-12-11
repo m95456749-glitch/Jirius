@@ -1,4 +1,4 @@
-package com.jarvis.app
+package com.arvo.app
 
 import android.content.Intent
 import android.graphics.Color

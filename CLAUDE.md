@@ -2,7 +2,7 @@
 
 Guidance for Claude Code (claude.ai/code) working in this repository.
 
-> **Jirius:** this repository is **Jirius**, a personal Persian edition of JARVIS. It was imported
+**ARVO:** this repository is **ARVO**, a personal Persian edition of JARVIS. It was imported
 > unchanged from `AnaaySampat/jarvis` at tag `v3.1.0` (full history + MIT license preserved) and
 > then Persian-ised. The default UI language is Persian (`fa`), replies are Persian by default,
 > and Persian voice input/output is supported. English remains available. See
@@ -64,7 +64,7 @@ npx tauri android build --apk --target aarch64             # real device (releas
 adb install -r src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-release.apk
 npx tauri android build --debug --apk --target x86_64      # emulator (debug key)
 adb install -r src-tauri/gen/android/app/build/outputs/apk/universal/debug/app-universal-debug.apk
-adb shell am start -n com.jarvis.app/.MainActivity
+adb shell am start -n com.arvo.app/.MainActivity
 ```
 
 No phone? `.\scripts\emulator.ps1` (from the repo root) creates the `jarvis_test` AVD on
@@ -80,7 +80,7 @@ the GitHub release (README ▸ Releasing has the signing secrets it needs).
 **`tauri android dev` hangs after building — do not use it.** Use `tauri android build`
 (it exits cleanly), then `adb install` + `adb shell am start` manually.
 
-**Don't `adb shell am force-stop com.jarvis.app`** — Android then *disables* JARVIS's
+**Don't `adb shell am force-stop com.arvo.app`** — Android then *disables* JARVIS's
 accessibility service and every phone task fails until the user re-enables it. Restart
 with `adb install -r` or `am start` instead.
 

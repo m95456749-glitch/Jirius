@@ -8,7 +8,7 @@ import org.junit.Test
 class UpdateManifestTest {
     @Test fun corruptedDownloadsWrongPackagesKeysAndDowngradesAreRejected() {
         val release = manifest()
-        val installed = UpdateManifest.ApkIdentity("com.jarvis.app", "2.5.6-rc.1", 2005006, 24, setOf("original"))
+        val installed = UpdateManifest.ApkIdentity("com.arvo.app", "2.5.6-rc.1", 2005006, 24, setOf("original"))
         val downloaded = installed.copy(versionName = "2.5.6-rc.2", versionCode = 2005007)
         UpdateManifest.verifyIdentity(release, installed, downloaded, 36)
         for (invalid in listOf(downloaded.copy(packageId = "com.other.app"), downloaded.copy(signers = setOf("replacement")), downloaded.copy(signers = emptySet()), downloaded.copy(versionCode = 2005005), downloaded.copy(versionName = "2.5.5"), downloaded.copy(minSdk = 37))) {
@@ -20,7 +20,7 @@ class UpdateManifestTest {
         assertThrows(IllegalArgumentException::class.java) { UpdateManifest.verifyPayload(asset, 100, "b".repeat(64)) }
     }
     private fun manifest() = JSONObject().put("schemaVersion", 1).put("versionName", "2.5.6-rc.2")
-        .put("versionCode", 2005007).put("packageId", "com.jarvis.app").put("channel", "beta").put("minSdk", 24)
+        .put("versionCode", 2005007).put("packageId", "com.arvo.app").put("channel", "beta").put("minSdk", 24)
         .put("title", "Updates").put("features", JSONArray().put(JSONObject().put("id", "popup").put("title", "New popup")))
         .put("fixes", JSONArray()).put("assets", JSONArray().put(JSONObject().put("abi", "arm64-v8a")
             .put("url", "${UpdateManifest.REPO}/releases/download/v2.5.6-rc.2/JARVIS-v2.5.6-rc.2-arm64.apk")

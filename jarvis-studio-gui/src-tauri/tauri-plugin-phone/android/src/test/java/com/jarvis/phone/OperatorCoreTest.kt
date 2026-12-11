@@ -232,7 +232,7 @@ class OperatorCoreTest {
     // ── JARVIS's own screen ──
 
     @Test fun neverActsOnJarvisItselfButMayLeaveIt() {
-        val self = screen(node(5, "STOP"), app = "com.jarvis.app")
+        val self = screen(node(5, "STOP"), app = "com.arvo.app")
         val target = screen(node(0, "About phone"), app = "com.android.settings")
         val dev = FakeDevice(listOf(self, self, target, target))
         val out = runBlocking {
@@ -245,7 +245,7 @@ class OperatorCoreTest {
                     """{"do":"done","summary":"Opened About phone."}""",
                 ),
                 FakeJournal(),
-                OperatorOptions(taskId = "t", goal = "open about phone", plan = false, sleep = {}, selfPackage = "com.jarvis.app"),
+                OperatorOptions(taskId = "t", goal = "open about phone", plan = false, sleep = {}, selfPackage = "com.arvo.app"),
                 ScriptedModel(pass),
             ).run()
         }
@@ -304,13 +304,13 @@ class OperatorCoreTest {
     // ── Speed: steps that need no model call ──
 
     @Test fun theAppTheGoalNamesOpensWithoutAModelCall() {
-        val self = screen(app = "com.jarvis.app")
+        val self = screen(app = "com.arvo.app")
         val clock = screen(*(0 until 12).map { node(it, "Tab $it") }.toTypedArray(), app = "com.clock")
         val dev = FakeDevice(listOf(self, clock, clock)).apply { namedApp = "Clock" }
         val m = ScriptedModel("""{"do":"tap","target":3,"plan":["Open Stopwatch","Start"]}""", """{"do":"done","summary":"Started."}""")
         val out = runBlocking {
             OperatorLoop(dev, m, FakeJournal(),
-                OperatorOptions(taskId = "t", goal = "open the Clock app and start the stopwatch", sleep = {}, selfPackage = "com.jarvis.app"),
+                OperatorOptions(taskId = "t", goal = "open the Clock app and start the stopwatch", sleep = {}, selfPackage = "com.arvo.app"),
                 ScriptedModel(pass)).run()
         }
         assertTrue(out.summary, out.ok)
@@ -911,7 +911,7 @@ class OperatorCoreTest {
     }
 
     @Test fun quickSettingsOpensThePanelEvenFromJarvisItself() {
-        val self = screen(app = "com.jarvis.app")
+        val self = screen(app = "com.arvo.app")
         val off = screen(node(0, "Auto rotate", role = "Switch", checked = false), app = "com.android.systemui")
         val on = screen(node(0, "Auto rotate", role = "Switch", checked = true), app = "com.android.systemui", gen = 9)
         val dev = FakeDevice(listOf(self, off, on, on))
@@ -920,7 +920,7 @@ class OperatorCoreTest {
                 dev,
                 ScriptedModel("""{"do":"quick_settings"}""", """{"do":"tap","target":0}""", """{"do":"done","summary":"Auto rotate is on."}"""),
                 FakeJournal(),
-                OperatorOptions(taskId = "t", goal = "turn on auto rotate", plan = false, sleep = {}, selfPackage = "com.jarvis.app"),
+                OperatorOptions(taskId = "t", goal = "turn on auto rotate", plan = false, sleep = {}, selfPackage = "com.arvo.app"),
                 ScriptedModel(pass),
             ).run()
         }

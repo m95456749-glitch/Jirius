@@ -32,7 +32,7 @@ if ($BootState -ne "1") { throw "Wait for the unlocked emulator/device to finish
 Invoke-TestDevice -DeviceArgs @("install", "-r", (Join-Path $PSScriptRoot "build\outputs\apk\release\gesture-camera-smoke-release.apk"))
 Invoke-TestDevice -DeviceArgs @("shell", "pm", "grant", $Package, "android.permission.CAMERA")
 Invoke-TestDevice -DeviceArgs @("shell", "appops", "set", $Package, "SYSTEM_ALERT_WINDOW", "allow")
-# Only the isolated smoke app is restarted; never force-stop com.jarvis.app.
+# Only the isolated smoke app is restarted; never force-stop com.arvo.app.
 Invoke-TestDevice -DeviceArgs @("shell", "am", "force-stop", $Package)
 try {
     Invoke-TestDevice -DeviceArgs @("shell", "am", "start", "-W", "-n", "$Package/.SmokeActivity")

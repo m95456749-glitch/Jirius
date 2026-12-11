@@ -249,7 +249,7 @@ export default function Overlay() {
           role="alertdialog"
           aria-label={t("Permission required")}
         >
-          <div className="perm-card-kicker">{t("⚠ Jirius — authorisation required")}</div>
+          <div className="perm-card-kicker">{t("⚠ ARVO — authorisation required")}</div>
           <div className="perm-card-desc">
             {t("Wants to")} <strong>{permissionRequest.description}</strong>
           </div>
@@ -277,7 +277,7 @@ export default function Overlay() {
       <div
         className={`pill pill--${displayStatus}${busy ? " is-busy" : ""}`}
         style={{ color: accent, "--pill-rgb": accentRgb }}
-        title={busy ? displayStatus : t("Tap to talk to Jirius")}
+        title={busy ? displayStatus : t("Tap to talk to ARVO")}
         onClick={busy ? undefined : handleListen}
       >
         <div className="pill-face">
@@ -287,7 +287,7 @@ export default function Overlay() {
 
           {displayStatus === "idle" && (
             <div className="pill-brand" aria-hidden="true">
-              {t("Jirius")}
+              {t("ARVO")}
             </div>
           )}
 

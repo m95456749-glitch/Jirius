@@ -153,7 +153,7 @@ export default function BrowserPanel() {
                 ◆
               </span>
             </div>
-            <span className="bp-min-title">{t("Jirius")}</span>
+            <span className="bp-min-title">{t("ARVO")}</span>
           </div>
           <div className="bp-hdr-actions">
             <span className={`bp-pill ${pill.cls}`}>{t(pill.label)}</span>
@@ -201,7 +201,7 @@ export default function BrowserPanel() {
             </span>
           </div>
           <div className="bp-title-block">
-            <span className="bp-title">{t("Jirius")}</span>
+            <span className="bp-title">{t("ARVO")}</span>
             <span className="bp-subtitle">{t("Browser control")}</span>
           </div>
         </div>
@@ -311,7 +311,7 @@ export default function BrowserPanel() {
           </button>
         </form>
         <div className="bp-foot-text">
-          {t("Jirius pauses for your approval before anything destructive. This panel is read-only — what it did and saw.")}
+          {t("ARVO pauses for your approval before anything destructive. This panel is read-only — what it did and saw.")}
         </div>
       </footer>
     </div>

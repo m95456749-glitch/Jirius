@@ -1,4 +1,4 @@
-/* Jirius UI language — Persian by default, English available.
+/* ARVO UI language — Persian by default, English available.
  *
  * `t(source, vars)` translates an English source string. The source is the key, so the
  * dictionary only ever holds Persian and an untranslated string still renders its English

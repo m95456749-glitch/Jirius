@@ -31,7 +31,7 @@ export default function BootOverlay({
           {secs < 40 ? t("Starting") : t("Connection needs attention")}
         </div>
         <h1 id="boot-title" className="setup-title">
-          Jirius
+          ARVO
         </h1>
         <p className="setup-sub" role="status">
           {secs < 40
@@ -63,7 +63,7 @@ export default function BootOverlay({
                 )
               : native
                 ? t(
-                    "Restart Jirius if the backend is unavailable. Backend diagnostics are in the app's backend.log.",
+                    "Restart ARVO if the backend is unavailable. Backend diagnostics are in the app's backend.log.",
                   )
                 : t(
                     "This desktop preview needs its backend running on this computer. Reading and steps work without it. The Android preview runs its assistant in the browser.",

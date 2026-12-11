@@ -436,7 +436,7 @@ export default function RemoteDesktop({
         </span>
         <button
           onClick={onStop}
-          title={t("Stop Jirius immediately — cancels any running task and disarms control")}
+          title={t("Stop ARVO immediately — cancels any running task and disarms control")}
           style={{
             marginLeft: 10,
             padding: "6px 12px",
@@ -543,7 +543,7 @@ export default function RemoteDesktop({
       >
         <button
           onClick={onTriggerListen}
-          title={listening ? t("Listening… tap to stop") : t("Speak a command to Jirius")}
+          title={listening ? t("Listening… tap to stop") : t("Speak a command to ARVO")}
           style={{
             width: 36,
             height: 36,
@@ -563,7 +563,7 @@ export default function RemoteDesktop({
           onKeyDown={(e) => {
             if (e.key === "Enter") submitCommand();
           }}
-          placeholder={thinking ? t("Jirius is working on it…") : t("Tell Jirius what to do on this PC…")}
+          placeholder={thinking ? t("ARVO is working on it…") : t("Tell ARVO what to do on this PC…")}
           disabled={thinking}
           style={{
             flex: 1,

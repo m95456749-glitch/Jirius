@@ -392,7 +392,7 @@ export default function AgentActivity({
         )}
 
         <div className="activity-foot">
-          {t("A task is marked done only after Jirius has checked the result. Closing this screen doesn't stop anything; use Stop for that.")}
+          {t("A task is marked done only after ARVO has checked the result. Closing this screen doesn't stop anything; use Stop for that.")}
         </div>
 
         {zoom && (

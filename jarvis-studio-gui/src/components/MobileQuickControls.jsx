@@ -6,7 +6,7 @@ import { t } from "../i18n";
 import "./mobile-app-bar.css";
 
 /** Navigation only: the ☰ (always there, whatever the saved shortcuts are, since it is the
- * only way to Chat, Memory, Skills and Ideas) and the shortcuts. What Jirius is doing, and
+ * only way to Chat, Memory, Skills and Ideas) and the shortcuts. What ARVO is doing, and
  * Stop, are in the bar at the bottom of the home (PhoneHome Composer). */
 export default function MobileQuickControls({
   muted,
@@ -116,8 +116,8 @@ export default function MobileQuickControls({
               aria-label={
                 id === "sound"
                   ? muted
-                    ? t("Unmute Jirius")
-                    : t("Mute Jirius")
+                    ? t("Unmute ARVO")
+                    : t("Mute ARVO")
                   : id === "menu"
                     ? t("Open menu")
                     : t(TOP_BAR_ACTIONS[id].label)
@@ -125,8 +125,8 @@ export default function MobileQuickControls({
               title={
                 id === "sound"
                   ? muted
-                    ? t("Unmute Jirius")
-                    : t("Mute Jirius")
+                    ? t("Unmute ARVO")
+                    : t("Mute ARVO")
                   : t(TOP_BAR_ACTIONS[id].label)
               }
               aria-pressed={id === "sound" ? Boolean(muted) : undefined}

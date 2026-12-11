@@ -36,7 +36,7 @@ function synth(): SpeechSynthesis | null {
 // produce audio. Returns false if the plugin call fails (then we fall back to synth).
 async function nativeSpeak(text: string): Promise<boolean> {
   try {
-    // Jirius: tell the engine which language to read in (fa-IR or en-GB).
+    // ARVO: tell the engine which language to read in (fa-IR or en-GB).
     await invoke("plugin:phone|speak", { text, language: getLanguage() });
     return true;
   } catch {

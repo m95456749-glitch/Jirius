@@ -1,7 +1,7 @@
-/* PhoneHome.jsx — the phone's home screen. Jirius speaks in sentences (a greeting and the
+/* PhoneHome.jsx — the phone's home screen. ARVO speaks in sentences (a greeting and the
    weather) instead of showing widgets, offers a few things to try, and answers what you
    just asked right here, in large type. The orb is the talk button, in the bar at the
-   bottom (Composer), under your thumb. Cyan only ever means Jirius: the orb, and the glow
+   bottom (Composer), under your thumb. Cyan only ever means ARVO: the orb, and the glow
    that rises from the bar while it listens. */
 import { useEffect, useRef, useState } from "react";
 import Icon from "../components/Icon";
@@ -88,7 +88,7 @@ export default function PhoneHome({
     const said = answer ? plain(answer.text) : "";
     const size = said.length <= 80 ? "short" : said.length <= 220 ? "medium" : "long";
     return (
-      <section className="ph ph--answer" aria-label="Jirius">
+      <section className="ph ph--answer" aria-label="ARVO">
         {thread.slice(0, -1).map(({ q, a }, i) => (
           <div key={q.id ?? i} className="ph-earlier">
             <p className="ph-q">{plain(q.text)}</p>
@@ -135,7 +135,7 @@ export default function PhoneHome({
   ].slice(0, 3);
 
   return (
-    <section className={`ph${listening ? " ph--hushed" : ""}`} aria-label="Jirius">
+    <section className={`ph${listening ? " ph--hushed" : ""}`} aria-label="ARVO">
       <h1 className="ph-hello">
         {greeting(new Date().getHours())}.
         <span className="ph-brief">{weatherLine(weather) || t("What can I do for you?")}</span>
@@ -181,7 +181,7 @@ export default function PhoneHome({
 }
 
 /* The one bar to type or talk. The orb is the talk button (tap again to send now); it
-   becomes Send once something is typed, and Stop while Jirius is busy. The + holds what
+   becomes Send once something is typed, and Stop while ARVO is busy. The + holds what
    goes with a request (a photo, a web search) and the routines, one tap to run. */
 export function Composer({
   Core,
@@ -236,7 +236,7 @@ export function Composer({
         ? t(BUSY_LINE.working)
         : more?.searchNext
           ? t("Search the web for…")
-          : placeholder || (wakeOn ? t("Ask, or say “Hey Jarvis”") : t("Ask Jirius"));
+          : placeholder || (wakeOn ? t("Ask, or say “Hey Jarvis”") : t("Ask ARVO"));
   return (
     <div className={`ph-bar ph-bar--${busy && status === "idle" ? "working" : status}`}>
       <span className="ph-glow" aria-hidden="true" />
@@ -270,7 +270,7 @@ export function Composer({
           onChange={(e) => setText(e.target.value)}
           onFocus={onWarm}
           placeholder={hint}
-          aria-label={t("Ask Jirius")}
+          aria-label={t("Ask ARVO")}
           enterKeyHint="send"
         />
         {typed ? (

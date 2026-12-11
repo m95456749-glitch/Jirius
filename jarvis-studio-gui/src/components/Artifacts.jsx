@@ -169,7 +169,7 @@ function ArtifactSheet({ id, onClose, onBack }) {
           </button>
           {artifact && artifact.updated !== editing.base && (
             <p className="artifact-note" role="status">
-              {t("Jirius changed this while you were editing. Saving keeps its version in the history.")}
+              {t("ARVO changed this while you were editing. Saving keeps its version in the history.")}
             </p>
           )}
           {note && (
@@ -299,11 +299,11 @@ export function ArtifactsPage({ open, onClose }) {
   // One sheet at a time: the artifact replaces the list, and Back returns to it.
   if (openId) return <ArtifactSheet id={openId} onClose={close} onBack={() => setOpenId(null)} />;
   return (
-    <Sheet open title={t("Artifacts")} sub={t("Pages, documents and code Jirius made")} onClose={close}>
+    <Sheet open title={t("Artifacts")} sub={t("Pages, documents and code ARVO made")} onClose={close}>
       <div className="sp-page">
         {items?.length === 0 && (
           <p className="artifact-empty">
-            {t("Nothing yet. Ask Jirius to make something, like “make me a tip calculator” or “write my photosynthesis notes up as a document”.")}
+            {t("Nothing yet. Ask ARVO to make something, like “make me a tip calculator” or “write my photosynthesis notes up as a document”.")}
           </p>
         )}
         {items?.length > 0 && (

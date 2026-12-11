@@ -74,7 +74,7 @@ export default function GestureWorkspace({
         <header className="activity-bar hands-free-header">
           <div className="hands-free-title">
             <span className="hands-free-kicker">
-              {t("Jirius")} <span>{t("/ GESTURE INTERFACE")}</span>
+              {t("ARVO")} <span>{t("/ GESTURE INTERFACE")}</span>
             </span>
             <h2>{t("Hands-free")}</h2>
           </div>

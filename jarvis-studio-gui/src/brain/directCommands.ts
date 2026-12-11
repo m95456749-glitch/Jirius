@@ -32,7 +32,7 @@ export function directCommand(
 ): ToolCall | undefined {
   const direct = coreCall<ToolCall | null>("language.direct_command", text, tv, learned);
   if (direct) return direct;
-  // Jirius: a Persian request gets one more chance, translated to the English command it
+  // ARVO: a Persian request gets one more chance, translated to the English command it
   // means. English (and a learned phrasing, matched above) is untouched.
   const translated = persianToEnglishCommand(text);
   if (translated === text) return undefined;

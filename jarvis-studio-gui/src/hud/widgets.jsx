@@ -483,7 +483,7 @@ export function AgendaWidget({ items, open, onToggle, runAction }) {
       <div className="ag">
         {list.length === 0 && editing !== "new" && (
           <div className="wd-empty">
-            {t("Nothing scheduled today. Ask Jirius to remind you and it shows up here.")}
+            {t("Nothing scheduled today. Ask ARVO to remind you and it shows up here.")}
           </div>
         )}
         {list.map((it, i) =>
@@ -796,7 +796,7 @@ export function LogWidget({ commands = [], onClear, open, onToggle }) {
     >
       <div className="log" ref={bodyRef}>
         {commands.length === 0 && (
-          <div className="wd-empty">{t("Every action Jirius takes for you shows up here.")}</div>
+          <div className="wd-empty">{t("Every action ARVO takes for you shows up here.")}</div>
         )}
         {commands.slice(-40).map((c, i) => (
           <div key={i} className={`log-row${c.ok === false ? " is-err" : ""}`}>
@@ -967,7 +967,7 @@ function RoutineForm({ routine, onSaved, onCancel }) {
       {home ? (
         <p className="rt-note">
           {t(
-            "When the phone joins your home Wi-Fi you get a notification; tap it and Jirius runs this. Home is the Wi-Fi where your TV or PC answers.",
+            "When the phone joins your home Wi-Fi you get a notification; tap it and ARVO runs this. Home is the Wi-Fi where your TV or PC answers.",
           )}
         </p>
       ) : (
@@ -1140,7 +1140,7 @@ export function RoutinesWidget({ status, runAction, onSend }) {
           {editing === true && <RoutineForm onSaved={saved} onCancel={cancel} />}
           <p className="rt-note">
             {t(
-              "Say a routine's name to run it. A timed one runs on its own, or notifies you if Jirius is closed.",
+              "Say a routine's name to run it. A timed one runs on its own, or notifies you if ARVO is closed.",
             )}
           </p>
         </div>

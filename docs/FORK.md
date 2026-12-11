@@ -1,11 +1,11 @@
-# Jirius — fork scope
+# ARVO — fork scope
 
-Jirius is a personal, Persian-language edition of **JARVIS** for Android. It is not a rewrite:
+ARVO is a personal, Persian-language edition of **JARVIS** for Android. It is not a rewrite:
 the upstream project [`AnaaySampat/jarvis`](https://github.com/AnaaySampat/jarvis) was imported
 **unchanged at tag `v3.1.0`** — full Git history and the MIT license preserved — and then
 Persian-ised additively. The upstream repository is not modified by this fork.
 
-This document records exactly what Jirius changes and what it deliberately keeps, so a reader
+This document records exactly what ARVO changes and what it deliberately keeps, so a reader
 can tell a fork change from an upstream behaviour.
 
 ## Base
@@ -22,7 +22,7 @@ can tell a fork change from an upstream behaviour.
 
 | Item | Value |
 | --- | --- |
-| Package / product | `jirius-studio-gui`, titles `Jirius` |
+| Package / product | `jirius-studio-gui`, titles `ARVO` |
 | Crates | `jirius-core` (lib `jirius_core`), `jirius-studio-gui` (lib `jirius_studio_gui_lib`) |
 | wasm artifact | `core/pkg/jirius_core.wasm` |
 
@@ -74,7 +74,7 @@ voice and on-device wake-word accuracy), the UI says so rather than claiming sup
 - **No secrets.** No API key, token or personal data was added to the repository.
 - **No paid service.** No subscription, telemetry or external paid dependency was introduced.
 - **No gratuitous settings changes.** Defaults other than language are upstream's.
-- **Native identity kept:** `applicationId`/namespace `com.jarvis.app`, Kotlin packages
+- **Native identity:** `applicationId`/namespace `com.arvo.app`, Kotlin packages
   `com.jarvis.phone.Jarvis*`, the storage key `jarvis.android.config.v1`, native command names,
   the `jarvis-studio-gui/` path and the `jarvis_test` AVD are intentionally unchanged, so
   installed apps, saved data and CI keep working.

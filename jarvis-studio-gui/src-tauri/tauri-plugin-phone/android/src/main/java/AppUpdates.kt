@@ -58,8 +58,8 @@ internal object AppUpdates {
         if (!registered) {
             registered = true
             activity.application.registerActivityLifecycleCallbacks(object : Application.ActivityLifecycleCallbacks {
-                override fun onActivityResumed(a: Activity) { if (a.javaClass.name == "com.jarvis.app.MainActivity") foreground = true }
-                override fun onActivityPaused(a: Activity) { if (a.javaClass.name == "com.jarvis.app.MainActivity") foreground = false }
+                override fun onActivityResumed(a: Activity) { if (a.javaClass.name == "com.arvo.app.MainActivity") foreground = true }
+                override fun onActivityPaused(a: Activity) { if (a.javaClass.name == "com.arvo.app.MainActivity") foreground = false }
                 override fun onActivityCreated(a: Activity, b: Bundle?) {}
                 override fun onActivityStarted(a: Activity) {}
                 override fun onActivityStopped(a: Activity) {}

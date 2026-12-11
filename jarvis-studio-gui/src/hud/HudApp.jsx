@@ -106,7 +106,7 @@ function AskBar({ onSend, onWarm, onListen, status, placeholder }) {
         onChange={(e) => setText(e.target.value)}
         onFocus={onWarm}
         placeholder={placeholder}
-        aria-label={t("Ask Jirius")}
+        aria-label={t("Ask ARVO")}
         enterKeyHint="send"
       />
       <button
@@ -374,7 +374,7 @@ export function JarvisHUD({
         )}
         <div className="home-brand">
           <span className="home-logo" aria-hidden />
-          <span className="home-name">Jirius</span>
+          <span className="home-name">ARVO</span>
           {!IS_MOBILE && (
             <button
               type="button"
@@ -449,14 +449,14 @@ export function JarvisHUD({
               {column("left")}
             </aside>
 
-            <section className="home-hero" aria-label="Jirius">
+            <section className="home-hero" aria-label="ARVO">
               <HeroClock />
               <Core
                 status={shownStatus}
                 rgb={c.rgb}
                 paused={covered}
                 onClick={busy ? onStop : onListen}
-                label={busy ? t("Stop") : t("Talk to Jirius")}
+                label={busy ? t("Stop") : t("Talk to ARVO")}
               />
               <div className="hero-status" role="status">
                 {hudCards && <Waveform status={shownStatus} />}
@@ -494,7 +494,7 @@ export function JarvisHUD({
                 onWarm={onWarm}
                 onListen={onListen}
                 status={status}
-                placeholder={agentPlaceholder || t("Ask Jirius anything…")}
+                placeholder={agentPlaceholder || t("Ask ARVO anything…")}
               />
               {!messages.some((m) => m.role === "user") && (
                 <div className="hero-starters">

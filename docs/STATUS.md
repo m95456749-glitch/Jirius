@@ -506,7 +506,7 @@ reboot recovery, data retention, Android 7/8) is pending.
 - Published APKs carry an Android debug certificate (SHA-256 `99b9ab96...31370`). Since 2026-11-28 that same key lives
   in a password-protected keystore outside the repo (local release build checked; the workflow has not run with the new
   GitHub secrets). Never replace or lose it.
-- **Before January 2027:** register `com.jarvis.app` for Android developer verification with this key. Google's global
+- **Before January 2027:** register `com.arvo.app` for Android developer verification with this key. Google's global
   rollout starts then; unregistered apps will need an advanced install flow or ADB, including for updates.
 - Play Protect: one report (2026-10-29) of a sideload blocked as "App blocked to protect your device", matching Google's
   rule for Accessibility and notification access. An appeal was sent; no decision is recorded. Separate consent screens
@@ -535,10 +535,10 @@ npm run test:live                # real model; needs GEMINI_API_KEY or GROQ_API_
 
 Device harness notes:
 
-- Never `adb shell am force-stop com.jarvis.app`: it disables the accessibility service. Use `adb install -r` or `am
-  start`. To test process death, `run-as com.jarvis.app kill -9 <pid>` (debug build).
+- Never `adb shell am force-stop com.arvo.app`: it disables the accessibility service. Use `adb install -r` or `am
+  start`. To test process death, `run-as com.arvo.app kill -9 <pid>` (debug build).
 - Android pauses the hidden WebView about 60 s after JARVIS leaves the foreground.
-- Inspect the WebView with `chrome://inspect`; read native prefs on a debug build with `run-as com.jarvis.app cat
+- Inspect the WebView with `chrome://inspect`; read native prefs on a debug build with `run-as com.arvo.app cat
   shared_prefs/<name>.xml`. Logcat tags: `JarvisOperator`, `JarvisWW`, `ArrivalWatcher`, `RoutineAlarms`.
 - Check device claims against Android itself (`settings get`, `getprop`, `dumpsys`), not the reply.
 - Only release builds shrink with R8. Test them separately, and build them where the gitignored `app/proguard-tauri.pro`

@@ -61,4 +61,4 @@ do {
 
 & $adb -e install -r $Apk
 if ($LASTEXITCODE) { Write-Error "Install failed. INSTALL_FAILED_NO_MATCHING_ABIS means the APK is phone-only: rerun with -Build."; exit 1 }
-& $adb -e shell am start -n com.jarvis.app/.MainActivity
+& $adb -e shell am start -n com.arvo.app/.MainActivity

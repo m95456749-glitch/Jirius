@@ -1,16 +1,16 @@
 
-# Jirius for Android
+# ARVO for Android
 
-**Jirius — نسخه‌ی فارسی JARVIS · Control your phone. Work on your PC. Boss your TV around.**
+**ARVO — نسخه‌ی فارسی JARVIS · Control your phone. Work on your PC. Boss your TV around.**
 
-Jirius is a personal Persian edition of **JARVIS** for Android. It is the upstream
+ARVO is a personal Persian edition of **JARVIS** for Android. It is the upstream
 [`AnaaySampat/jarvis`](https://github.com/AnaaySampat/jarvis) project imported unchanged at
 tag **`v3.1.0`** (MIT license preserved, history preserved) and then Persian-ised: the interface
 defaults to Persian, replies are Persian by default, Persian voice input and Persian speech output
 are supported, and Persian direct commands are understood. English stays available.
 
 > **Fork note:** This repository is an independent fork for personal use. The upstream project is
-> unchanged; see [docs/FORK.md](docs/FORK.md) for what Jirius changes and what it deliberately keeps.
+> unchanged; see [docs/FORK.md](docs/FORK.md) for what ARVO changes and what it deliberately keeps.
 
 JARVIS is a voice assistant for Android that can open your apps, handle stuff on your paired Windows PC, dig up answers with sources, build you pages and documents, and actually remember things about you. Say **"Hey Jarvis"**, type something, or pull it up over whatever app you're in. Your call.
 
@@ -183,7 +183,7 @@ adb install -r src-tauri/gen/android/app/build/outputs/apk/universal/debug/app-u
 ```
 
 ```bash
-adb shell am start -n com.jarvis.app/.MainActivity
+adb shell am start -n com.arvo.app/.MainActivity
 ```
 
 No phone? Run this from the repo root. It makes a `jarvis_test` emulator the first time, boots it, installs the debug APK and opens JARVIS. `-Build` rebuilds the APK for arm64 + x86_64 first, so the same file works on your phone and the emulator:
@@ -196,7 +196,7 @@ Stuff to know before you build:
 
 - **`tauri android dev` hangs after building, so don't use it.** Use `tauri android build` (it exits cleanly), then `adb install` + `adb shell am start`.
 - **The emulator is for UI, onboarding and chat.** Audio, wake word, app control and PC pairing have only been checked on a real phone. `-Mic` pipes your laptop mic in, but nobody's tried voice through it yet.
-- **Don't run `adb shell am force-stop com.jarvis.app`.** Android responds by switching off JARVIS's accessibility service, and every phone task breaks until you turn it back on in Settings ▸ Accessibility. To restart, use `adb install -r` or `am start` instead.
+- **Don't run `adb shell am force-stop com.arvo.app`.** Android responds by switching off JARVIS's accessibility service, and every phone task breaks until you turn it back on in Settings ▸ Accessibility. To restart, use `adb install -r` or `am start` instead.
 
 A release build is signed with the key named in `src-tauri/gen/android/keystore.properties` or, if that's absent, `~/.jarvis-signing/keystore.properties` (see `keystore.properties.example`). With neither, the release APK is unsigned and won't install. It never falls back to the debug key. A debug APK is signed with your machine's debug key, so it can't update the published app; don't uninstall to get around that, it wipes your data. `src-tauri/gen/android` is committed on purpose. It holds hand-made settings (`allowBackup="false"`, the release cleartext rule, signing) that a fresh `tauri android init` would wipe out.
 

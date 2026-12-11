@@ -217,7 +217,7 @@ export default function ControlOverlay() {
 
       <div className="co-bar">
         <span className="co-dot" aria-hidden="true" />
-        <span className="co-title">{t("Jirius CONTROLLING")}</span>
+        <span className="co-title">{t("ARVO CONTROLLING")}</span>
         <span className={`co-live${paused ? " co-live--paused" : ""}`}>
           {paused ? t("PAUSED") : t("LIVE")}
         </span>
@@ -266,7 +266,7 @@ export default function ControlOverlay() {
             {lastShot?.image && (
               <div className="co-shot">
                 <span className="co-shot-label">{t("SEEN")}</span>
-                <img src={lastShot.image} alt={t("what Jirius sees")} />
+                <img src={lastShot.image} alt={t("what ARVO sees")} />
               </div>
             )}
             <div className="co-steps" ref={stepsRef} aria-live="polite">
@@ -304,7 +304,7 @@ export default function ControlOverlay() {
             ▸
           </span>
           <span className="co-status-txt">
-            {lastStep || (paused ? t("Paused — Jirius is holding.") : t("Working…"))}
+            {lastStep || (paused ? t("Paused — ARVO is holding.") : t("Working…"))}
           </span>
         </div>
       )}
@@ -318,7 +318,7 @@ export default function ControlOverlay() {
           onKeyDown={(e) => {
             if (e.key === "Enter") sendCorr();
           }}
-          placeholder={t("Tell Jirius what to fix…")}
+          placeholder={t("Tell ARVO what to fix…")}
         />
         <button className="co-btn co-send" title={t("Send correction")} onClick={sendCorr}>
           ➤

@@ -20,7 +20,7 @@ export default function CommandPalette({ commands, onClose, onAsk }) {
   const results = useMemo(() => {
     const ranked = rankCommands(commands, q);
     return q
-      ? [...ranked, { id: "__ask", label: t("Ask Jirius: “{q}”", { q }), group: "Chat", icon: "send" }]
+      ? [...ranked, { id: "__ask", label: t("Ask ARVO: “{q}”", { q }), group: "Chat", icon: "send" }]
       : ranked;
   }, [commands, q]);
 
@@ -70,7 +70,7 @@ export default function CommandPalette({ commands, onClose, onAsk }) {
             placeholder={
               IS_MOBILE
                 ? t("Search menus and actions, or ask…")
-                : t("Search menus, settings and actions — or ask Jirius…")
+                : t("Search menus, settings and actions — or ask ARVO…")
             }
             aria-label={t("Command")}
             aria-controls="cmdk-list"
@@ -93,7 +93,7 @@ export default function CommandPalette({ commands, onClose, onAsk }) {
         </div>
         <div className="cmdk-list" id="cmdk-list" role="listbox" ref={listRef}>
           {results.length === 0 && (
-            <div className="cmdk-empty">{t("Type to search, or to ask Jirius anything.")}</div>
+            <div className="cmdk-empty">{t("Type to search, or to ask ARVO anything.")}</div>
           )}
           {results.map((c, i) => {
             // Group headers only for the unfiltered list; a search is one ranked list.

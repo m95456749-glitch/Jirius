@@ -80,7 +80,7 @@ export default function QrScanner({ onResult, onCancel }) {
       } catch (e) {
         setError(
           t(
-            "Couldn't open the camera — check Jirius has camera permission in Android Settings, or enter the details manually instead. ({error})",
+            "Couldn't open the camera — check ARVO has camera permission in Android Settings, or enter the details manually instead. ({error})",
             { error: e?.message || e },
           ),
         );

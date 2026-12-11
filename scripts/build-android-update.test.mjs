@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import { createManifest, verifyPublishedOrder, signerDigest } from "./build-android-update.mjs";
 const config = { version: "2.5.6-rc.2", bundle: { android: { versionCode: 2005007 } } };
 const notes = { versionName: config.version, title: "Updates", features: [{ id: "popup", title: "New popup" }], fixes: [] };
-const inspected = { versionName: config.version, versionCode: 2005007, packageId: "com.jarvis.app", minSdk: 24, arm64: true };
+const inspected = { versionName: config.version, versionCode: 2005007, packageId: "com.arvo.app", minSdk: 24, arm64: true };
 test("release manifest binds authored features to verified APK bytes and identity", () => {
   const apk = Buffer.from("test apk");
   const result = createManifest(config, notes, apk, inspected);

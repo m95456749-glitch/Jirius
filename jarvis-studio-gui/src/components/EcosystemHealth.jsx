@@ -24,7 +24,7 @@ export default function EcosystemHealth({
     const value = await readEcosystemHealth();
     setNative(value);
     if (!value?.ok)
-      setMessage(t("Native health is unavailable. Reopen Jirius on the phone and refresh."));
+      setMessage(t("Native health is unavailable. Reopen ARVO on the phone and refresh."));
   }, []);
   useEffect(() => {
     let disposed = false;

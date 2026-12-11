@@ -72,11 +72,11 @@ function ClarifyPrompt({ request, onRespond }) {
   const submit = () => onRespond(request.id, answer.trim(), request.taskId);
   return (
     <div className="perm-overlay">
-      <div className="perm-dialog" role="alertdialog" aria-label={t("Jirius needs your input")}>
+      <div className="perm-dialog" role="alertdialog" aria-label={t("ARVO needs your input")}>
         <div className="perm-icon">
           <Icon name="help" size={26} />
         </div>
-        <div className="perm-kicker">{t("Jirius needs an answer")}</div>
+        <div className="perm-kicker">{t("ARVO needs an answer")}</div>
         <div className="perm-desc">{request.question}</div>
         <input
           className="clarify-input"
@@ -206,7 +206,7 @@ export default function App() {
     warmUp,
   } = useAssistant();
 
-  // Jirius: the stored language drives the whole UI. Persian is the default; the brain's
+  // ARVO: the stored language drives the whole UI. Persian is the default; the brain's
   // config getter reads the same value, so replies follow it too. Only the local assistant
   // carries it (the desktop WebSocket path does not), hence the guard. Subscribing here
   // re-renders the tree when the language changes.
@@ -349,7 +349,7 @@ export default function App() {
     return () => clearTimeout(t);
   }, [toast]);
 
-  // Jirius: keep the native TTS engine on the chosen language, and say so honestly when the
+  // ARVO: keep the native TTS engine on the chosen language, and say so honestly when the
   // device has no Persian voice (rather than reading Persian with an English voice).
   useEffect(() => {
     if (!appLanguage) return;
@@ -977,8 +977,8 @@ export default function App() {
         {/* Persistent mute toggle: keeps speech off (text still shows) until untoggled */}
         <button
           className={`hud-fixed-btn ${muted ? "hud-fixed-btn--muted" : ""}`}
-          aria-label={muted ? t("Unmute Jirius") : t("Mute Jirius (text only)")}
-          title={muted ? t("Muted: replies show as text. Tap to unmute") : t("Mute Jirius (text only)")}
+          aria-label={muted ? t("Unmute ARVO") : t("Mute ARVO (text only)")}
+          title={muted ? t("Muted: replies show as text. Tap to unmute") : t("Mute ARVO (text only)")}
           aria-pressed={muted}
           onClick={() => setMute(!muted)}
         >
@@ -1006,11 +1006,11 @@ export default function App() {
         {browserState.available && (
           <button
             className={`hud-fixed-btn ${browserState.open ? "hud-fixed-btn--armed" : ""}`}
-            aria-label={t("Jirius's web browser")}
+            aria-label={t("ARVO's web browser")}
             title={
               browserState.open
-                ? t("Jirius's browser is open — tap to close it")
-                : t("Open Jirius's web browser")
+                ? t("ARVO's browser is open — tap to close it")
+                : t("Open ARVO's web browser")
             }
             aria-pressed={browserState.open}
             onClick={() => setBrowserOpen(!browserState.open)}
@@ -1181,7 +1181,7 @@ export default function App() {
               {controlState.armed && (
                 <div className="hud-armed-banner hud-armed-banner--control">
                   <span className="hud-armed-dot" />
-                  <span>{t("⌨ Jirius is controlling your mouse & keyboard")}</span>
+                  <span>{t("⌨ ARVO is controlling your mouse & keyboard")}</span>
                   <button className="hud-armed-disarm hud-armed-disarm--stop" onClick={stopControl}>
                     {t("STOP")}
                   </button>
@@ -1455,7 +1455,7 @@ export default function App() {
             </div>
             <div className="perm-kicker">{t("Needs your approval")}</div>
             <div className="perm-desc">
-              {t("Jirius wants to")} <strong>{permissionRequest.description}</strong>{t(".")}
+              {t("ARVO wants to")} <strong>{permissionRequest.description}</strong>{t(".")}
             </div>
             {/* The v2 protocol accepts an exact signed approval from the task's
                 own source device (aura main.py handle_task_approval), verified
@@ -1535,7 +1535,7 @@ export default function App() {
                 {phoneApproval.risk === "R3" ? t("Critical action") : t("Confirm this action")}
               </div>
               <div className="perm-desc">
-                {t("Jirius wants to")} <strong>{phoneApproval.reason}</strong>{t(".")}
+                {t("ARVO wants to")} <strong>{phoneApproval.reason}</strong>{t(".")}
               </div>
               <div className="perm-sub">
                 {phoneApproval.risk === "R3"

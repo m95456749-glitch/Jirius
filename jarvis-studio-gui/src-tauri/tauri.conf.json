@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Jirius",
+  "productName": "ARVO",
   "version": "3.1.0",
-  "identifier": "com.jarvis.app",
+  "identifier": "com.arvo.app",
   "build": {
     "beforeDevCommand": "npm run dev",
     "devUrl": "http://localhost:1420",
@@ -13,7 +13,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "Jirius",
+        "title": "ARVO",
         "width": 1100,
         "height": 720,
         "minWidth": 800,
@@ -37,7 +37,7 @@
       },
       {
         "label": "browser-panel",
-        "title": "Jirius",
+        "title": "ARVO",
         "width": 400,
         "height": 800,
         "decorations": false,
@@ -51,7 +51,7 @@
       },
       {
         "label": "control-overlay",
-        "title": "Jirius",
+        "title": "ARVO",
         "width": 580,
         "height": 132,
         "decorations": false,
@@ -80,9 +80,9 @@
       "icons/128x128@2x.png",
       "icons/icon.ico"
     ],
-    "shortDescription": "Jirius voice assistant (Persian edition)",
-    "longDescription": "A Jirius-style AI voice assistant with an Iron-Man HUD interface. Wake word, local transcription, cloud LLM, and PC automation.",
-    "copyright": "Copyright © 2026 Jirius contributors",
+    "shortDescription": "ARVO voice assistant (Persian edition)",
+    "longDescription": "An ARVO-style AI voice assistant with an Iron-Man HUD interface. Wake word, local transcription, cloud LLM, and PC automation.",
+    "copyright": "Copyright © 2026 ARVO contributors",
     "category": "Productivity",
     "windows": {
       "nsis": {
@@ -90,7 +90,7 @@
         "languages": [
           "English"
         ],
-        "startMenuFolder": "Jirius"
+        "startMenuFolder": "ARVO"
       }
     },
     "android": {

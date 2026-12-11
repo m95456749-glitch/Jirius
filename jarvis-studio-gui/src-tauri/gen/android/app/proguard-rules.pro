@@ -38,7 +38,7 @@
 
 # Our own Tauri plugin package (com.jarvis.phone.*: PhonePlugin, the accessibility
 # service, WakeWordService, and every @InvokeArg args class). Tauri's OWN generated
-# rules (proguard-wry.pro) only keep com.jarvis.app.* -- this plugin's package was
+# rules (proguard-wry.pro) only keep com.arvo.app.* -- this plugin's package was
 # never covered. @Command methods are dispatched by NAME via reflection from JS
 # (run_mobile_plugin("showStopOverlay", ...)), and @InvokeArg fields (TapXyArgs.x/y,
 # SwipeArgs.startX, ...) are populated by matching JSON keys to FIELD NAMES via

@@ -121,7 +121,7 @@ Build: a release APK of the commit that adds this section. "No model" as above.
 ## The editor, and the wake word when JARVIS is closed (added 2026-12-02)
 
 - [ ] **Closed means not listening.** With "Hey Jarvis" on, swipe JARVIS out of Recents: the "JARVIS is listening"
-  notification goes, and `adb shell dumpsys activity services com.jarvis.app` lists no `WakeWordService`. Open it
+  notification goes, and `adb shell dumpsys activity services com.arvo.app` lists no `WakeWordService`. Open it
   again: it listens. Press Home instead (minimized): it still answers "Hey Jarvis", over another app too.
 - [ ] **Edit by hand.** Open a document ▸ Edit: change a line ▸ Done shows it, Version 2 of 2; Save as PDF has the
   change. Back with unsaved typing saves it; Discard changes doesn't.

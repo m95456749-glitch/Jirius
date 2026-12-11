@@ -78,13 +78,13 @@ export default function AssistSheet({
       <button
         type="button"
         className="as-backdrop"
-        aria-label={t("Close Jirius")}
+        aria-label={t("Close ARVO")}
         onClick={() => onClose(false)}
       />
       <section
         className={`as-card as-card--${status}`}
         role="dialog"
-        aria-label={t("Jirius")}
+        aria-label={t("ARVO")}
         onPointerDown={() => setTouched(true)}
       >
         {title && (
@@ -103,7 +103,7 @@ export default function AssistSheet({
         {warning && <p className="as-warn">{warning.text}</p>}
         <div className="as-actions">
           <button type="button" className="as-open" onClick={() => onClose(true)}>
-            {t("Open Jirius")}
+            {t("Open ARVO")}
           </button>
           <button
             type="button"

@@ -57,7 +57,7 @@ export default function JarvisDocs({ open, onClose, onTry }) {
                   key={text}
                   icon="play"
                   title={`“${text}”`}
-                  desc={t("Ask Jirius now")}
+                  desc={t("Ask ARVO now")}
                   onClick={() => {
                     close();
                     onTry(text);
@@ -85,8 +85,8 @@ export default function JarvisDocs({ open, onClose, onTry }) {
     <Sheet
       key="index"
       open
-      title={t("Jirius Docs")}
-      sub={t("How to use everything Jirius can do")}
+      title={t("ARVO Docs")}
+      sub={t("How to use everything ARVO can do")}
       onClose={close}
       className="docs-sheet"
     >

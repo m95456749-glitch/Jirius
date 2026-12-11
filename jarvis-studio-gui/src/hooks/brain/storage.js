@@ -166,7 +166,7 @@ export function toBrainConfig(stored) {
   return {
     ...cfg,
     conversationMode: Boolean(stored.conversationMode),
-    // Jirius defaults to Persian; an absent/legacy value is Persian, never English.
+    // ARVO defaults to Persian; an absent/legacy value is Persian, never English.
     language: languageFromStored(stored),
     // Absent means on: mirroring is the default, opting out is the deliberate act.
     calendarSync: stored.calendarSync !== false,

@@ -141,7 +141,7 @@ export default function ActivityView({ controls, compact = false }) {
                 disabled={!controls.latestReply}
                 onClick={() => controls.changeConfig({ reader: controls.latestReply })}
               >
-                {t("Use latest Jirius reply")}
+                {t("Use latest ARVO reply")}
               </button>
               <label>
                 {t("Reading text")}
@@ -294,7 +294,7 @@ export default function ActivityView({ controls, compact = false }) {
       )}
       {config.mode === "phone" && (
         <section className="activity-content" aria-label={t("Phone controls")}>
-          <p>{t("Control sound, flashlight and brightness. Keep Jirius visible for hand gestures.")}</p>
+          <p>{t("Control sound, flashlight and brightness. Keep ARVO visible for hand gestures.")}</p>
           <QuickControls controls={controls} />
         </section>
       )}

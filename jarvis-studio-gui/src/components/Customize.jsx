@@ -244,7 +244,7 @@ export default function Customize({ screen, onClose, onPatch, onReplayIntro }) {
       });
       setError("");
     } catch {
-      setError(t("That file isn't a Jirius theme."));
+      setError(t("That file isn't a ARVO theme."));
     }
   };
 
@@ -272,7 +272,7 @@ export default function Customize({ screen, onClose, onPatch, onReplayIntro }) {
       <div className="cz-body">
         <p className="cz-note cz-lede">
           {t(
-            "Changes apply live. You can also just tell Jirius — “make the screen amber”, or “switch to Iron Man mode”.",
+            "Changes apply live. You can also just tell ARVO — “make the screen amber”, or “switch to Iron Man mode”.",
           )}
         </p>
 

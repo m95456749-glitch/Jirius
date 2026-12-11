@@ -16,7 +16,7 @@ internal object UpdateManifest {
     }
 
     fun verifyIdentity(release: JSONObject, installed: ApkIdentity, downloaded: ApkIdentity, sdk: Int) {
-        require(downloaded.packageId == installed.packageId && downloaded.packageId == "com.jarvis.app" &&
+        require(downloaded.packageId == installed.packageId && downloaded.packageId == "com.arvo.app" &&
             downloaded.versionCode == release.getLong("versionCode") && downloaded.versionName == release.getString("versionName") &&
             downloaded.versionCode > installed.versionCode) { "The APK identity or version is incorrect." }
         require(downloaded.signers.isNotEmpty() && downloaded.signers == installed.signers) { "This APK uses a different signing key. Keep the installed app and contact the developer." }
@@ -61,7 +61,7 @@ internal object UpdateManifest {
         require(json.getInt("schemaVersion") == 1) { "Unsupported update metadata." }
         val version = json.getString("versionName")
         require(versionPattern.matches(version) && tag == "v$version") { "Release version mismatch." }
-        require(json.getString("packageId") == "com.jarvis.app") { "Incorrect update package." }
+        require(json.getString("packageId") == "com.arvo.app") { "Incorrect update package." }
         require(json.getLong("versionCode") in 1..2100000000L) { "Invalid Android build number." }
         require(json.getInt("minSdk") in 24..100) { "Invalid minimum Android version." }
         require(json.getString("channel") == if (prerelease) "beta" else "stable") { "Release channel mismatch." }
