@@ -4,6 +4,14 @@ plugins {
     id("org.jetbrains.kotlin.kapt")
 }
 
+// The built-in Persian voice (scripts/fetch-tts-fa.mjs) is optional: the engine is a 38 MB AAR and
+// the voice is an asset. When they are absent — a plain checkout, or a build that skipped the fetch
+// — the plugin compiles exactly as before and speaks with the phone's own TextToSpeech engine;
+// PhonePlugin's reflection lookup simply finds no EmbeddedTts class.
+val sherpaAar = file("libs/sherpa-onnx.aar")
+val embeddedVoice = file("src/embedded/assets")
+val hasBuiltInVoice = sherpaAar.exists() && embeddedVoice.isDirectory
+
 android {
     namespace = "com.jarvis.phone"
     compileSdk = 36
@@ -11,6 +19,30 @@ android {
         minSdk = 24
         consumerProguardFiles("proguard-rules.pro")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    }
+    sourceSets {
+        getByName("main") {
+            if (hasBuiltInVoice) {
+                // EmbeddedTts/TtsFiles/TtsText import the sherpa-onnx classes, so they are compiled
+                // only together with the engine AAR.
+                java.srcDir("src/embedded/java")
+                assets.srcDir(embeddedVoice)
+            }
+        }
+    }
+    packaging {
+        jniLibs {
+            // Compressed in the APK: the download is what costs the user, not the one-time
+            // extraction at install.
+            useLegacyPackaging = true
+            if (sherpaAar.exists()) {
+                // Only the 64-bit ARM engine is shipped (every phone from the last years;
+                // the other ABIs would add ~24 MB each).
+                excludes.add("lib/armeabi-v7a/**")
+                excludes.add("lib/x86/**")
+                excludes.add("lib/x86_64/**")
+            }
+        }
     }
     buildTypes {
         getByName("release") {
@@ -53,6 +85,10 @@ dependencies {
     // Provides app.tauri.plugin.* (Plugin/Invoke/JSObject) + the annotations. Tauri
     // wires the :tauri-android project into the app's Gradle build during init.
     implementation(project(":tauri-android"))
+    // The built-in Persian voice's engine — only when scripts/fetch-tts-fa.mjs has run.
+    if (hasBuiltInVoice) {
+        implementation(files(sherpaAar))
+    }
     testImplementation("junit:junit:4.13.2")
     // android.jar's org.json is a stub on the JVM; the operator core parses JSON.
     testImplementation("org.json:json:20240303")
