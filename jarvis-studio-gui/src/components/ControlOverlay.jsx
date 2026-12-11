@@ -12,6 +12,7 @@
 // computer._guard() treats it as JARVIS's own and won't actuate while you type here.
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { t } from "../i18n";
 import { useWebSocket } from "../hooks/useWebSocket";
 import "./control-overlay.css";
 
@@ -193,10 +194,10 @@ export default function ControlOverlay() {
       >
         <span className="co-dot" aria-hidden="true" />
         <span className="co-min-time">{fmt(elapsed)}</span>
-        <button className="co-btn co-stop" title="Stop" onClick={stopControl}>
+        <button className="co-btn co-stop" title={t("Stop")} onClick={stopControl}>
           ■
         </button>
-        <button className="co-btn" title="Expand" onClick={() => setMinimized(false)}>
+        <button className="co-btn" title={t("Expand")} onClick={() => setMinimized(false)}>
           ⤢
         </button>
       </div>
@@ -216,30 +217,30 @@ export default function ControlOverlay() {
 
       <div className="co-bar">
         <span className="co-dot" aria-hidden="true" />
-        <span className="co-title">JARVIS CONTROLLING</span>
+        <span className="co-title">{t("Jirius CONTROLLING")}</span>
         <span className={`co-live${paused ? " co-live--paused" : ""}`}>
-          {paused ? "PAUSED" : "LIVE"}
+          {paused ? t("PAUSED") : t("LIVE")}
         </span>
         <span className="co-time">{fmt(elapsed)}</span>
         <div className="co-spacer" />
-        <button className="co-btn co-stop" title="Stop & disarm" onClick={stopControl}>
-          ■ Stop
+        <button className="co-btn co-stop" title={t("Stop & disarm")} onClick={stopControl}>
+          ■ {t("Stop")}
         </button>
         <button
           className="co-btn co-pause"
-          title={paused ? "Resume" : "Pause"}
+          title={paused ? t("Resume") : t("Pause")}
           onClick={togglePause}
         >
-          {paused ? "▶ Resume" : "❚❚ Pause"}
+          {paused ? `▶ ${t("Resume")}` : `❚❚ ${t("Pause")}`}
         </button>
         <button
           className="co-btn co-icon"
-          title={expanded ? "Collapse" : "Show full process"}
+          title={expanded ? t("Collapse") : t("Show full process")}
           onClick={() => setExpanded((v) => !v)}
         >
           {expanded ? "⤡" : "⤢"}
         </button>
-        <button className="co-btn co-icon" title="Minimize" onClick={() => setMinimized(true)}>
+        <button className="co-btn co-icon" title={t("Minimize")} onClick={() => setMinimized(true)}>
           —
         </button>
       </div>
@@ -264,8 +265,8 @@ export default function ControlOverlay() {
           <div className="co-feed">
             {lastShot?.image && (
               <div className="co-shot">
-                <span className="co-shot-label">SEEN</span>
-                <img src={lastShot.image} alt="what JARVIS sees" />
+                <span className="co-shot-label">{t("SEEN")}</span>
+                <img src={lastShot.image} alt={t("what Jirius sees")} />
               </div>
             )}
             <div className="co-steps" ref={stepsRef} aria-live="polite">
@@ -273,7 +274,7 @@ export default function ControlOverlay() {
                 <div className="co-step co-step--muted">
                   <span className="co-step-ico">⏳</span>
                   <span className="co-step-txt">
-                    {paused ? "Paused — holding." : "Watching the screen…"}
+                    {paused ? t("Paused — holding.") : t("Watching the screen…")}
                   </span>
                 </div>
               )}
@@ -287,7 +288,7 @@ export default function ControlOverlay() {
                 <div className="co-step co-step--live">
                   <span className="co-step-ico">⏳</span>
                   <span className="co-step-txt">
-                    {status === "thinking" ? "Thinking…" : "Working…"}
+                    {status === "thinking" ? t("Thinking…") : t("Working…")}
                   </span>
                 </div>
               )}
@@ -303,7 +304,7 @@ export default function ControlOverlay() {
             ▸
           </span>
           <span className="co-status-txt">
-            {lastStep || (paused ? "Paused — JARVIS is holding." : "Working…")}
+            {lastStep || (paused ? t("Paused — Jirius is holding.") : t("Working…"))}
           </span>
         </div>
       )}
@@ -317,9 +318,9 @@ export default function ControlOverlay() {
           onKeyDown={(e) => {
             if (e.key === "Enter") sendCorr();
           }}
-          placeholder="Tell JARVIS what to fix…"
+          placeholder={t("Tell Jirius what to fix…")}
         />
-        <button className="co-btn co-send" title="Send correction" onClick={sendCorr}>
+        <button className="co-btn co-send" title={t("Send correction")} onClick={sendCorr}>
           ➤
         </button>
       </div>

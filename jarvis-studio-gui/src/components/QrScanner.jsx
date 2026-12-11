@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { t } from "../i18n";
 import jsQR from "jsqr";
 
 /* ANDROID FORK — Camera QR scanner for Remote PC pairing.
@@ -78,9 +79,10 @@ export default function QrScanner({ onResult, onCancel }) {
         rafRef.current = requestAnimationFrame(scanLoop);
       } catch (e) {
         setError(
-          "Couldn't open the camera — check JARVIS has camera permission in Android Settings, or enter the details manually instead. (" +
-            (e?.message || e) +
-            ")",
+          t(
+            "Couldn't open the camera — check Jirius has camera permission in Android Settings, or enter the details manually instead. ({error})",
+            { error: e?.message || e },
+          ),
         );
       }
     })();
@@ -112,7 +114,7 @@ export default function QrScanner({ onResult, onCancel }) {
           background: "rgba(10,16,26,0.9)",
         }}
       >
-        <span style={{ color: "#8fd0ff", fontWeight: 700 }}>Scan the code on your PC</span>
+        <span style={{ color: "#8fd0ff", fontWeight: 700 }}>{t("Scan the code on your PC")}</span>
         <button className="settings-x" onClick={onCancel}>
           ✕
         </button>

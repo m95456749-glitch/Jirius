@@ -6,8 +6,10 @@ import { useEffect, useState } from "react";
 import Icon from "./Icon";
 import { stripMarkdownForSpeech } from "../brain/formatting";
 import { useAndroidBack } from "../hooks/useAndroidBack";
+import { t } from "../i18n";
 import "./assist-sheet.css";
 
+// The label follows the language, so it is translated at render.
 const TITLE = {
   listening: "Listening…",
   thinking: "Thinking…",
@@ -69,20 +71,20 @@ export default function AssistSheet({
     return () => clearTimeout(timer);
   }, [answered, touched, prompt, warning, status, start.sent, onClose]);
 
-  const replyText = reply ? plain(reply.text) || (reply.streaming ? "…" : "Done.") : "";
-  const title = TITLE[status] || (reply ? "" : "Ask me anything");
+  const replyText = reply ? plain(reply.text) || (reply.streaming ? "…" : t("Done.")) : "";
+  const title = t(TITLE[status] || (reply ? "" : "Ask me anything"));
   return (
     <div className="as-root">
       <button
         type="button"
         className="as-backdrop"
-        aria-label="Close JARVIS"
+        aria-label={t("Close Jirius")}
         onClick={() => onClose(false)}
       />
       <section
         className={`as-card as-card--${status}`}
         role="dialog"
-        aria-label="JARVIS"
+        aria-label={t("Jirius")}
         onPointerDown={() => setTouched(true)}
       >
         {title && (
@@ -101,20 +103,22 @@ export default function AssistSheet({
         {warning && <p className="as-warn">{warning.text}</p>}
         <div className="as-actions">
           <button type="button" className="as-open" onClick={() => onClose(true)}>
-            Open JARVIS
+            {t("Open Jirius")}
           </button>
           <button
             type="button"
             className={`as-mic${status === "listening" ? " is-live" : ""}`}
             onClick={busy ? onStop : onListen}
-            aria-label={status === "listening" ? "Send now" : busy ? "Stop" : "Talk"}
+            aria-label={
+              status === "listening" ? t("Send now") : busy ? t("Stop") : t("Talk")
+            }
           >
             <Icon name={busy ? "stop" : status === "listening" ? "send" : "mic"} size={24} />
           </button>
           <button
             type="button"
             className="as-close"
-            aria-label="Close"
+            aria-label={t("Close")}
             onClick={() => onClose(false)}
           >
             <Icon name="close" size={20} />

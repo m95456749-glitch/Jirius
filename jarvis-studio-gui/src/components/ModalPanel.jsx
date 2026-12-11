@@ -2,6 +2,7 @@
 // the desktop's Customize, and the QR scanner's loading state. On the phone it is a
 // Sheet, so Tasks reads like Settings and the dock's menus instead of a floating box.
 import { useEffect } from "react";
+import { t } from "../i18n";
 import Icon from "./Icon";
 import Sheet from "./Sheet";
 import { IS_MOBILE } from "../hooks/useAssistant";
@@ -43,7 +44,7 @@ function FloatingPanel({ title, onClose, className = "", actions, children }) {
           <h2>{title}</h2>
           <div className="settings-hdr-ctrls">
             {actions}
-            <button className="settings-x" onClick={onClose} aria-label="Close">
+            <button className="settings-x" onClick={onClose} aria-label={t("Close")}>
               <Icon name="close" size={18} />
             </button>
           </div>

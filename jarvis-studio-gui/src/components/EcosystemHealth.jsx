@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { t } from "../i18n";
 import {
   readEcosystemHealth,
   exportDiagnostics,
@@ -23,7 +24,7 @@ export default function EcosystemHealth({
     const value = await readEcosystemHealth();
     setNative(value);
     if (!value?.ok)
-      setMessage("Native health is unavailable. Reopen JARVIS on the phone and refresh.");
+      setMessage(t("Native health is unavailable. Reopen Jirius on the phone and refresh."));
   }, []);
   useEffect(() => {
     let disposed = false;
@@ -56,7 +57,7 @@ export default function EcosystemHealth({
   };
   return (
     <>
-      <Group title="Ecosystem Health">
+      <Group title={t("Ecosystem Health")}>
         {rows.map((row) => (
           <div className="sp-field" key={row.id}>
             <div className="sp-row">
@@ -65,36 +66,35 @@ export default function EcosystemHealth({
                 className={`sp-lamp ${row.status === "ready" ? "sp-lamp--on" : "sp-lamp--warn"}`}
               >
                 {row.status === "ready"
-                  ? "Ready"
+                  ? t("Ready")
                   : row.status === "attention"
-                    ? "Needs attention"
+                    ? t("Needs attention")
                     : row.status === "unknown"
-                      ? "Not verified"
-                      : "Unavailable"}
+                      ? t("Not verified")
+                      : t("Unavailable")}
               </span>
             </div>
             <p className="sp-desc">{row.detail}</p>
             {row.repair && (
               <button className="sp-btn" onClick={() => void repair(row.repair)}>
                 {row.repair === "refresh"
-                  ? "Refresh"
+                  ? t("Refresh")
                   : row.repair === "test"
-                    ? "Run connection test"
+                    ? t("Run connection test")
                     : row.repair === "pair"
-                      ? "Open PC connection"
+                      ? t("Open PC connection")
                       : row.repair === "keys"
-                        ? "Open API keys"
-                        : `Open ${row.label.toLowerCase()} settings`}
+                        ? t("Open API keys")
+                        : t("Open {label} settings", { label: row.label.toLowerCase() })}
               </button>
             )}
           </div>
         ))}
       </Group>
-      <Group title="Diagnostic export">
+      <Group title={t("Diagnostic export")}>
         <div className="sp-field">
           <p className="sp-desc">
-            Includes versions, timings, error categories and report-local task identifiers.
-            Credentials, prompts, messages, screenshots and document contents are excluded.
+            {t("Includes versions, timings, error categories and report-local task identifiers. Credentials, prompts, messages, screenshots and document contents are excluded.")}
           </p>
           <button
             className="sp-btn"
@@ -109,7 +109,7 @@ export default function EcosystemHealth({
               setMessage(result.summary);
             }}
           >
-            Export diagnostics
+            {t("Export diagnostics")}
           </button>
           {message && (
             <p className="sp-desc" role="status">
