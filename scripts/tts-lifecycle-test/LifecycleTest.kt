@@ -45,6 +45,16 @@ fun main() {
         check(newResult.get() == Result(true, null)) { "new result was ${newResult.get()}" }
         check(AudioTrack.writes.get() - writesBeforeReplace == 2) { "expected only new samples and its silence tail" }
         println("PASS: replacement cancels the old response and plays only the new response")
+
+        val errorDone = CountDownLatch(1)
+        val errorResult = AtomicReference<Result>()
+        AudioTrack.failNextBuild.set(true)
+        voice.speak("audio failure") { finished, error -> errorResult.set(Result(finished, error)); errorDone.countDown() }
+        waitFor(errorDone, "AudioTrack construction error did not reach the callback")
+        check(!errorResult.get().finished && errorResult.get().error?.contains("construction error") == true) {
+            "AudioTrack error result was ${errorResult.get()}"
+        }
+        println("PASS: AudioTrack construction errors are reported for fallback")
         println("LIMITATION: Android AudioTrack and sherpa synthesis are test doubles, not a device or emulator")
     } finally {
         FakeSynthesis.resume.countDown()

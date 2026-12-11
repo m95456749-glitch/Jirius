@@ -17,7 +17,8 @@ object FakeSynthesis {
     fun reset() { entered = CountDownLatch(1); resume = CountDownLatch(1) }
 }
 class OfflineTts(assetManager: Any?, config: OfflineTtsConfig) {
-    val sampleRate = 22050
+    fun sampleRate() = 22050
+    fun release() {}
     fun generateWithCallback(text: String, sid: Int, speed: Float, callback: (FloatArray) -> Int) {
         if (text.startsWith("old")) {
             FakeSynthesis.entered.countDown()

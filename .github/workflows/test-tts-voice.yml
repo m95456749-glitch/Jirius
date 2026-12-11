@@ -158,6 +158,27 @@ jobs:
           bash "$base/reports/run-lifecycle-tests.sh" 2>&1 | tee "$base/reports/lifecycle.txt"
           echo '::notice::EmbeddedTts stop and replacement tests passed with Android and engine test doubles; device playback remains untested.'
 
+      - name: Compile embedded voice against Android SDK and the official AAR
+        shell: bash
+        run: |
+          set -euo pipefail
+          base="$RUNNER_TEMP/tts-voice"
+          cat > "$base/reports/compile-android-voice.sh" <<'SH'
+          set -euo pipefail
+          base="$RUNNER_TEMP/tts-voice"
+          android_jar="$ANDROID_HOME/platforms/android-36/android.jar"
+          test -f "$android_jar"
+          unzip -p "$base/files/sherpa.aar" classes.jar > "$base/files/sherpa-classes.jar"
+          src=jarvis-studio-gui/src-tauri/tauri-plugin-phone/android/src
+          kotlinc "$src/main/java/EmbeddedSpeaker.kt" "$src/main/java/TtsSegments.kt" \
+            "$src/embedded/java/com/jarvis/phone/EmbeddedTts.kt" \
+            "$src/embedded/java/com/jarvis/phone/TtsFiles.kt" \
+            "$src/embedded/java/com/jarvis/phone/TtsText.kt" \
+            -classpath "$android_jar:$base/files/sherpa-classes.jar" -d "$base/files/voice-android-classes.jar"
+          SH
+          bash "$base/reports/compile-android-voice.sh" 2>&1 | tee "$base/reports/android-compile.txt"
+          echo '::notice::Embedded voice compiled against Android SDK 36 and the official sherpa AAR; full app not compiled.'
+
       - name: Upload test scripts, reports and audio
         if: always()
         uses: actions/upload-artifact@v4

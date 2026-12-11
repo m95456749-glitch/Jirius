@@ -1,5 +1,6 @@
 package android.media
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicBoolean
 
 class AudioAttributes {
     class Builder {
@@ -24,7 +25,10 @@ class AudioTrack {
         fun setAudioFormat(value: AudioFormat) = this
         fun setTransferMode(value: Int) = this
         fun setBufferSizeInBytes(value: Int) = this
-        fun build() = AudioTrack()
+        fun build(): AudioTrack {
+            if (failNextBuild.compareAndSet(true, false)) throw IllegalStateException("fake AudioTrack construction error")
+            return AudioTrack()
+        }
     }
     val playbackHeadPosition: Int get() = Int.MAX_VALUE
     fun play() {}
@@ -42,6 +46,7 @@ class AudioTrack {
         val pauses = AtomicInteger()
         val flushes = AtomicInteger()
         val writes = AtomicInteger()
+        val failNextBuild = AtomicBoolean(false)
         fun getMinBufferSize(rate: Int, channels: Int, format: Int) = 1024
     }
 }

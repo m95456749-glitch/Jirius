@@ -622,6 +622,8 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
 
     /** Advances the current sequence after a system-engine (Latin) run finishes. */
     private var systemAdvance: (() -> Unit)? = null
+    private var systemUtteranceId: String? = null
+    private var systemUtteranceCounter = 0L
 
     // Rolling /proc/stat sample for CPU % (needs two reads).
     private var lastCpuIdle = 0L
@@ -647,20 +649,22 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
         }
         tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
             override fun onStart(utteranceId: String?) {
-                speaking = true
+                activity.runOnUiThread {
+                    if (utteranceId != null && utteranceId == systemUtteranceId) speaking = true
+                }
             }
 
             override fun onDone(utteranceId: String?) {
-                advanceSystemSpeech()
+                activity.runOnUiThread { advanceSystemSpeech(utteranceId) }
             }
 
             @Deprecated("Deprecated in Java", ReplaceWith(""))
             override fun onError(utteranceId: String?) {
-                advanceSystemSpeech()
+                activity.runOnUiThread { advanceSystemSpeech(utteranceId) }
             }
 
             override fun onError(utteranceId: String?, errorCode: Int) {
-                advanceSystemSpeech()
+                activity.runOnUiThread { advanceSystemSpeech(utteranceId) }
             }
         })
     }
@@ -681,9 +685,11 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
     private fun embeddedReady(): Boolean = embedded?.ok() == true
 
     /** A system-engine run finished (or failed): carry on with the rest of the reply. */
-    private fun advanceSystemSpeech() {
+    private fun advanceSystemSpeech(utteranceId: String?) {
+        if (utteranceId == null || utteranceId != systemUtteranceId) return
         val advance = systemAdvance
         systemAdvance = null
+        systemUtteranceId = null
         advance?.invoke()
     }
 
@@ -692,14 +698,13 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
      * engine has no Persian voice we say so ([ttsLanguageStatus] = "unavailable") and fall
      * back to English rather than reading Persian with a voice that can't pronounce it.
      */
-    private fun configureTtsVoice() {
+    private fun configureTtsVoice(language: String = ttsLanguage) {
         val engine = tts ?: return
-        if (configuredTtsLanguage == ttsLanguage) return
-        configuredTtsLanguage = ttsLanguage
+        configuredTtsLanguage = language
         try {
             engine.setSpeechRate(0.92f)
             engine.setPitch(0.86f)
-            val wanted = if (ttsLanguage == "fa") Locale("fa", "IR") else Locale.UK
+            val wanted = if (language == "fa") Locale("fa", "IR") else Locale.UK
             val availability = try {
                 engine.isLanguageAvailable(wanted)
             } catch (_: Exception) {
@@ -707,16 +712,16 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
             }
             if (availability >= 0) {
                 engine.language = wanted
-                ttsLanguageStatus = "available"
+                if (language == ttsLanguage) ttsLanguageStatus = "available"
                 pickTtsVoice(engine, wanted.language)
             } else {
                 // No Persian voice installed: fall back to the engine's English default.
                 engine.language = Locale.UK
-                ttsLanguageStatus = "unavailable"
+                if (language == ttsLanguage) ttsLanguageStatus = "unavailable"
                 pickTtsVoice(engine, "en")
             }
         } catch (_: Exception) {
-            ttsLanguageStatus = "unknown"
+            if (language == ttsLanguage) ttsLanguageStatus = "unknown"
         }
     }
 
@@ -725,7 +730,8 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.LOLLIPOP) return
         val voices = engine.voices ?: return
         val pool = voices.filter { v -> (v.locale?.language ?: "") == lang }
-        val candidates = if (pool.isNotEmpty()) pool else voices.toList()
+        // Never select a voice of another language just because the desired pool is empty.
+        val candidates = pool
         val country = if (lang == "fa") "IR" else "GB"
         val picked = candidates.firstOrNull { v ->
             val n = v.name.lowercase()
@@ -750,11 +756,7 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
         val generation = ++speakGeneration
         stopCurrentSpeech()
         speaking = true
-        val parts = if (ttsLanguage == "fa") {
-            TtsSegments.split(text)
-        } else {
-            listOf(TtsSegments.Part(text, false))
-        }
+        val parts = TtsSegments.split(text, defaultPersian = ttsLanguage == "fa")
         playParts(generation, parts, 0)
     }
 
@@ -771,7 +773,7 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
                 activity.runOnUiThread {
                     if (generation != speakGeneration) return@runOnUiThread
                     when {
-                        error != null -> systemSpeak(part.text) {
+                        error != null -> systemSpeak(part.text, persian = true) {
                             playParts(generation, parts, index + 1)
                         }
                         finished -> playParts(generation, parts, index + 1)
@@ -779,24 +781,34 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
                 }
             }
         } else {
-            systemSpeak(part.text) { playParts(generation, parts, index + 1) }
+            systemSpeak(part.text, persian = part.persian) { playParts(generation, parts, index + 1) }
         }
     }
 
     /** One run through the phone's own engine; [next] runs on the main thread once it is done. */
-    private fun systemSpeak(text: String, next: () -> Unit) {
+    private fun systemSpeak(text: String, persian: Boolean, next: () -> Unit) {
         val engine = tts
         if (!ttsReady || engine == null) {
             next()
             return
         }
+        // A Latin segment must use an English system voice even when the app language is Persian.
+        // Persian reaches here only as fallback when the embedded model is unavailable or fails.
+        configureTtsVoice(if (persian) "fa" else "en")
+        val utteranceId = "jarvis-${++systemUtteranceCounter}"
+        systemUtteranceId = utteranceId
         systemAdvance = next
-        // QUEUE_FLUSH so a fresh reply (or a rapid double-greeting) replaces the last.
-        engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, "jarvis")
+        val result = try {
+            engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, utteranceId)
+        } catch (_: Exception) {
+            TextToSpeech.ERROR
+        }
+        if (result == TextToSpeech.ERROR) advanceSystemSpeech(utteranceId)
     }
 
     /** Silence whatever is playing and invalidate the current sequence. */
     private fun stopCurrentSpeech() {
+        systemUtteranceId = null
         systemAdvance = null
         try {
             tts?.stop()
@@ -813,13 +825,15 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
             invoke.resolve(result(true, "nothing to say"))
             return
         }
-        if (args.language == "fa" || args.language == "en") ttsLanguage = args.language
-        ensureTts()
-        if (ttsReady) {
-            configureTtsVoice()
-            startSpeech(text)
-        } else pendingSpeak = text
-        invoke.resolve(result(true, "speaking"))
+        activity.runOnUiThread {
+            if (args.language == "fa" || args.language == "en") ttsLanguage = args.language
+            ensureTts()
+            if (ttsReady) {
+                configureTtsVoice()
+                startSpeech(text)
+            } else pendingSpeak = text
+            invoke.resolve(result(true, "speaking"))
+        }
     }
 
     /** Jirius: set the TTS language ("fa"/"en") and reconfigure the engine. Reported by
@@ -827,21 +841,23 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
     @Command
     fun setTtsLanguage(invoke: Invoke) {
         val args = invoke.parseArgs(TtsLanguageArgs::class.java)
-        ttsLanguage = if (args.language == "fa") "fa" else "en"
-        // Force a reconfigure even when the language is unchanged, so a voice installed
-        // since the engine last checked is picked up.
-        configuredTtsLanguage = null
-        if (ttsReady) configureTtsVoice()
-        invoke.resolve(result(true, ttsLanguage))
+        activity.runOnUiThread {
+            ttsLanguage = if (args.language == "fa") "fa" else "en"
+            configuredTtsLanguage = null
+            if (ttsReady) configureTtsVoice()
+            invoke.resolve(result(true, ttsLanguage))
+        }
     }
 
     @Command
     fun stopSpeaking(invoke: Invoke) {
-        speakGeneration++
-        pendingSpeak = null
-        speaking = false
-        stopCurrentSpeech()
-        invoke.resolve(result(true, "stopped"))
+        activity.runOnUiThread {
+            speakGeneration++
+            pendingSpeak = null
+            speaking = false
+            stopCurrentSpeech()
+            invoke.resolve(result(true, "stopped"))
+        }
     }
 
     /** Polled by JS (same reliable request/response pattern as pollWakeWord) so the
@@ -1229,6 +1245,8 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
         ttsReady = false
         pendingSpeak = null
         systemAdvance = null
+        systemUtteranceId = null
+        speakGeneration++
         speaking = false
         hideAppStopOverlay()  // don't leak the app-overlay window if we drew one
         autonomyScope.cancel()

@@ -120,7 +120,12 @@ class EmbeddedTts(context: Context) : EmbeddedSpeaker {
                 onDone(false, failure ?: "the built-in voice is not ready")
                 return@execute
             }
-            play(mine, TtsText.prepare(text), current, onDone)
+            try {
+                play(mine, TtsText.prepare(text), current, onDone)
+            } catch (t: Throwable) {
+                // AudioTrack construction and text preparation can fail before play's cleanup block.
+                onDone(false, t.javaClass.simpleName + ": " + t.message)
+            }
         }
     }
 
@@ -131,7 +136,17 @@ class EmbeddedTts(context: Context) : EmbeddedSpeaker {
 
     override fun shutdown() {
         stop()
-        worker.shutdownNow()
+        // Never free the native engine while generateWithCallback is using it. The single worker
+        // serializes release after any interrupted generation and any already queued requests.
+        try {
+            worker.execute {
+                engine?.release()
+                engine = null
+            }
+        } catch (_: java.util.concurrent.RejectedExecutionException) {
+            // shutdown() was already called.
+        }
+        worker.shutdown()
     }
 
     private fun halt() {
@@ -151,10 +166,11 @@ class EmbeddedTts(context: Context) : EmbeddedSpeaker {
         onDone: (finished: Boolean, error: String?) -> Unit,
     ) {
         if (turn.get() != mine || text.isEmpty()) {
-            onDone(false, null)
+            // An empty cleaned segment is complete, not cancelled; the next segment may play.
+            onDone(turn.get() == mine, null)
             return
         }
-        val rate = tts.sampleRate
+        val rate = tts.sampleRate()
         val minBuffer = AudioTrack.getMinBufferSize(
             rate,
             AudioFormat.CHANNEL_OUT_MONO,
@@ -185,15 +201,25 @@ class EmbeddedTts(context: Context) : EmbeddedSpeaker {
             // newer answer arrived meanwhile.
             tts.generateWithCallback(text, 0, 1.0f) { samples ->
                 if (turn.get() != mine) return@generateWithCallback 0
-                track.write(samples, 0, samples.size, AudioTrack.WRITE_BLOCKING)
-                frames[0] += samples.size.toLong()
-                1
+                var offset = 0
+                while (offset < samples.size && turn.get() == mine) {
+                    val written = track.write(samples, offset, samples.size - offset, AudioTrack.WRITE_BLOCKING)
+                    if (written <= 0) throw IllegalStateException("AudioTrack write failed: $written")
+                    offset += written
+                    frames[0] += written.toLong()
+                }
+                if (turn.get() == mine) 1 else 0
             }
             if (turn.get() == mine) {
                 // A breath of silence: the voice ends abruptly otherwise.
                 val tail = FloatArray(rate / 5)
-                track.write(tail, 0, tail.size, AudioTrack.WRITE_BLOCKING)
-                frames[0] += tail.size.toLong()
+                var offset = 0
+                while (offset < tail.size && turn.get() == mine) {
+                    val written = track.write(tail, offset, tail.size - offset, AudioTrack.WRITE_BLOCKING)
+                    if (written <= 0) throw IllegalStateException("AudioTrack tail write failed: $written")
+                    offset += written
+                    frames[0] += written.toLong()
+                }
                 val until = System.currentTimeMillis() + frames[0] * 1000 / rate + 2000
                 while (
                     turn.get() == mine &&

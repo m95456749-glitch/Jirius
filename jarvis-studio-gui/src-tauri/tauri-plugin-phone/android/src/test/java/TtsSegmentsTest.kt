@@ -57,4 +57,27 @@ class TtsSegmentsTest {
         assertEquals(emptyList<TtsSegments.Part>(), TtsSegments.split("   "))
         assertEquals(emptyList<TtsSegments.Part>(), TtsSegments.split(""))
     }
+
+    @Test
+    fun `adjacent scripts split without spaces`() {
+        assertEquals(listOf("سلام" to true, "API" to false, "خوب" to true), parts("سلامAPIخوب"))
+    }
+
+    @Test
+    fun `persian numerals in latin text do not select persian voice`() {
+        assertEquals(listOf("API ۱۲۳" to false), parts("API ۱۲۳"))
+    }
+
+    @Test
+    fun `punctuation and digits use the selected default language when alone`() {
+        assertEquals(listOf(TtsSegments.Part("123 !", false)), TtsSegments.split("123 !", false))
+        assertEquals(listOf(TtsSegments.Part("۱۲۳ !", true)), TtsSegments.split("۱۲۳ !", true))
+    }
+
+    @Test
+    fun `emoji and combining marks do not break script runs`() {
+        assertEquals(listOf("سلام😊" to true, "API" to false), parts("سلام😊API"))
+        assertEquals(listOf("مِهر" to true), parts("مِهر"))
+    }
+
 }
