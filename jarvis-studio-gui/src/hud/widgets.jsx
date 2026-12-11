@@ -956,11 +956,11 @@ function RoutineForm({ routine, onSaved, onCancel }) {
         rows={3}
       />
       <Seg
-        label="When it runs"
+        label={t("When it runs")}
         value={home ? "home" : "time"}
         options={[
-          ["time", "At a time or when asked"],
-          ["home", "When I get home"],
+          ["time", t("At a time or when asked")],
+          ["home", t("When I get home")],
         ]}
         onPick={(v) => edit(setHome)(v === "home")}
       />
@@ -990,10 +990,10 @@ function RoutineForm({ routine, onSaved, onCancel }) {
             <p className="rt-note">{t("No time: it runs only when you ask.")}</p>
           ) : (
             <>
-              <Seg label="Days" value={mode} options={DAY_MODES} onPick={pickMode} />
+              <Seg label={t("Days")} value={mode} options={DAY_MODES} onPick={pickMode} />
               {mode === "custom" && (
                 <Seg
-                  label="Pick days"
+                  label={t("Pick days")}
                   value={picked}
                   options={WEEK.map((i) => [i, DAY_NAME[i].slice(0, 2), DAY_NAME[i]])}
                   onPick={toggleDay}

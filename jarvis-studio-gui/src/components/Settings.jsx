@@ -1276,7 +1276,7 @@ export default function Settings({
             type="text"
             className="sp-input"
             value={locInput}
-            placeholder="Powai, Mumbai"
+            placeholder={t("Tehran, Tehran")}
             onChange={(e) => setLocInput(e.target.value)}
             onKeyDown={(e) => e.key === "Enter" && pinLocation()}
           />
@@ -1353,7 +1353,7 @@ export default function Settings({
               className="sp-input"
               rows={2}
               value={waAllowed}
-              placeholder="My work number, +91 98765 43210"
+              placeholder={t("My work number, +98 912 345 6789")}
               onChange={(e) => setWaAllowed(e.target.value)}
               spellCheck={false}
             />
@@ -1705,7 +1705,7 @@ export default function Settings({
                 onChange={(e) => onLanguage && onLanguage(e.target.value)}
               >
                 <option value="fa">فارسی</option>
-                <option value="en">English</option>
+                <option value="en">{t("English")}</option>
               </select>
             </Field>
             <div className="sp-desc">

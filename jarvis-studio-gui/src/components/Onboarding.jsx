@@ -62,7 +62,7 @@ export default function Onboarding({ sysInfo, onSave, onExplore }) {
             rows={2}
             value={geminiKey}
             onChange={(e) => setGeminiKey(e.target.value)}
-            placeholder="AIza…  (aistudio.google.com/apikey)"
+            placeholder={t("AIza…  (aistudio.google.com/apikey)")}
           />
           <span className="onboard-hint">
             {t(
@@ -77,7 +77,7 @@ export default function Onboarding({ sysInfo, onSave, onExplore }) {
             type="text"
             value={storageDir}
             onChange={(e) => setStorageDir(e.target.value)}
-            placeholder="C:\\Users\\you\\Jirius"
+            placeholder={t("C:\\Users\\you\\Jirius")}
           />
           <span className="onboard-hint">
             {t("Created if it doesn't exist, with images / recordings / documents subfolders.")}
