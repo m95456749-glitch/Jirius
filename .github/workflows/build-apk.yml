@@ -26,5 +26,5 @@ jobs:
         run: npx tauri android build --debug --apk --target aarch64
       - uses: actions/upload-artifact@v4
         with:
-          name: jarvis-apk
+          name: arvo-apk
           path: jarvis-studio-gui/src-tauri/gen/android/app/build/outputs/apk/**/*.apk

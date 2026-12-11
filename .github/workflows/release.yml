@@ -98,10 +98,10 @@ jobs:
         run: |
           version=$(node -p "require('./package.json').version")
           if [ "$APK_UNSIGNED" = "true" ]; then
-            name="JARVIS-v${version}-arm64-unsigned.apk"
+            name="ARVO-v${version}-arm64-unsigned.apk"
             source=src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-release-unsigned.apk
           else
-            name="JARVIS-v${version}-arm64.apk"
+            name="ARVO-v${version}-arm64.apk"
             source=src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-release.apk
           fi
           cp "$source" "$name"
@@ -119,14 +119,14 @@ jobs:
         run: |
           flags=()
           if [[ "$GITHUB_REF_NAME" == *-* ]]; then flags+=(--prerelease); fi
-          gh release create "$GITHUB_REF_NAME" "${APK#jarvis-studio-gui/}" android-update.json --draft --verify-tag --title "JARVIS ${GITHUB_REF_NAME#v}" --notes-file "../docs/releases/${GITHUB_REF_NAME}.md" "${flags[@]}"
+          gh release create "$GITHUB_REF_NAME" "${APK#jarvis-studio-gui/}" android-update.json --draft --verify-tag --title "ARVO ${GITHUB_REF_NAME#v}" --notes-file "../docs/releases/${GITHUB_REF_NAME}.md" "${flags[@]}"
           gh release edit "$GITHUB_REF_NAME" --draft=false
 
       - name: Keep the dry run's APK
         if: env.PUBLISH != 'true'
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ env.APK_UNSIGNED == 'true' && 'jarvis-unsigned-release-apk' || 'jarvis-release-apk' }}
+          name: ${{ env.APK_UNSIGNED == 'true' && 'arvo-unsigned-release-apk' || 'arvo-release-apk' }}
           path: |
             ${{ env.APK }}
             jarvis-studio-gui/android-update.json
