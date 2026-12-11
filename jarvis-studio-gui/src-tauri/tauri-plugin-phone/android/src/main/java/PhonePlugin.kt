@@ -1224,6 +1224,7 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
         } catch (_: Exception) {
         }
         embedded = null
+        embeddedLookedUp = false // a fresh plugin instance (new Activity) looks the voice up again
         tts = null
         ttsReady = false
         pendingSpeak = null

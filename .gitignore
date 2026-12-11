@@ -23,6 +23,7 @@ graphify-out/
 
 # Logs & local
 *.log
+__pycache__/
 .DS_Store
 
 # Secrets — never commit keys / keystores
