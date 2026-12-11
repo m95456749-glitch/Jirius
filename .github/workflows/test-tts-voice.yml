@@ -119,6 +119,28 @@ jobs:
           PY
           "$base/venv/bin/python" "$base/reports/generate-audio.py" 2>&1 | tee "$base/reports/audio.txt"
 
+      - name: Check out the tested branch commit
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Test the real Kotlin text segmentation
+        shell: bash
+        run: |
+          set -euo pipefail
+          base="$RUNNER_TEMP/tts-voice"
+          cat > "$base/reports/run-segmentation-tests.sh" <<'SH'
+          set -euo pipefail
+          base="$RUNNER_TEMP/tts-voice"
+          curl --fail --location --silent --show-error --retry 2 -o "$base/files/junit.jar" 'https://repo.maven.apache.org/maven2/junit/junit/4.13.2/junit-4.13.2.jar'
+          curl --fail --location --silent --show-error --retry 2 -o "$base/files/hamcrest.jar" 'https://repo.maven.apache.org/maven2/org/hamcrest/hamcrest-core/1.3/hamcrest-core-1.3.jar'
+          source_dir=jarvis-studio-gui/src-tauri/tauri-plugin-phone/android/src
+          kotlinc "$source_dir/main/java/TtsSegments.kt" "$source_dir/test/java/TtsSegmentsTest.kt" -classpath "$base/files/junit.jar" -d "$base/files/segment-tests.jar"
+          kotlin -classpath "$base/files/segment-tests.jar:$base/files/junit.jar:$base/files/hamcrest.jar" org.junit.runner.JUnitCore com.jarvis.phone.TtsSegmentsTest
+          SH
+          bash "$base/reports/run-segmentation-tests.sh" 2>&1 | tee "$base/reports/segmentation.txt"
+          echo '::notice::Production TtsSegments.kt passed its Kotlin/JUnit tests.'
+
       - name: Upload test scripts, reports and audio
         if: always()
         uses: actions/upload-artifact@v4
