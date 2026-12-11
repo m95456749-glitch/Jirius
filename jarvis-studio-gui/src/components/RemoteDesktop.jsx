@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { mapPointToScreen } from "../brain/remote/webrtcScreen";
 import { useAndroidBack } from "../hooks/useAndroidBack";
+import { t } from "../i18n";
 
 /* ANDROID FORK — Remote Desktop (live view + direct control).
  *
@@ -388,12 +389,12 @@ export default function RemoteDesktop({
   const streaming = screenState === "streaming";
   const stateLabel =
     screenState === "connecting"
-      ? "Connecting…"
+      ? t("Connecting…")
       : screenState === "streaming"
-        ? "Live"
+        ? t("Live")
         : screenState === "failed"
-          ? "Couldn't connect"
-          : "Idle";
+          ? t("Couldn't connect")
+          : t("Idle");
 
   return (
     <div
@@ -421,7 +422,7 @@ export default function RemoteDesktop({
         }}
       >
         <span style={{ fontWeight: 700, letterSpacing: 0.4, color: "#8fd0ff" }}>
-          REMOTE DESKTOP
+          {t("REMOTE DESKTOP")}
         </span>
         <span style={{ fontSize: 12, opacity: 0.65 }}>{hostLabel}</span>
         <span
@@ -435,7 +436,7 @@ export default function RemoteDesktop({
         </span>
         <button
           onClick={onStop}
-          title="Stop JARVIS immediately — cancels any running task and disarms control"
+          title={t("Stop Jirius immediately — cancels any running task and disarms control")}
           style={{
             marginLeft: 10,
             padding: "6px 12px",
@@ -448,7 +449,7 @@ export default function RemoteDesktop({
             letterSpacing: 0.5,
           }}
         >
-          ■ STOP
+          ■ {t("STOP")}
         </button>
         <button className="settings-x" onClick={onClose} style={{ marginLeft: 6 }}>
           ✕
@@ -509,10 +510,10 @@ export default function RemoteDesktop({
               </div>
             )}
             {screenState === "connecting"
-              ? screenDetail || "Connecting to your PC…"
+              ? screenDetail || t("Connecting to your PC…")
               : screenState === "failed"
-                ? "Couldn't connect to your PC's screen. Make sure it's turned on and on the same Wi-Fi — if you're on a different network, turn on the extra relay option in Remote PC settings."
-                : "Starting…"}
+                ? t("Couldn't connect to your PC's screen. Make sure it's turned on and on the same Wi-Fi — if you're on a different network, turn on the extra relay option in Remote PC settings.")
+                : t("Starting…")}
           </div>
         )}
 
@@ -542,7 +543,7 @@ export default function RemoteDesktop({
       >
         <button
           onClick={onTriggerListen}
-          title={listening ? "Listening… tap to stop" : "Speak a command to JARVIS"}
+          title={listening ? t("Listening… tap to stop") : t("Speak a command to Jirius")}
           style={{
             width: 36,
             height: 36,
@@ -562,7 +563,7 @@ export default function RemoteDesktop({
           onKeyDown={(e) => {
             if (e.key === "Enter") submitCommand();
           }}
-          placeholder={thinking ? "JARVIS is working on it…" : "Tell JARVIS what to do on this PC…"}
+          placeholder={thinking ? t("Jirius is working on it…") : t("Tell Jirius what to do on this PC…")}
           disabled={thinking}
           style={{
             flex: 1,
@@ -603,28 +604,28 @@ export default function RemoteDesktop({
         {controlArmed ? (
           <>
             <span style={{ fontSize: 12, color: "#36d399", fontWeight: 600 }}>
-              ● Control armed{controlSecondsLeft ? ` · ${Math.ceil(controlSecondsLeft / 60)}m` : ""}
+              ● {t("Control armed")}{controlSecondsLeft ? ` · ${Math.ceil(controlSecondsLeft / 60)}${t("m")}` : ""}
             </span>
             <button className="dirlist-addbtn" onClick={onDisarm} style={{ marginLeft: "auto" }}>
-              Disarm
+              {t("Disarm")}
             </button>
           </>
         ) : (
           <>
-            <span style={{ fontSize: 12, color: "#e0a800" }}>View only — arm to control</span>
+            <span style={{ fontSize: 12, color: "#e0a800" }}>{t("View only — arm to control")}</span>
             <button
               className="settings-save"
               onClick={() => onArm(15)}
               style={{ marginLeft: "auto", width: "auto", padding: "8px 16px" }}
               disabled={!streaming}
             >
-              Arm control (15m)
+              {t("Arm control ({n}m)", { n: 15 })}
             </button>
           </>
         )}
         <button
           className="hud-fixed-btn"
-          title="Show keyboard"
+          title={t("Show keyboard")}
           onClick={focusKeyboard}
           disabled={!controlArmed}
           style={{ opacity: controlArmed ? 1 : 0.4 }}
@@ -633,7 +634,7 @@ export default function RemoteDesktop({
         </button>
         <button
           className="hud-fixed-btn"
-          title={gamepad ? "Hide game controls" : "Show game controls (WASD + keys)"}
+          title={gamepad ? t("Hide game controls") : t("Show game controls (WASD + keys)")}
           onClick={() => setGamepad((v) => !v)}
           disabled={!controlArmed}
           style={{

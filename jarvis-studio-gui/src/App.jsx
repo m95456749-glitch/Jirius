@@ -33,7 +33,7 @@ import { ACTIVE_TASK_STATES, activeTaskBanner } from "./hooks/taskCenter";
 import { syncBrowserPanel } from "./components/browserPanelWindow";
 import { syncControlOverlay } from "./components/controlOverlayWindow";
 import Icon from "./components/Icon";
-import { setLanguage, useLanguage } from "./i18n";
+import { setLanguage, useLanguage, t } from "./i18n";
 import { pollTtsStatus, setTtsLanguage } from "./brain/platform/webspeech";
 
 // Section name (as JARVIS says it) → panels-state key. Module-scope constant —
@@ -72,11 +72,11 @@ function ClarifyPrompt({ request, onRespond }) {
   const submit = () => onRespond(request.id, answer.trim(), request.taskId);
   return (
     <div className="perm-overlay">
-      <div className="perm-dialog" role="alertdialog" aria-label="JARVIS needs your input">
+      <div className="perm-dialog" role="alertdialog" aria-label={t("Jirius needs your input")}>
         <div className="perm-icon">
           <Icon name="help" size={26} />
         </div>
-        <div className="perm-kicker">JARVIS needs an answer</div>
+        <div className="perm-kicker">{t("Jirius needs an answer")}</div>
         <div className="perm-desc">{request.question}</div>
         <input
           className="clarify-input"
@@ -86,14 +86,14 @@ function ClarifyPrompt({ request, onRespond }) {
           onKeyDown={(e) => {
             if (e.key === "Enter" && answer.trim()) submit();
           }}
-          placeholder="Type your answer…"
+          placeholder={t("Type your answer…")}
         />
         <div className="perm-actions">
           <button className="perm-deny" onClick={() => onRespond(request.id, "", request.taskId)}>
-            Skip
+            {t("Skip")}
           </button>
           <button className="perm-approve" disabled={!answer.trim()} onClick={submit}>
-            Send
+            {t("Send")}
           </button>
         </div>
       </div>
@@ -961,14 +961,14 @@ export default function App() {
       cameraActive={gestures.status.running}
     />
   ) : (
-    <div className="tb" role="toolbar" aria-label="Quick controls">
-      <div className="tb-group" role="group" aria-label="Voice">
+    <div className="tb" role="toolbar" aria-label={t("Quick controls")}>
+      <div className="tb-group" role="group" aria-label={t("Voice")}>
         {/* Tap-to-cut: the phone has the STOP pill and the orb for this. */}
         {status === "speaking" && !IS_MOBILE && (
           <button
             className="hud-fixed-btn hud-fixed-btn--silence"
-            aria-label="Stop speaking now"
-            title="Stop speaking now"
+            aria-label={t("Stop speaking now")}
+            title={t("Stop speaking now")}
             onClick={stopSpeech}
           >
             <Icon name="stop" />
@@ -977,8 +977,8 @@ export default function App() {
         {/* Persistent mute toggle: keeps speech off (text still shows) until untoggled */}
         <button
           className={`hud-fixed-btn ${muted ? "hud-fixed-btn--muted" : ""}`}
-          aria-label={muted ? "Unmute JARVIS" : "Mute JARVIS (text only)"}
-          title={muted ? "Muted: replies show as text. Tap to unmute" : "Mute JARVIS (text only)"}
+          aria-label={muted ? t("Unmute Jirius") : t("Mute Jirius (text only)")}
+          title={muted ? t("Muted: replies show as text. Tap to unmute") : t("Mute Jirius (text only)")}
           aria-pressed={muted}
           onClick={() => setMute(!muted)}
         >
@@ -988,11 +988,11 @@ export default function App() {
         {!IS_MOBILE && (
           <button
             className={`hud-fixed-btn ${conversationMode ? "hud-fixed-btn--listening" : ""}`}
-            aria-label="Conversation mode"
+            aria-label={t("Conversation mode")}
             title={
               conversationMode
-                ? "Conversation mode is on"
-                : "Conversation mode: short, natural replies"
+                ? t("Conversation mode is on")
+                : t("Conversation mode: short, natural replies")
             }
             aria-pressed={conversationMode}
             onClick={() => setConversationModeOn(!conversationMode)}
@@ -1001,16 +1001,16 @@ export default function App() {
           </button>
         )}
       </div>
-      <div className="tb-group" role="group" aria-label="Tasks and your PC">
+      <div className="tb-group" role="group" aria-label={t("Tasks and your PC")}>
         {/* JARVIS's own web browser: open / close */}
         {browserState.available && (
           <button
             className={`hud-fixed-btn ${browserState.open ? "hud-fixed-btn--armed" : ""}`}
-            aria-label="JARVIS's web browser"
+            aria-label={t("Jirius's web browser")}
             title={
               browserState.open
-                ? "JARVIS's browser is open — tap to close it"
-                : "Open JARVIS's web browser"
+                ? t("Jirius's browser is open — tap to close it")
+                : t("Open Jirius's web browser")
             }
             aria-pressed={browserState.open}
             onClick={() => setBrowserOpen(!browserState.open)}
@@ -1020,9 +1020,11 @@ export default function App() {
         )}
         <button
           className={`hud-fixed-btn ${anyTaskActive ? "hud-fixed-btn--busy" : ""}`}
-          aria-label={anyTaskActive ? "Tasks, one running" : "Tasks"}
+          aria-label={anyTaskActive ? t("Tasks, one running") : t("Tasks")}
           title={
-            anyTaskActive ? "A task is running — see its steps" : "Tasks: steps and screenshots"
+            anyTaskActive
+              ? t("A task is running — see its steps")
+              : t("Tasks: steps and screenshots")
           }
           aria-pressed={activityOpen}
           onClick={() => setActivityOpen(true)}
@@ -1033,13 +1035,13 @@ export default function App() {
         {IS_MOBILE && (
           <button
             className={`hud-fixed-btn ${pcState === "online" ? "hud-fixed-btn--armed" : ""}`}
-            aria-label="Your PC and TV"
+            aria-label={t("Your PC and TV")}
             title={
               pcState === "online"
-                ? "Remote PC online (tap to manage)"
+                ? t("Remote PC online (tap to manage)")
                 : pcConfig
-                  ? `Remote PC ${pcState}`
-                  : "Pair a Windows PC or set up your TV"
+                  ? t("Remote PC {state}", { state: pcState })
+                  : t("Pair a Windows PC or set up your TV")
             }
             aria-pressed={remoteOpen}
             onClick={() => setRemoteOpen(true)}
@@ -1048,38 +1050,38 @@ export default function App() {
           </button>
         )}
       </div>
-      <div className="tb-group" role="group" aria-label="App">
+      <div className="tb-group" role="group" aria-label={t("App")}>
         <button
           className="hud-fixed-btn"
-          aria-label="Command palette"
-          title="Search menus, settings and actions"
+          aria-label={t("Command palette")}
+          title={t("Search menus, settings and actions")}
           onClick={() => setPaletteOpen(true)}
         >
           <Icon name="search" />
         </button>
         <button
           className="hud-fixed-btn"
-          aria-label="Customize the home screen"
-          title="Customize the home screen"
+          aria-label={t("Customize the home screen")}
+          title={t("Customize the home screen")}
           onClick={() => setCustomizeOpen(true)}
         >
           <Icon name="palette" />
         </button>
         <button
           className="hud-fixed-btn"
-          aria-label="Settings"
-          title="Settings"
+          aria-label={t("Settings")}
+          title={t("Settings")}
           onClick={() => openSettings()}
         >
           <Icon name="settings" />
         </button>
         <button
           className="hud-fixed-btn"
-          aria-label={IS_MOBILE ? "Device" : "Power options"}
+          aria-label={IS_MOBILE ? t("Device") : t("Power options")}
           title={
             IS_MOBILE
-              ? "Device: Wi-Fi, sound, battery, app control"
-              : "Power: lock, sleep, restart…"
+              ? t("Device: Wi-Fi, sound, battery, app control")
+              : t("Power: lock, sleep, restart…")
           }
           onClick={() => setPowerOpen(true)}
         >
@@ -1179,9 +1181,9 @@ export default function App() {
               {controlState.armed && (
                 <div className="hud-armed-banner hud-armed-banner--control">
                   <span className="hud-armed-dot" />
-                  <span>⌨ JARVIS IS CONTROLLING YOUR MOUSE &amp; KEYBOARD</span>
+                  <span>{t("⌨ Jirius is controlling your mouse & keyboard")}</span>
                   <button className="hud-armed-disarm hud-armed-disarm--stop" onClick={stopControl}>
-                    STOP
+                    {t("STOP")}
                   </button>
                 </div>
               )}
@@ -1189,17 +1191,18 @@ export default function App() {
                 <div className="hud-armed-banner">
                   <span className="hud-armed-dot" />
                   <span>
-                    BROWSER · {browserState.title || browserState.url || "ready"} · panel on the
-                    right
+                    {t("BROWSER · {title} · panel on the right", {
+                      title: browserState.title || browserState.url || t("ready"),
+                    })}
                   </span>
                   <button className="hud-armed-disarm" onClick={() => setBrowserOpen(false)}>
-                    CLOSE
+                    {t("CLOSE")}
                   </button>
                 </div>
               )}
               {!isConnected && !exploring && (
                 <div className="hud-offline">
-                  ⚠ CORE OFFLINE — start <code>python main.py</code> in{" "}
+                  {t("⚠ CORE OFFLINE — start")} <code>python main.py</code> {t("in")}{" "}
                   <code>jarvis-studio-backend/</code>
                 </div>
               )}
@@ -1218,7 +1221,7 @@ export default function App() {
           <div className="phone-control-banner">
             <span className="pcb-label">
               <Icon name={anyTaskActive ? taskBanner[0] : "volume"} size={15} />
-              {anyTaskActive ? taskBanner[1] : "Speaking"}
+              {anyTaskActive ? taskBanner[1] : t("Speaking")}
             </span>
             <button
               className="pcb-stop"
@@ -1227,9 +1230,9 @@ export default function App() {
                 else stopPhoneTask();
                 stopSpeech();
               }}
-              aria-label="Stop"
+              aria-label={t("Stop")}
             >
-              STOP
+              {t("STOP")}
             </button>
           </div>
         )}
@@ -1247,7 +1250,7 @@ export default function App() {
                     {w.action.label}
                   </button>
                 )}
-                <button aria-label="Dismiss" onClick={() => dismissWarning(w.id)}>
+                <button aria-label={t("Dismiss")} onClick={() => dismissWarning(w.id)}>
                   <Icon name="close" size={14} />
                 </button>
               </div>
@@ -1446,13 +1449,13 @@ export default function App() {
       )}
       {permissionRequest && (
         <div className="perm-overlay">
-          <div className="perm-dialog" role="alertdialog" aria-label="Permission required">
+          <div className="perm-dialog" role="alertdialog" aria-label={t("Permission required")}>
             <div className="perm-icon">
               <Icon name="alert" size={26} />
             </div>
-            <div className="perm-kicker">Needs your approval</div>
+            <div className="perm-kicker">{t("Needs your approval")}</div>
             <div className="perm-desc">
-              JARVIS wants to <strong>{permissionRequest.description}</strong>.
+              {t("Jirius wants to")} <strong>{permissionRequest.description}</strong>{t(".")}
             </div>
             {/* The v2 protocol accepts an exact signed approval from the task's
                 own source device (aura main.py handle_task_approval), verified
@@ -1463,19 +1466,19 @@ export default function App() {
                 shows a prompt for phone-submitted tasks.) */}
             {
               <>
-                <div className="perm-sub">This action needs your explicit approval.</div>
+                <div className="perm-sub">{t("This action needs your explicit approval.")}</div>
                 <div className="perm-actions">
                   <button
                     className="perm-deny"
                     onClick={() => respondPermission(permissionRequest.id, false)}
                   >
-                    Deny
+                    {t("Deny")}
                   </button>
                   <button
                     className="perm-approve"
                     onClick={() => respondPermission(permissionRequest.id, true)}
                   >
-                    Approve
+                    {t("Approve")}
                   </button>
                 </div>
               </>
@@ -1497,26 +1500,26 @@ export default function App() {
           <div
             className="perm-dialog"
             role="alertdialog"
-            aria-label={phoneApproval.action === "call" ? "Confirm call" : "Confirm message"}
+            aria-label={phoneApproval.action === "call" ? t("Confirm call") : t("Confirm message")}
           >
             <div className="perm-icon">
               <Icon name={phoneApproval.action === "call" ? "phone" : "message"} size={26} />
             </div>
             <div className="perm-desc">
               {phoneApproval.action === "message"
-                ? "Send to "
+                ? t("Send to ")
                 : phoneApproval.reason.startsWith("video")
-                  ? "Video call "
-                  : "Call "}
+                  ? t("Video call ")
+                  : t("Call ")}
               <strong>{phoneApproval.target}</strong>?
             </div>
             {phoneApproval.text && <div className="perm-quote">“{phoneApproval.text}”</div>}
             <div className="perm-actions">
               <button className="perm-deny" onClick={() => resolvePhoneApproval("deny")}>
-                Cancel
+                {t("Cancel")}
               </button>
               <button className="perm-approve" onClick={() => resolvePhoneApproval("allow")}>
-                {phoneApproval.action === "call" ? "Call" : "Send"}
+                {phoneApproval.action === "call" ? t("Call") : t("Send")}
               </button>
             </div>
           </div>
@@ -1524,27 +1527,27 @@ export default function App() {
       ) : (
         phoneApproval && (
           <div className="perm-overlay">
-            <div className="perm-dialog" role="alertdialog" aria-label="Action approval required">
+            <div className="perm-dialog" role="alertdialog" aria-label={t("Action approval required")}>
               <div className="perm-icon">
                 <Icon name={phoneApproval.risk === "R3" ? "shield" : "alert"} size={26} />
               </div>
               <div className="perm-kicker">
-                {phoneApproval.risk === "R3" ? "Critical action" : "Confirm this action"}
+                {phoneApproval.risk === "R3" ? t("Critical action") : t("Confirm this action")}
               </div>
               <div className="perm-desc">
-                JARVIS wants to <strong>{phoneApproval.reason}</strong>.
+                {t("Jirius wants to")} <strong>{phoneApproval.reason}</strong>{t(".")}
               </div>
               <div className="perm-sub">
                 {phoneApproval.risk === "R3"
-                  ? "This can move money, change credentials, or delete things. Approve only if you asked for it."
-                  : "This has an effect outside the phone (sending, sharing, posting or calling)."}
+                  ? t("This can move money, change credentials, or delete things. Approve only if you asked for it.")
+                  : t("This has an effect outside the phone (sending, sharing, posting or calling).")}
               </div>
               <div className="perm-actions">
                 <button className="perm-deny" onClick={() => resolvePhoneApproval("deny")}>
                   Deny
                 </button>
                 <button className="perm-approve" onClick={() => resolvePhoneApproval("allow")}>
-                  Allow once
+                  {t("Allow once")}
                 </button>
               </div>
               {/* Never offered for R3 — a payment/credential/deletion step re-asks
@@ -1555,7 +1558,7 @@ export default function App() {
                     className="perm-approve"
                     onClick={() => resolvePhoneApproval("allow_task")}
                   >
-                    Allow for this task
+                    {t("Allow for this task")}
                   </button>
                 </div>
               )}

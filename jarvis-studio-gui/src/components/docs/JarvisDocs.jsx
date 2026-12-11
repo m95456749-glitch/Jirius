@@ -7,6 +7,7 @@ import Icon from "../Icon";
 import { DocumentView } from "../Markdown";
 import { DOC_SECTIONS, docById, searchDocs } from "./docsContent";
 import "../artifacts.css";
+import { t } from "../../i18n";
 import "./docs.css";
 
 function ArticleRow({ article, onOpen }) {
@@ -40,7 +41,7 @@ export default function JarvisDocs({ open, onClose, onTry }) {
         title={article.title}
         onClose={close}
         onBack={() => setArticleId(null)}
-        backLabel="Docs"
+        backLabel={t("Docs")}
         className="docs-sheet"
       >
         <div className="sp-page docs-article">
@@ -50,13 +51,13 @@ export default function JarvisDocs({ open, onClose, onTry }) {
           </p>
           <DocumentView text={article.body} />
           {article.tryIt?.length > 0 && onTry && (
-            <Group title="Try it">
+            <Group title={t("Try it")}>
               {article.tryIt.map((text) => (
                 <ActionRow
                   key={text}
                   icon="play"
                   title={`“${text}”`}
-                  desc="Ask JARVIS now"
+                  desc={t("Ask Jirius now")}
                   onClick={() => {
                     close();
                     onTry(text);
@@ -66,7 +67,7 @@ export default function JarvisDocs({ open, onClose, onTry }) {
             </Group>
           )}
           {article.related?.length > 0 && (
-            <Group title="Related">
+            <Group title={t("Related")}>
               {article.related
                 .map(docById)
                 .filter(Boolean)
@@ -84,8 +85,8 @@ export default function JarvisDocs({ open, onClose, onTry }) {
     <Sheet
       key="index"
       open
-      title="JARVIS Docs"
-      sub="How to use everything JARVIS can do"
+      title={t("Jirius Docs")}
+      sub={t("How to use everything Jirius can do")}
       onClose={close}
       className="docs-sheet"
     >
@@ -96,15 +97,15 @@ export default function JarvisDocs({ open, onClose, onTry }) {
             type="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search the docs…"
-            aria-label="Search the docs"
+            placeholder={t("Search the docs…")}
+            aria-label={t("Search the docs")}
           />
         </label>
         {results && results.length === 0 && (
-          <p className="sp-none">Nothing in the docs matches “{query}”. Try fewer words.</p>
+          <p className="sp-none">{t("Nothing in the docs matches “{query}”. Try fewer words.", { query })}</p>
         )}
         {results && results.length > 0 && (
-          <Group title={results.length === 1 ? "1 topic" : `${results.length} topics`}>
+          <Group title={t("{n} topics", { n: results.length })}>
             {results.map((a) => (
               <ArticleRow key={a.id} article={a} onOpen={setArticleId} />
             ))}

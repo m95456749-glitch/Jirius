@@ -6,6 +6,7 @@ import { useEffect, useRef, useMemo, useState } from "react";
 import { useWebSocket } from "../hooks/useWebSocket";
 import { stepIcon } from "../hooks/agentActivity";
 import { PANEL_W } from "./browserPanelWindow";
+import { t } from "../i18n";
 import "./browser-panel.css";
 
 // Collapsed ("minimized") footprint — a compact status bar pinned to the
@@ -13,6 +14,7 @@ import "./browser-panel.css";
 const MIN_W = 250;
 const MIN_H = 52;
 
+// The pill label follows the language, so it is translated at render.
 const STATUS_PILL = {
   running: { label: "EXECUTING", cls: "bp-pill--run" },
   done: { label: "COMPLETE", cls: "bp-pill--ok" },
@@ -151,15 +153,15 @@ export default function BrowserPanel() {
                 ◆
               </span>
             </div>
-            <span className="bp-min-title">JARVIS</span>
+            <span className="bp-min-title">{t("Jirius")}</span>
           </div>
           <div className="bp-hdr-actions">
-            <span className={`bp-pill ${pill.cls}`}>{pill.label}</span>
+            <span className={`bp-pill ${pill.cls}`}>{t(pill.label)}</span>
             {busy && (
               <button
                 className="bp-icon-btn bp-icon-btn--stop"
-                title="Stop"
-                aria-label="Stop"
+                title={t("Stop")}
+                aria-label={t("Stop")}
                 onClick={stopSpeech}
               >
                 ■
@@ -167,8 +169,8 @@ export default function BrowserPanel() {
             )}
             <button
               className="bp-icon-btn"
-              title="Expand panel"
-              aria-label="Expand panel"
+              title={t("Expand panel")}
+              aria-label={t("Expand panel")}
               onClick={() => setMinimized(false)}
             >
               ⤢
@@ -199,17 +201,17 @@ export default function BrowserPanel() {
             </span>
           </div>
           <div className="bp-title-block">
-            <span className="bp-title">JARVIS</span>
-            <span className="bp-subtitle">Browser control</span>
+            <span className="bp-title">{t("Jirius")}</span>
+            <span className="bp-subtitle">{t("Browser control")}</span>
           </div>
         </div>
         <div className="bp-hdr-actions">
-          <span className={`bp-pill ${pill.cls}`}>{pill.label}</span>
+          <span className={`bp-pill ${pill.cls}`}>{t(pill.label)}</span>
           {busy && (
             <button
               className="bp-icon-btn bp-icon-btn--stop"
-              title="Stop"
-              aria-label="Stop"
+              title={t("Stop")}
+              aria-label={t("Stop")}
               onClick={stopSpeech}
             >
               ■
@@ -217,16 +219,16 @@ export default function BrowserPanel() {
           )}
           <button
             className="bp-icon-btn"
-            title="Minimize panel"
-            aria-label="Minimize panel"
+            title={t("Minimize panel")}
+            aria-label={t("Minimize panel")}
             onClick={() => setMinimized(true)}
           >
             —
           </button>
           <button
             className="bp-icon-btn"
-            title="Close browser"
-            aria-label="Close browser"
+            title={t("Close browser")}
+            aria-label={t("Close browser")}
             onClick={() => setBrowserOpen(false)}
           >
             ✕
@@ -244,9 +246,9 @@ export default function BrowserPanel() {
       )}
 
       <div className="bp-page">
-        <div className="bp-page-label">Current mission</div>
+        <div className="bp-page-label">{t("Current mission")}</div>
         <div className="bp-goal">
-          {task?.goal || browserState.title || "Ready when you are, sir."}
+          {task?.goal || browserState.title || t("Ready when you are.")}
         </div>
         {(browserState.url || browserState.title) && (
           <div className="bp-url" title={browserState.url}>
@@ -258,18 +260,18 @@ export default function BrowserPanel() {
       {lastShot?.image && (
         <div className="bp-preview">
           <div className="bp-preview-frame">
-            <span className="bp-preview-label">Live view</span>
-            <img src={lastShot.image} alt="Current page" />
+            <span className="bp-preview-label">{t("Live view")}</span>
+            <img src={lastShot.image} alt={t("Current page")} />
           </div>
         </div>
       )}
 
       <div className="bp-steps" ref={stepsRef} aria-live="polite">
-        {stepRows.length > 0 && <div className="bp-steps-label">Activity log</div>}
+        {stepRows.length > 0 && <div className="bp-steps-label">{t("Activity log")}</div>}
         {steps.length === 0 && visible && (
           <div className="bp-step bp-step--muted">
             <span className="bp-step-ico">⏳</span>
-            <span className="bp-step-txt">Watching the page…</span>
+            <span className="bp-step-txt">{t("Watching the page…")}</span>
           </div>
         )}
         {stepRows.map((it, i) => (
@@ -281,13 +283,13 @@ export default function BrowserPanel() {
         {runningBrowser && (
           <div className="bp-step bp-step--live">
             <span className="bp-step-ico">⏳</span>
-            <span className="bp-step-txt">Working…</span>
+            <span className="bp-step-txt">{t("Working…")}</span>
           </div>
         )}
         {!runningBrowser && status === "thinking" && (
           <div className="bp-step bp-step--live">
             <span className="bp-step-ico">⏳</span>
-            <span className="bp-step-txt">Thinking…</span>
+            <span className="bp-step-txt">{t("Thinking…")}</span>
           </div>
         )}
         {task?.summary && task.status !== "running" && (
@@ -300,17 +302,16 @@ export default function BrowserPanel() {
           <input
             type="text"
             className="bp-cmd-input"
-            placeholder="Give a new command or interrupt..."
+            placeholder={t("Give a new command or interrupt…")}
             value={cmdText}
             onChange={(e) => setCmdText(e.target.value)}
           />
-          <button type="submit" className="bp-cmd-submit" title="Send Command">
+          <button type="submit" className="bp-cmd-submit" title={t("Send Command")}>
             ➤
           </button>
         </form>
         <div className="bp-foot-text">
-          JARVIS pauses for your approval before anything destructive. This panel is read-only —
-          what it did and saw.
+          {t("Jirius pauses for your approval before anything destructive. This panel is read-only — what it did and saw.")}
         </div>
       </footer>
     </div>

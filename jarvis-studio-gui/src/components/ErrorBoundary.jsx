@@ -3,6 +3,7 @@
 // screen. Class component because React only supports error boundaries via
 // getDerivedStateFromError/componentDidCatch — there's no hook equivalent.
 import { Component } from "react";
+import { t } from "../i18n";
 
 export default class ErrorBoundary extends Component {
   state = { error: null };
@@ -21,12 +22,12 @@ export default class ErrorBoundary extends Component {
         <div className="crash-guard">
           <div className="crash-guard-box">
             <div className="crash-guard-ico">⚠</div>
-            <div className="crash-guard-title">Something went wrong</div>
+            <div className="crash-guard-title">{t("Something went wrong")}</div>
             <div className="crash-guard-msg">
-              {this.state.error?.message || "An unexpected error occurred."}
+              {this.state.error?.message || t("An unexpected error occurred.")}
             </div>
             <button className="crash-guard-btn" onClick={() => this.setState({ error: null })}>
-              Try again
+              {t("Try again")}
             </button>
           </div>
         </div>

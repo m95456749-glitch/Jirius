@@ -1,6 +1,7 @@
 import { lazy, Suspense, useState } from "react";
 import ModalPanel from "./ModalPanel";
 import Sheet, { ActionRow, Field, Group, More, Warn } from "./Sheet";
+import { t } from "../i18n";
 
 // jsQR is ~127 kB and is only reachable once the user actually taps "scan" during
 // pairing — a one-time action most sessions never perform. Loading it on demand
@@ -24,6 +25,7 @@ const QrScanner = lazy(() => import("./QrScanner"));
  */
 
 // tone = the readout lamp (sp-readout--on/off/warn).
+// Labels follow the language, so they are translated at render.
 const STATE_META = {
   idle: { label: "Not paired", tone: "off" },
   connecting: { label: "Connecting…", tone: "off" },
@@ -81,7 +83,7 @@ export default function MobileRemotePC({
       parsed = JSON.parse(text);
     } catch {
       setScanError(
-        "That QR code isn't a JARVIS pairing code — try the one shown in the JARVIS window.",
+        t("That QR code isn't a Jirius pairing code — try the one shown in the Jirius window."),
       );
       return;
     }
@@ -103,7 +105,7 @@ export default function MobileRemotePC({
       expiresAt * 1000 <= Date.now() ||
       !scopes.includes("tasks")
     ) {
-      setScanError("That QR code is missing the PC address or pairing code — try again.");
+      setScanError(t("That QR code is missing the PC address or pairing code — try again."));
       return;
     }
     setScanError("");
@@ -125,7 +127,7 @@ export default function MobileRemotePC({
   const confirmPin = () => {
     const clean = pin.replace(/\D/g, "");
     if (clean.length !== 6) {
-      setScanError("Enter the 6-digit PIN shown on your PC.");
+      setScanError(t("Enter the 6-digit PIN shown on your PC."));
       return;
     }
     setScanError("");
@@ -136,7 +138,7 @@ export default function MobileRemotePC({
 
   if (scanning) {
     return (
-      <Suspense fallback={<ModalPanel title="Scan the QR code">Starting the camera…</ModalPanel>}>
+      <Suspense fallback={<ModalPanel title={t("Scan the QR code")}>{t("Starting the camera…")}</ModalPanel>}>
         <QrScanner onResult={handleScanned} onCancel={() => setScanning(false)} />
       </Suspense>
     );
@@ -147,16 +149,15 @@ export default function MobileRemotePC({
     return (
       <Sheet
         open
-        title="Enter pairing PIN"
+        title={t("Enter pairing PIN")}
         onClose={onClose}
         onBack={() => setPendingPair(null)}
-        backLabel="Remote PC & TV"
+        backLabel={t("Remote PC & TV")}
       >
         <div className="sp-sheet">
-          <h2 className="sp-page-title">Enter the PIN</h2>
+          <h2 className="sp-page-title">{t("Enter the PIN")}</h2>
           <p className="sp-lede">
-            Your PC shows a 6-digit PIN next to the code you just scanned. It expires in about two
-            minutes.
+            {t("Your PC shows a 6-digit PIN next to the code you just scanned. It expires in about two minutes.")}
           </p>
           <Group>
             <div className="sp-field">
@@ -167,7 +168,7 @@ export default function MobileRemotePC({
                 autoComplete="one-time-code"
                 maxLength={6}
                 placeholder="123456"
-                aria-label="Pairing PIN"
+                aria-label={t("Pairing PIN")}
                 value={pin}
                 onChange={(e) => setPin(e.target.value.replace(/\D/g, "").slice(0, 6))}
                 onKeyDown={(e) => e.key === "Enter" && ready && confirmPin()}
@@ -181,7 +182,7 @@ export default function MobileRemotePC({
             disabled={!ready}
             onClick={confirmPin}
           >
-            Pair this PC
+            {t("Pair this PC")}
           </button>
         </div>
       </Sheet>
@@ -190,29 +191,28 @@ export default function MobileRemotePC({
 
   const address = paired ? `${pcConfig.host}:${pcConfig.port || 8765}` : "";
   return (
-    <Sheet open title="Remote PC & TV" onClose={onClose}>
+    <Sheet open title={t("Remote PC & TV")} onClose={onClose}>
       <div className="sp-sheet">
         <p className="sp-lede">
-          Hand whole tasks to your Windows PC, and control an Android TV on this Wi-Fi, from here or
-          by voice.
+          {t("Hand whole tasks to your Windows PC, and control an Android TV on this Wi-Fi, from here or by voice.")}
         </p>
 
-        <Group title="PC">
+        <Group title={t("PC")}>
           <div className="sp-field sp-row">
             <span className="rpc-name">
-              <span className="sp-label">{paired ? "Windows PC" : "No PC paired"}</span>
+              <span className="sp-label">{paired ? t("Windows PC") : t("No PC paired")}</span>
               {paired && <span className="sp-desc sp-mono">{address}</span>}
             </span>
-            {paired && <span className={`sp-readout sp-readout--${meta.tone}`}>{meta.label}</span>}
+            {paired && <span className={`sp-readout sp-readout--${meta.tone}`}>{t(meta.label)}</span>}
           </div>
           {paired && (
             <ActionRow
               icon="monitor"
-              title="View and control the screen"
+              title={t("View and control the screen")}
               desc={
                 online
-                  ? "Live screen, with control approved on this phone."
-                  : "Available once the PC is online."
+                  ? t("Live screen, with control approved on this phone.")
+                  : t("Available once the PC is online.")
               }
               disabled={!online}
               onClick={onViewScreen}
@@ -221,21 +221,21 @@ export default function MobileRemotePC({
           {paired && onSendTask && (
             <ActionRow
               icon="camera"
-              title="Get a screenshot"
-              desc="Approve the capture on this phone. The image appears in chat."
+              title={t("Get a screenshot")}
+              desc={t("Approve the capture on this phone. The image appears in chat.")}
               disabled={taskBusy || pcState === "unauthorized"}
               onClick={() => onSendTask("take a screenshot")}
             />
           )}
           {paired && onSendTask && (
             <Field
-              label="Send a task to your PC"
+              label={t("Send a task to your PC")}
               hint={
                 pcState === "unauthorized"
-                  ? "Scan a fresh pairing code to reconnect this phone."
+                  ? t("Scan a fresh pairing code to reconnect this phone.")
                   : online
-                    ? "Confirm on this phone when asked. Progress and the result appear in chat."
-                    : "JARVIS will try to reconnect before sending. Keep the PC and Tailscale on."
+                    ? t("Confirm on this phone when asked. Progress and the result appear in chat.")
+                    : t("Jirius will try to reconnect before sending. Keep the PC and Tailscale on.")
               }
             >
               <form onSubmit={(event) => {
@@ -247,23 +247,23 @@ export default function MobileRemotePC({
                   rows={3}
                   value={task}
                   onChange={(event) => setTask(event.target.value)}
-                  placeholder="Open Notepad and write a shopping list"
-                  aria-label="Task for your Windows PC"
+                  placeholder={t("Open Notepad and write a shopping list")}
+                  aria-label={t("Task for your Windows PC")}
                 />
                 <button
                   type="submit"
                   className="sp-btn"
                   disabled={!task.trim() || taskBusy || pcState === "unauthorized"}
                 >
-                  {taskBusy ? "Finish the current request first" : "Send to PC"}
+                  {taskBusy ? t("Finish the current request first") : t("Send to PC")}
                 </button>
               </form>
             </Field>
           )}
           <ActionRow
             icon="camera"
-            title={paired ? "Scan a new pairing code" : "Scan the code on your PC"}
-            desc="On the PC: JARVIS, Settings, Remote Access."
+            title={paired ? t("Scan a new pairing code") : t("Scan the code on your PC")}
+            desc={t("On the PC: Jirius, Settings, Remote Access.")}
             onClick={() => {
               setScanError("");
               setScanning(true);
@@ -275,12 +275,10 @@ export default function MobileRemotePC({
             </div>
           )}
           <div className="sp-field">
-            <More label="How pairing works">
-              The code carries the PC&apos;s address and an expiring identity challenge, never a
-              password. When Tailscale is set up it includes that address too, so JARVIS reaches the
-              PC from any network. Keep Tailscale connected on both devices.
+            <More label={t("How pairing works")}>
+              {t("The code carries the PC's address and an expiring identity challenge, never a password. When Tailscale is set up it includes that address too, so Jirius reaches the PC from any network. Keep Tailscale connected on both devices.")}
               {paired && pcConfig.hostFingerprint && (
-                <> This PC&apos;s identity: {pcConfig.hostFingerprint.slice(0, 24)}…</>
+                <> {t("This PC's identity: {f}", { f: pcConfig.hostFingerprint.slice(0, 24) })}…</>
               )}
             </More>
           </div>
@@ -296,21 +294,21 @@ export default function MobileRemotePC({
             }}
             onBlur={() => setConfirmUnpair(false)}
           >
-            {confirmUnpair ? "Tap again to unpair" : "Unpair this PC"}
+            {confirmUnpair ? t("Tap again to unpair") : t("Unpair this PC")}
           </button>
         )}
 
         {/* The user's TV — network ADB from this phone; nothing is installed on the TV. */}
-        <Group title="TV">
+        <Group title={t("TV")}>
           <div className="sp-field sp-row">
             <span className="sp-label">
-              {tvConfig ? tvConfig.model || "Android TV" : "No TV set up"}
+              {tvConfig ? tvConfig.model || t("Android TV") : t("No TV set up")}
             </span>
             {tvConfig && <span className="sp-readout sp-readout--on">{tvConfig.host}</span>}
           </div>
           <Field
-            label="TV's IP address"
-            hint="On the TV: Settings, Network shows it. Two routers at home? Add the TV's Tailscale address after a comma; JARVIS uses whichever answers."
+            label={t("TV's IP address")}
+            hint={t("On the TV: Settings, Network shows it. Two routers at home? Add the TV's Tailscale address after a comma; Jirius uses whichever answers.")}
           >
             <div className="sp-inline">
               <input
@@ -318,7 +316,7 @@ export default function MobileRemotePC({
                 type="text"
                 inputMode="text"
                 placeholder="192.168.0.50"
-                aria-label="TV's IP address"
+                aria-label={t("TV's IP address")}
                 value={tvHost}
                 onChange={(e) => setTvHost(e.target.value.trim())}
               />
@@ -328,14 +326,14 @@ export default function MobileRemotePC({
                 disabled={tvBusy || !tvHost}
                 onClick={connectTv}
               >
-                {tvBusy ? "Waiting…" : tvConfig ? "Reconnect" : "Connect"}
+                {tvBusy ? t("Waiting…") : tvConfig ? t("Reconnect") : t("Connect")}
               </button>
             </div>
           </Field>
           {tvBusy && (
             <div className="sp-field">
               <span className="sp-desc">
-                If the TV asks “Allow USB debugging?”, tick Always allow and press OK.
+                {t("If the TV asks “Allow USB debugging?”, tick Always allow and press OK.")}
               </span>
             </div>
           )}
@@ -347,9 +345,8 @@ export default function MobileRemotePC({
             </div>
           )}
           <div className="sp-field">
-            <More label="First time on this TV">
-              On the TV: Settings, Device Preferences, About. Click Build 7 times, then turn on USB
-              debugging in Developer options. Then enter its IP above and tap Connect.
+            <More label={t("First time on this TV")}>
+              {t("On the TV: Settings, Device Preferences, About. Click Build 7 times, then turn on USB debugging in Developer options. Then enter its IP above and tap Connect.")}
             </More>
           </div>
         </Group>
@@ -362,7 +359,7 @@ export default function MobileRemotePC({
               setTvResult(null);
             }}
           >
-            Forget this TV
+            {t("Forget this TV")}
           </button>
         )}
       </div>

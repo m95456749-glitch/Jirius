@@ -1,5 +1,6 @@
 import { useEffect, useRef, useCallback } from "react";
 import { useWebSocket } from "./hooks/useWebSocket";
+import { t } from "./i18n";
 import "./overlay.css";
 
 // Window frames the zoom-scaled pill (120px design × 0.8 ≈ 96px) with margin for
@@ -57,6 +58,7 @@ function shouldShow(activeApp, overlay) {
   return true;
 }
 
+// The pill label follows the language, so it is translated at render.
 const STATE_LABEL = {
   idle: "STANDBY",
   listening: "LISTENING",
@@ -245,24 +247,24 @@ export default function Overlay() {
           className="perm-card"
           style={{ color: accent, "--pill-rgb": accentRgb }}
           role="alertdialog"
-          aria-label="Permission required"
+          aria-label={t("Permission required")}
         >
-          <div className="perm-card-kicker">⚠ JARVIS — AUTHORISATION REQUIRED</div>
+          <div className="perm-card-kicker">{t("⚠ Jirius — authorisation required")}</div>
           <div className="perm-card-desc">
-            Wants to <strong>{permissionRequest.description}</strong>
+            {t("Wants to")} <strong>{permissionRequest.description}</strong>
           </div>
           <div className="perm-card-actions">
             <button
               className="perm-card-btn perm-card-btn--deny"
               onClick={() => respondPermission(permissionRequest.id, false)}
             >
-              DENY
+              {t("DENY")}
             </button>
             <button
               className="perm-card-btn perm-card-btn--approve"
               onClick={() => respondPermission(permissionRequest.id, true)}
             >
-              APPROVE
+              {t("APPROVE")}
             </button>
           </div>
         </div>
@@ -275,7 +277,7 @@ export default function Overlay() {
       <div
         className={`pill pill--${displayStatus}${busy ? " is-busy" : ""}`}
         style={{ color: accent, "--pill-rgb": accentRgb }}
-        title={busy ? displayStatus : "Tap to talk to JARVIS"}
+        title={busy ? displayStatus : t("Tap to talk to Jirius")}
         onClick={busy ? undefined : handleListen}
       >
         <div className="pill-face">
@@ -285,21 +287,21 @@ export default function Overlay() {
 
           {displayStatus === "idle" && (
             <div className="pill-brand" aria-hidden="true">
-              JARVIS
+              {t("Jirius")}
             </div>
           )}
 
           <div className="pill-state" aria-live="polite">
             <span className="pill-state-dot" />
-            <span>{STATE_LABEL[displayStatus] || String(displayStatus).toUpperCase()}</span>
+            <span>{t(STATE_LABEL[displayStatus] || String(displayStatus).toUpperCase())}</span>
           </div>
 
           {displayStatus === "listening" && (
             <div className="pill-listen-controls">
               <button
                 className="pill-action pill-action--cancel"
-                title="Cancel listening"
-                aria-label="Cancel listening"
+                title={t("Cancel listening")}
+                aria-label={t("Cancel listening")}
                 onClick={handleStop}
               >
                 x
@@ -309,8 +311,8 @@ export default function Overlay() {
               </div>
               <button
                 className="pill-action pill-action--ok"
-                title="Done — process now"
-                aria-label="Finish listening"
+                title={t("Done — process now")}
+                aria-label={t("Finish listening")}
                 onClick={handleCommit}
               />
             </div>
@@ -323,7 +325,7 @@ export default function Overlay() {
           )}
 
           {busy && displayStatus !== "listening" && (
-            <button className="pill-stop" title="Stop" aria-label="Stop" onClick={handleStop}>
+            <button className="pill-stop" title={t("Stop")} aria-label={t("Stop")} onClick={handleStop}>
               x
             </button>
           )}
