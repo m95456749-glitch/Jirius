@@ -12,6 +12,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          # The build target is fixed: commit d75f57a, whatever ref is dispatched.
+          ref: d75f57aa579783d4ef50a0165092eb445d00dee6
       - name: Confirm the target commit
         run: |
           echo "Checked out $(git rev-parse HEAD)"
