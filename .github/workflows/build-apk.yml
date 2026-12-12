@@ -45,7 +45,17 @@ jobs:
           echo "NDK_HOME=$ndk" >> "$GITHUB_ENV"
           echo "Android SDK 36 and runner NDK are present."
       - name: Fetch the built-in Persian voice with SHA-256 checks
-        run: node scripts/fetch-tts-fa.mjs
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/arvo-build-report"
+          if ! node scripts/fetch-tts-fa.mjs > "$RUNNER_TEMP/arvo-build-report/tts-fetch.log" 2>&1; then
+            cat "$RUNNER_TEMP/arvo-build-report/tts-fetch.log"
+            tail -n 20 "$RUNNER_TEMP/arvo-build-report/tts-fetch.log" | while IFS= read -r line; do
+              printf '::error::%s\n' "${line//%/%25}"
+            done
+            exit 1
+          fi
+          cat "$RUNNER_TEMP/arvo-build-report/tts-fetch.log"
       - name: Generate Persian audio with the fetched model
         run: |
           set -euo pipefail
