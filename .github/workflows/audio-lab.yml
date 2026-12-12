@@ -1,4 +1,4 @@
-name: ARVO Audio Lab scaffold
+name: ARVO Audio Lab offline Whisper
 on:
   push:
     branches: [ 'arena/758b37b1-jirius' ]
@@ -7,81 +7,93 @@ on:
 permissions:
   contents: read
 jobs:
-  scaffold:
+  offline-whisper:
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
-      - name: Verify preinstalled Android SDK
-        run: test -f "$ANDROID_HOME/platforms/android-36/android.jar"
-      - name: Fetch verified Sherpa compile-time API (not packaged)
-        run: |
-          set -euo pipefail
-          mkdir -p audio-lab/app/libs
-          curl --fail --location --retry 2 --silent --show-error -o audio-lab/app/libs/sherpa-onnx-1.13.8.aar https://github.com/k2-fsa/sherpa-onnx/releases/download/v1.13.8/sherpa-onnx-static-link-onnxruntime-1.13.8.aar
-          echo 'b22c3fc1b6a45666d28892bb2f7694beeb77a8362d7ebd77c1a5431ec9435471  audio-lab/app/libs/sherpa-onnx-1.13.8.aar' | sha256sum --check
-      - name: Audit exact runtime and model files without packaging them
+      - name: Prepare verified engine and weights
         shell: bash
         run: |
           set -euo pipefail
-          report=audio-lab/source-audit.txt
-          aar=audio-lab/app/libs/sherpa-onnx-1.13.8.aar
-          archive="$RUNNER_TEMP/whisper-tiny.tar.bz2"
-          root="$RUNNER_TEMP/whisper-audit"
-          mkdir -p "$root"
-          unzip -p "$aar" jni/arm64-v8a/libsherpa-onnx-jni.so > "$root/sherpa.so"
-          { echo 'ARM64 runtime shared-library SHA and size:'; sha256sum "$root/sherpa.so"; wc -c "$root/sherpa.so"; echo 'eSpeak-related strings (not proof of complete link provenance):'; strings "$root/sherpa.so" | grep -iE '(^|[^a-z])espeak|espeak_' | head -15 || true; } > "$report"
-          curl --fail --location --retry 2 --silent --show-error -o "$archive" https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-whisper-tiny.tar.bz2
-          { echo 'Original GitHub archive (observed, not upstream pinned):'; sha256sum "$archive"; wc -c "$archive"; } >> "$report"
-          for file in tiny-encoder.int8.onnx tiny-decoder.int8.onnx tiny-tokens.txt; do
-            tar -xOjf "$archive" "sherpa-onnx-whisper-tiny/$file" > "$root/$file"
-          done
-          cd "$root"
-          echo 'd24fb083ae3b1041fc24e97971d60e280c9342201fbb67b0ab428a8b4a51a434  tiny-encoder.int8.onnx' | sha256sum --check
-          echo 'd2fece8dd42771f1df975c6c0445770d0c292bf7547c2cae04a6c0cc57540925  tiny-decoder.int8.onnx' | sha256sum --check
-          echo 'b34b360dbb493e781e479794586d661700670d65564001f23024971d1f2fa126  tiny-tokens.txt' | sha256sum --check
-          { sha256sum tiny-encoder.int8.onnx tiny-decoder.int8.onnx tiny-tokens.txt; wc -c tiny-encoder.int8.onnx tiny-decoder.int8.onnx tiny-tokens.txt; } >> "$GITHUB_WORKSPACE/$report"
-          echo "::notice::Audit $(tr '\n' '|' < "$GITHUB_WORKSPACE/$report")"
-      - name: Build scaffold and run JVM tests
+          test -f "$ANDROID_HOME/platforms/android-36/android.jar"
+          mkdir -p audio-lab/vendor/whisper.cpp audio-lab/app/src/main/assets/models
+          curl --fail --location --silent --show-error --retry 3 -o "$RUNNER_TEMP/whisper.tar.gz" https://codeload.github.com/ggml-org/whisper.cpp/tar.gz/refs/tags/v1.9.6
+          echo '7ab15dc88022d2425ad94dcffd8abbf1b6d7018089b4e48d6b40780738e0b445  '"$RUNNER_TEMP/whisper.tar.gz" | sha256sum -c
+          tar -xzf "$RUNNER_TEMP/whisper.tar.gz" -C audio-lab/vendor/whisper.cpp --strip-components=1
+          MODEL=audio-lab/app/src/main/assets/models/ggml-tiny-q5_1.bin
+          curl --fail --location --silent --show-error --retry 3 -o "$MODEL" 'https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-tiny-q5_1.bin?download=true'
+          echo '818710568da3ca15689e31a743197b520007872ff9576237bda97bd1b469c3d7  '"$MODEL" | sha256sum -c
+          test "$(wc -c < "$MODEL")" -eq 32152673
+          echo "::notice::Verified source tar SHA-256 7ab15dc88022d2425ad94dcffd8abbf1b6d7018089b4e48d6b40780738e0b445; model SHA-256 818710568da3ca15689e31a743197b520007872ff9576237bda97bd1b469c3d7; model bytes $(wc -c < "$MODEL")"
+      - name: Build APK and simulated JVM tests
         working-directory: audio-lab
+        shell: bash
         run: |
           set +e
           ./gradlew --no-daemon :app:testDebugUnitTest :app:assembleDebug > build.log 2>&1
           result=$?
-          tail -n 80 build.log
+          tail -n 90 build.log
           if [ "$result" -ne 0 ]; then
-            grep -E "(^e:| error:|incompatible version|cannot access)" build.log | head -20 | while IFS= read -r line; do echo "::error::${line//%/%25}"; done || true
-            python3 -c 'from pathlib import Path; lines=Path("build.log").read_text(errors="replace").splitlines(); print("::error::" + " | ".join(lines[-25:]).replace("%","%25").replace("\r","%0D").replace("\n","%0A")[:12000])'
+            grep -Ei '(error:|failed|exception|CMake Error)' build.log | tail -15 | while IFS= read -r line; do echo "::error::${line//%/%25}"; done || true
           fi
           exit "$result"
-      - name: Inspect APK and measure bytes
+      - name: Audit exact APK
         shell: bash
         run: |
           set -euo pipefail
           APK=audio-lab/app/build/outputs/apk/debug/app-debug.apk
           AAPT="$(find "$ANDROID_HOME/build-tools" -name aapt -type f | sort -V | tail -1)"
           "$AAPT" dump permissions "$APK" | tee permissions.txt
-          if unzip -l "$APK" | grep -E 'libsherpa-onnx|tiny-(encoder|decoder|tokens)' ; then echo 'Uncleared runtime/model in APK' >&2; exit 1; fi
-          if grep -F 'android.permission.INTERNET' permissions.txt; then echo 'Unexpected INTERNET permission' >&2; exit 1; fi
-          { echo 'Incomplete scaffold APK; no models included'; wc -c "$APK"; sha256sum "$APK"; echo 'Packaged models: 0 bytes'; echo 'Installed size: not measured'; } | tee audio-lab-size.txt
-          cat audio-lab-size.txt >> "$GITHUB_STEP_SUMMARY"
-          echo "::notice::Scaffold APK bytes: $(wc -c < "$APK"); SHA-256: $(sha256sum "$APK" | cut -d' ' -f1); packaged model bytes: 0; installed size unmeasured"
-          python3 -c 'from pathlib import Path; import xml.etree.ElementTree as E; files=list(Path("audio-lab/app/build/test-results/testDebugUnitTest").glob("TEST-*.xml")); assert files, "No JVM test reports"; roots=[E.parse(f).getroot() for f in files]; print("::notice::JVM test suites (name, tests, failures, errors): " + str([(r.get("name"),r.get("tests"),r.get("failures"),r.get("errors")) for r in roots]))'
-      - name: Upload scaffold and reports
+          if grep -F 'android.permission.INTERNET' permissions.txt; then exit 1; fi
+          unzip -Z1 "$APK" | tee apk-entries.txt | grep -Fx 'lib/arm64-v8a/libarvo_whisper.so'
+          if unzip -Z1 "$APK" | grep -E '^lib/(x86|x86_64|armeabi-v7a)/|libsherpa-onnx'; then exit 1; fi
+          unzip -p "$APK" assets/models/ggml-tiny-q5_1.bin > "$RUNNER_TEMP/model-from-apk.bin"
+          echo '818710568da3ca15689e31a743197b520007872ff9576237bda97bd1b469c3d7  '"$RUNNER_TEMP/model-from-apk.bin" | sha256sum -c
+          { echo 'Experimental APK, real host tests do not prove device behavior'; wc -c "$APK" "$RUNNER_TEMP/model-from-apk.bin"; sha256sum "$APK" "$RUNNER_TEMP/model-from-apk.bin"; echo 'Installed size not measured'; } | tee audio-lab-size.txt
+          echo "::notice::APK bytes $(wc -c < "$APK") sha256 $(sha256sum "$APK" | cut -d' ' -f1); bundled model bytes $(wc -c < "$RUNNER_TEMP/model-from-apk.bin")"
+          python3 -c 'from pathlib import Path; import xml.etree.ElementTree as E; fs=list(Path("audio-lab/app/build/test-results/testDebugUnitTest").glob("TEST-*.xml")); assert fs; print("::notice::Mock/JVM tests: " + str([(E.parse(f).getroot().get("name"),E.parse(f).getroot().get("tests"),E.parse(f).getroot().get("failures"),E.parse(f).getroot().get("errors")) for f in fs]))'
+      - name: Prepare synthetic Persian and English WAV test inputs
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq espeak-ng ffmpeg
+          mkdir -p audio-lab/real-test-output
+          espeak-ng -v fa -s 130 -w "$RUNNER_TEMP/fa-raw.wav" 'سلام، حال شما چطور است؟'
+          espeak-ng -v en-us -s 140 -w "$RUNNER_TEMP/en-raw.wav" 'Hello world. This is a test.'
+          for lang in fa en; do
+            ffmpeg -hide_banner -loglevel error -y -i "$RUNNER_TEMP/$lang-raw.wav" -ac 1 -ar 16000 -c:a pcm_s16le "$RUNNER_TEMP/$lang.wav"
+            ffmpeg -hide_banner -loglevel error -y -i "$RUNNER_TEMP/$lang.wav" -f s16le "$RUNNER_TEMP/$lang.pcm"
+            sha256sum "$RUNNER_TEMP/$lang.wav" >> audio-lab/real-test-output/inputs.txt
+            wc -c "$RUNNER_TEMP/$lang.pcm" >> audio-lab/real-test-output/inputs.txt
+          done
+      - name: Build real x86_64 native test harness
+        run: cmake -S audio-lab/app/src/main/cpp -B "$RUNNER_TEMP/audio-host-build" -DCMAKE_BUILD_TYPE=Release && cmake --build "$RUNNER_TEMP/audio-host-build" --parallel 2
+      - name: Run real Whisper Persian, English, cancellation and 100 inferences on host
+        shell: bash
+        run: |
+          set +e
+          "$RUNNER_TEMP/audio-host-build/whisper-real-tests" audio-lab/app/src/main/assets/models/ggml-tiny-q5_1.bin "$RUNNER_TEMP/fa.pcm" "$RUNNER_TEMP/en.pcm" > audio-lab/real-test-output/host.log 2>&1
+          rc=$?
+          grep -E '^(language=|cancel_result=|real_sequential|error=|inference=)' audio-lab/real-test-output/host.log | while IFS= read -r line; do echo "::notice::HOST REAL $line"; done || true
+          if [ "$rc" -ne 0 ]; then echo "::error::Real host test failed: exit $rc"; tail -60 audio-lab/real-test-output/host.log; fi
+          exit "$rc"
+      - name: Upload APK and separate reports
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: audio-lab-incomplete-scaffold
+          name: audio-lab-offline-whisper-experimental
           path: |
             audio-lab/build.log
-            audio-lab/source-audit.txt
             audio-lab/app/build/outputs/apk/debug/app-debug.apk
             audio-lab/app/build/reports/tests/
             audio-lab/app/build/test-results/
+            audio-lab/real-test-output/
             audio-lab-size.txt
             permissions.txt
+            apk-entries.txt
           if-no-files-found: warn

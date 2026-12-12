@@ -23,8 +23,7 @@ public final class MainActivity extends Activity {
     private final AtomicBoolean recordingBusy = new AtomicBoolean(false);
     private volatile boolean alive = true;
     private TextView status;
-    // Do not enable until the exact converted model and runtime binary license notices are cleared.
-    private static final boolean LICENSE_GATE_CLEARED = false;
+    private final java.util.concurrent.atomic.AtomicReference<NativeWhisper> running = new java.util.concurrent.atomic.AtomicReference<>();
     private final TranscriptionRunner transcriber = new TranscriptionRunner(Executors.newSingleThreadExecutor(), this::runOnUiThread);
     private final java.util.ArrayDeque<String> history = new java.util.ArrayDeque<>();
     private Spinner language;
@@ -35,7 +34,7 @@ public final class MainActivity extends Activity {
         super.onCreate(state);
         LinearLayout layout = new LinearLayout(this); layout.setOrientation(LinearLayout.VERTICAL); layout.setPadding(20,20,20,20);
         TextView title = new TextView(this);
-        title.setText("ARVO Audio Lab — incomplete scaffold\nNo STT or TTS model is installed. No network permission.");
+        title.setText("ARVO Audio Lab — offline Whisper tiny\nNo network permission. TTS is not included.");
         layout.addView(title);
         language = new Spinner(this);
         language.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, new String[]{"فارسی", "English", "Auto"}));
@@ -50,7 +49,7 @@ public final class MainActivity extends Activity {
             startActivityForResult(i,SELECT_WAV);
         });
         addButton(layout,"Transcribe", this::transcribe);
-        addButton(layout,"Stop transcription", () -> { transcriber.stop(); report("Cancelled: result will be discarded; a native decode cannot be forcibly interrupted",0); });
+        addButton(layout,"Stop transcription", () -> { stopTranscription(); report("Cancellation requested; native resources release after the worker exits",0); });
         addButton(layout,"Speak", () -> report("Unavailable: Ganji Adabi engine/model not integrated",0));
         status = new TextView(this); layout.addView(status); setContentView(layout);
     }
@@ -100,16 +99,24 @@ public final class MainActivity extends Activity {
     private void transcribe() {
         if (pcm == null || pcm.length == 0) { report("Error: record or import audio first",0); return; }
         if (pcm.length > 960_000) { report("Error: Whisper input must be at most 30 seconds",0); return; }
-        if (!LICENSE_GATE_CLEARED) { report("Unavailable: model conversion and runtime notices not cleared; no engine or model in APK",0); return; }
         final byte[] input = pcm.clone();
         final Engines.Language selected = Engines.Language.values()[language.getSelectedItemPosition()];
         final long start = SystemClock.elapsedRealtime();
-        boolean accepted = transcriber.start(() -> WhisperBackend.decode(getAssets(), input, selected.name()), (text, error) -> {
+        NativeWhisper instance;
+        try { instance = new NativeWhisper(); } catch (LinkageError e) { report("Native engine unavailable: " + e,0); return; }
+        if (!running.compareAndSet(null, instance)) { report("A transcription is still running",0); return; }
+        final String lang = selected == Engines.Language.FA ? "fa" : selected == Engines.Language.EN ? "en" : "auto";
+        boolean accepted = transcriber.start(() -> {
+            try { return instance.decode(getApplicationContext(), input, lang); }
+            finally { running.compareAndSet(instance, null); }
+        }, (text, error) -> {
             long ms = SystemClock.elapsedRealtime() - start;
             report(error == null ? "Language: " + selected + "\nTranscript: " + text : "Language: " + selected + "\nError: " + error, ms);
         });
+        if (!accepted) running.compareAndSet(instance, null);
         report(accepted ? "Transcribing: " + selected : "A transcription is still running",0);
     }
+    private void stopTranscription() { transcriber.stop(); NativeWhisper instance = running.get(); if (instance != null) instance.cancel(); }
     private void postError(Exception e) { runOnUiThread(() -> report("Error: " + e.getClass().getSimpleName() + ": " + e.getMessage(),0)); }
     private void report(String message,long elapsed) {
         if (!alive) return;
@@ -118,6 +125,6 @@ public final class MainActivity extends Activity {
         history.addFirst(entry); while (history.size() > 20) history.removeLast();
         status.setText(android.text.TextUtils.join("\n---\n", history));
     }
-    @Override protected void onStop() { recording.set(false); transcriber.stop(); super.onStop(); }
-    @Override protected void onDestroy() { alive=false; recording.set(false); transcriber.close(); worker.shutdown(); pcm=null; super.onDestroy(); }
+    @Override protected void onStop() { recording.set(false); stopTranscription(); super.onStop(); }
+    @Override protected void onDestroy() { alive=false; recording.set(false); stopTranscription(); transcriber.close(); worker.shutdown(); pcm=null; super.onDestroy(); }
 }
