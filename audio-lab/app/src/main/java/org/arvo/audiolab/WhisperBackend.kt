@@ -16,7 +16,7 @@ object WhisperBackend {
         "tiny-tokens.txt" to "b34b360dbb493e781e479794586d661700670d65564001f23024971d1f2fa126"
     )
 
-    @JvmStatic fun decode(assets: AssetManager, pcm: ByteArray, language: Engines.Language): String {
+    @JvmStatic fun decode(assets: AssetManager, pcm: ByteArray, language: String): String {
         require(pcm.isNotEmpty() && pcm.size % 2 == 0 && pcm.size <= 960_000) {
             "Expected 1–30 seconds or less of PCM16 mono at 16 kHz"
         }
@@ -29,7 +29,7 @@ object WhisperBackend {
             }
             check(digest.digest().joinToString("") { "%02x".format(it.toInt() and 255) } == hash) { "Model SHA-256 mismatch: $name" }
         }
-        val lang = when (language) { Engines.Language.FA -> "fa"; Engines.Language.EN -> "en"; Engines.Language.AUTO -> "" }
+        val lang = when (language) { "FA" -> "fa"; "EN" -> "en"; "AUTO" -> ""; else -> error("Unsupported language") }
         val config = OfflineRecognizerConfig(modelConfig = OfflineModelConfig(
             whisper = OfflineWhisperModelConfig(encoder = "$DIR/tiny-encoder.int8.onnx", decoder = "$DIR/tiny-decoder.int8.onnx", language = lang, task = "transcribe"),
             tokens = "$DIR/tiny-tokens.txt", modelType = "whisper", numThreads = 2, provider = "cpu"

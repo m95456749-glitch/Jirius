@@ -104,7 +104,7 @@ public final class MainActivity extends Activity {
         final byte[] input = pcm.clone();
         final Engines.Language selected = Engines.Language.values()[language.getSelectedItemPosition()];
         final long start = SystemClock.elapsedRealtime();
-        boolean accepted = transcriber.start(() -> WhisperBackend.decode(getAssets(), input, selected), (text, error) -> {
+        boolean accepted = transcriber.start(() -> WhisperBackend.decode(getAssets(), input, selected.name()), (text, error) -> {
             long ms = SystemClock.elapsedRealtime() - start;
             report(error == null ? "Language: " + selected + "\nTranscript: " + text : "Language: " + selected + "\nError: " + error, ms);
         });
