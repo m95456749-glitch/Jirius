@@ -17,7 +17,7 @@ int Engine::decode(const std::vector<float>& pcm, const std::string& language, s
     p.no_context = true;
     p.print_realtime = false; p.print_progress = false; p.print_timestamps = false; p.print_special = false;
     p.language = language.c_str();
-    p.abort_callback = [](void* v) -> bool { auto* e = static_cast<Engine*>(v); e->abort_checks.fetch_add(1); return e->cancelled.load(); };
+    p.abort_callback = [](void* v) -> bool { auto* e = static_cast<Engine*>(v); e->abort_checks.fetch_add(1); const bool stop = e->cancelled.load(); if (stop) e->abort_hits.fetch_add(1); return stop; };
     p.abort_callback_user_data = this;
     const int rc = whisper_full(context, p, pcm.data(), static_cast<int>(pcm.size()));
     if (cancelled.load()) return -99;

@@ -43,8 +43,8 @@ int main(int argc,char** argv) {
             while (stopEngine.abortChecks()==0 && std::chrono::steady_clock::now()<deadline) std::this_thread::sleep_for(std::chrono::milliseconds(1));
             const auto checks=stopEngine.abortChecks();
             stopEngine.cancel(); decoder.join();
-            std::cout<<"cancel_result="<<rc<<" callback_checks_before_cancel="<<checks<<std::endl;
-            if(rc != -99 || checks == 0) return 4;
+            std::cout<<"cancel_result="<<rc<<" callback_checks_before_cancel="<<checks<<" native_abort_callback_hits="<<stopEngine.abortHits()<<std::endl;
+            if(rc != -99 || checks == 0 || stopEngine.abortHits() == 0) return 4;
         }
         const auto rss_before=rssKiB();
         for(int i=0;i<100;i++) {
