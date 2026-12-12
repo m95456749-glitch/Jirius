@@ -7,6 +7,10 @@ Engine::Engine(const char* path) {
     context = whisper_init_from_file_with_params(path, p);
     if (!context) throw std::runtime_error("Whisper model could not be loaded");
 }
+std::string Engine::detectedLanguage() const {
+    const char* lang = whisper_lang_str(whisper_full_lang_id(context));
+    return lang ? lang : "unknown";
+}
 Engine::~Engine() { if (context) whisper_free(context); }
 int Engine::decode(const std::vector<float>& pcm, const std::string& language, std::string& output) {
     if (pcm.empty() || pcm.size() > 480000) throw std::invalid_argument("PCM must have at most 30 seconds at 16 kHz");

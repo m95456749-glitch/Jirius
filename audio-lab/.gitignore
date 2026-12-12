@@ -4,3 +4,5 @@ local.properties
 app/libs/
 vendor/
 app/src/main/assets/models/
+app/src/androidTest/assets/
+artifacts/

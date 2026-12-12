@@ -89,6 +89,15 @@ jobs:
           grep -E '^(language=|cancel_result=|real_sequential|error=|inference=)' audio-lab/real-test-output/host.log | while IFS= read -r line; do echo "::notice::HOST REAL $line"; done || true
           if [ "$rc" -ne 0 ]; then echo "::error::Real host test failed: exit $rc"; tail -60 audio-lab/real-test-output/host.log; fi
           exit "$rc"
+      - name: Human speech quality and language matrix (host only)
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m pip install --user pyarrow==19.0.1
+          curl -fLsS --retry 3 -H 'Accept: application/vnd.github.raw+json' https://api.github.com/repos/MahtaFetrat/ManaTTS-Persian-Speech-Dataset/git/blobs/15ff8f08b433698c13b79aa2c88fbb77ec94487b -o "$RUNNER_TEMP/mana.zip"
+          curl -fLsS --retry 3 'https://huggingface.co/datasets/hf-internal-testing/librispeech_asr_dummy/resolve/5be91486e11a2d616f4ec5db8d3fd248585ac07a/clean/validation-00000-of-00001.parquet?download=true' -o "$RUNNER_TEMP/librispeech.parquet"
+          python3 audio-lab/ci/quality.py audio-lab/real-test-output/quality "$RUNNER_TEMP/mana.zip" "$RUNNER_TEMP/librispeech.parquet" "$RUNNER_TEMP/audio-host-build/whisper-benchmark" audio-lab/app/src/main/assets/models/ggml-tiny-q5_1.bin | tee audio-lab/real-test-output/quality-summary.txt
+          echo "::notice::HOST human quality $(cat audio-lab/real-test-output/quality-summary.txt)"
       - name: Upload APK and separate reports
         if: always()
         uses: actions/upload-artifact@v4
@@ -105,4 +114,65 @@ jobs:
             apk-entries.txt
             ndk-build-info.txt
             native-info.txt
+          if-no-files-found: warn
+
+  android-emulator:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Probe KVM
+        id: kvm
+        shell: bash
+        run: |
+          if test -e /dev/kvm; then echo 'available=true' >> "$GITHUB_OUTPUT"; ls -l /dev/kvm; sudo chmod a+rw /dev/kvm; else echo 'available=false' >> "$GITHUB_OUTPUT"; echo '::warning::No KVM: Android JNI emulator tests NOT RUN'; fi
+      - name: Prepare verified engine, model and human fixture
+        if: steps.kvm.outputs.available == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p audio-lab/vendor/whisper.cpp audio-lab/app/src/main/assets/models audio-lab/app/src/androidTest/assets
+          curl -fLsS --retry 3 https://codeload.github.com/ggml-org/whisper.cpp/tar.gz/refs/tags/v1.9.6 -o "$RUNNER_TEMP/whisper.tar.gz"
+          echo '7ab15dc88022d2425ad94dcffd8abbf1b6d7018089b4e48d6b40780738e0b445  '"$RUNNER_TEMP/whisper.tar.gz" | sha256sum -c
+          tar -xzf "$RUNNER_TEMP/whisper.tar.gz" -C audio-lab/vendor/whisper.cpp --strip-components=1
+          curl -fLsS --retry 3 'https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-tiny-q5_1.bin?download=true' -o audio-lab/app/src/main/assets/models/ggml-tiny-q5_1.bin
+          echo '818710568da3ca15689e31a743197b520007872ff9576237bda97bd1b469c3d7  audio-lab/app/src/main/assets/models/ggml-tiny-q5_1.bin' | sha256sum -c
+          curl -fLsS --retry 3 -H 'Accept: application/vnd.github.raw+json' https://api.github.com/repos/MahtaFetrat/ManaTTS-Persian-Speech-Dataset/git/blobs/15ff8f08b433698c13b79aa2c88fbb77ec94487b -o "$RUNNER_TEMP/mana.zip"
+          echo '1c3bedc0c65fd20d0d1c885293beba2d7ab5dcd4281e50d6e81698fa7f0a6c7b  '"$RUNNER_TEMP/mana.zip" | sha256sum -c
+          unzip -p "$RUNNER_TEMP/mana.zip" 106-10.wav > "$RUNNER_TEMP/fa.wav"
+          ffmpeg -v error -y -i "$RUNNER_TEMP/fa.wav" -ac 1 -ar 16000 -c:a pcm_s16le audio-lab/app/src/androidTest/assets/fa.wav
+          ffmpeg -v error -y -i audio-lab/vendor/whisper.cpp/samples/jfk.wav -ac 1 -ar 16000 -c:a pcm_s16le audio-lab/app/src/androidTest/assets/en.wav
+      - name: Build x86_64 emulator-only APK and instrumentation
+        if: steps.kvm.outputs.available == 'true'
+        working-directory: audio-lab
+        run: ./gradlew --no-daemon -PlabTestAbi=x86_64 :app:assembleDebug :app:assembleDebugAndroidTest
+      - name: Run real JNI on x86_64 Android emulator
+        if: steps.kvm.outputs.available == 'true'
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 29
+          arch: x86_64
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
+          script: |
+            set -o pipefail
+            mkdir -p audio-lab/artifacts
+            adb shell getprop ro.product.cpu.abi | tee audio-lab/artifacts/abi.txt
+            adb shell getprop ro.build.version.release | tee audio-lab/artifacts/android-version.txt
+            adb install -r audio-lab/app/build/outputs/apk/debug/app-debug.apk
+            adb install -r audio-lab/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+            adb logcat -c
+            adb shell am instrument -w org.arvo.audiolab.test/android.test.InstrumentationTestRunner | tee audio-lab/artifacts/instrumentation.txt
+            adb logcat -d -s ARVO_DEVICE_TEST:I '*:S' > audio-lab/artifacts/logcat.txt
+            grep -q '^OK (6 tests)' audio-lab/artifacts/instrumentation.txt
+      - name: Upload Android evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: audio-lab-android-emulator-evidence
+          path: audio-lab/artifacts/
           if-no-files-found: warn
