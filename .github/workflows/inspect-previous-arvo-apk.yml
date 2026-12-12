@@ -12,6 +12,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: 27ca6d2219425d8e4ecc87997a774b32bf53032f
+          path: previous-source
       - uses: actions/download-artifact@v4
         with:
           name: ARVO-debug-arm64
@@ -34,7 +38,7 @@ jobs:
           "$tools/aapt" dump xmltree "$apk" res/mipmap-anydpi-v26/ic_launcher_round.xml > "$report/adaptive-round.txt" || true
           python3 -m venv "$RUNNER_TEMP/inspect-venv"
           "$RUNNER_TEMP/inspect-venv/bin/pip" -q install 'Pillow==11.3.0'
-          "$RUNNER_TEMP/inspect-venv/bin/python" scripts/inspect-arvo-apk-icons.py "$apk" "$report" | tee "$report/pixel-comparison.txt"
+          ARVO_REFERENCE_RES=previous-source/jarvis-studio-gui/src-tauri/gen/android/app/src/main/res "$RUNNER_TEMP/inspect-venv/bin/python" scripts/inspect-arvo-apk-icons.py "$apk" "$report" | tee "$report/pixel-comparison.txt"
           "$RUNNER_TEMP/inspect-venv/bin/python" - "$report" <<'PYCODE'
           import sys
           from pathlib import Path

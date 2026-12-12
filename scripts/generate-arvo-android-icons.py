@@ -36,7 +36,7 @@ def generate(source, root):
         directory = root / f"mipmap-{density}"
         directory.mkdir(parents=True, exist_ok=True)
         square = centered(Image.new("RGBA", (legacy, legacy), BACKGROUND), fit(image, legacy))
-        square.save(directory / "ic_launcher.png")
+        square.save(directory / "arvo_launcher.png")
 
         # Draw the round legacy resource at 4x to antialias the edge. The image's
         # diagonal stays inside the round mask, so neither the artwork nor frame is cut.
@@ -45,13 +45,13 @@ def generate(source, root):
         rounded = Image.new("RGBA", (n, n), (0, 0, 0, 0))
         ImageDraw.Draw(rounded).ellipse((0, 0, n - 1, n - 1), fill=BACKGROUND)
         centered(rounded, fit(image, round(n * 0.66)))
-        rounded.resize((legacy, legacy), Image.Resampling.LANCZOS).save(directory / "ic_launcher_round.png")
+        rounded.resize((legacy, legacy), Image.Resampling.LANCZOS).save(directory / "arvo_launcher_round.png")
 
         # The adaptive icon's nominal safe circle is 66dp across in a 108dp canvas.
         # A 42%-wide square has a diagonal smaller than that safe circle.
         foreground = centered(Image.new("RGBA", (adaptive, adaptive), (0, 0, 0, 0)), fit(image, round(adaptive * 0.42)))
-        foreground.save(directory / "ic_launcher_foreground.png")
-        Image.new("RGBA", (adaptive, adaptive), BACKGROUND).save(directory / "ic_launcher_background.png")
+        foreground.save(directory / "arvo_launcher_foreground.png")
+        Image.new("RGBA", (adaptive, adaptive), BACKGROUND).save(directory / "arvo_launcher_background.png")
         print(f"{density}: legacy {legacy}px, adaptive {adaptive}px")
 
 

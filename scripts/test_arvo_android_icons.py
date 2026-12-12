@@ -20,31 +20,33 @@ class LauncherIconsTest(unittest.TestCase):
             out = Path(temporary)
             icons.generate(icons.SOURCE, out)
             for density, (legacy, adaptive) in icons.DENSITIES.items():
-                for name, size in (("ic_launcher.png", legacy), ("ic_launcher_round.png", legacy),
-                                   ("ic_launcher_foreground.png", adaptive), ("ic_launcher_background.png", adaptive)):
+                for name, size in (("arvo_launcher.png", legacy), ("arvo_launcher_round.png", legacy),
+                                   ("arvo_launcher_foreground.png", adaptive), ("arvo_launcher_background.png", adaptive)):
                     with self.subTest(density=density, name=name):
                         path = f"mipmap-{density}/{name}"
                         with Image.open(out / path) as generated, Image.open(icons.RES / path) as tracked:
                             self.assertEqual(generated.size, (size, size))
                             self.assertEqual(generated.tobytes(), tracked.tobytes())
-                with Image.open(out / f"mipmap-{density}/ic_launcher_foreground.png") as fg:
+                with Image.open(out / f"mipmap-{density}/arvo_launcher_foreground.png") as fg:
                     x0, y0, x1, y1 = fg.getchannel("A").getbbox()
                     half_diag = math.hypot(x1 - x0, y1 - y0) / 2
                     self.assertLessEqual(half_diag, adaptive * 33 / 108 + 1.5)
-                with Image.open(out / f"mipmap-{density}/ic_launcher_round.png") as rounded:
+                with Image.open(out / f"mipmap-{density}/arvo_launcher_round.png") as rounded:
                     self.assertEqual(rounded.getpixel((0, 0))[3], 0)
 
     def test_launcher_manifest_and_labels(self):
         ns = "{http://schemas.android.com/apk/res/android}"
         manifest = ET.parse(icons.RES.parent / "AndroidManifest.xml").getroot()
         app = manifest.find("application")
-        self.assertEqual(app.get(ns + "icon"), "@mipmap/ic_launcher")
-        self.assertEqual(app.get(ns + "roundIcon"), "@mipmap/ic_launcher_round")
-        for name in ("ic_launcher.xml", "ic_launcher_round.xml"):
+        self.assertEqual(app.get(ns + "icon"), "@mipmap/arvo_launcher")
+        self.assertEqual(app.get(ns + "roundIcon"), "@mipmap/arvo_launcher_round")
+        self.assertEqual(app.find("activity").get(ns + "icon"), "@mipmap/arvo_launcher")
+        self.assertFalse(list(icons.RES.rglob("ic_launcher*")))
+        for name in ("arvo_launcher.xml", "arvo_launcher_round.xml"):
             root = ET.parse(icons.RES / "mipmap-anydpi-v26" / name).getroot()
             self.assertEqual(root.tag, "adaptive-icon")
-            self.assertEqual(root.find("foreground").get(ns + "drawable"), "@mipmap/ic_launcher_foreground")
-            self.assertEqual(root.find("background").get(ns + "drawable"), "@mipmap/ic_launcher_background")
+            self.assertEqual(root.find("foreground").get(ns + "drawable"), "@mipmap/arvo_launcher_foreground")
+            self.assertEqual(root.find("background").get(ns + "drawable"), "@mipmap/arvo_launcher_background")
         strings = ET.parse(icons.RES / "values/strings.xml").getroot()
         self.assertEqual(strings.find("string[@name='app_name']").text, "ARVO")
 

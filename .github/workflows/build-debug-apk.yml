@@ -15,6 +15,7 @@ jobs:
     timeout-minutes: 60
     env:
       ORG_GRADLE_PROJECT_abiList: arm64-v8a
+      GRADLE_OPTS: -Dorg.gradle.caching=false
     steps:
       - uses: actions/checkout@v4
         with:
@@ -63,6 +64,8 @@ jobs:
       - name: Install frontend dependencies
         working-directory: jarvis-studio-gui
         run: npm ci
+      - name: Clear generated Android build outputs
+        run: rm -rf jarvis-studio-gui/src-tauri/gen/android/app/build jarvis-studio-gui/src-tauri/gen/android/build
       - name: Build ARM64 debug APK with the Android debug key
         working-directory: jarvis-studio-gui
         run: |
@@ -107,6 +110,9 @@ jobs:
           app_id=$("$analyzer" manifest application-id "$apk")
           test "$app_id" = 'com.arvo.app'
           test "$("$analyzer" manifest debuggable "$apk")" = 'true'
+          build_tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)
+          python3 scripts/verify-arvo-apk-icons.py "$apk" "$build_tools/aapt" "$RUNNER_TEMP/arvo-debug-report/icon-verification"
+          echo '::notice::Compiled manifest, adaptive layers and all 20 APK icon PNGs verified against the original artwork.'
           unzip -Z1 "$apk" > "$RUNNER_TEMP/arvo-debug-report/apk-contents.txt"
           for entry in assets/tts-fa/model.onnx assets/tts-fa/tokens.txt assets/tts-fa/VERSION assets/tts-fa/espeak-ng-data/phondata assets/tts-fa/espeak-ng-data/phonindex assets/tts-fa/espeak-ng-data/phontab assets/tts-fa/espeak-ng-data/intonations assets/tts-fa/espeak-ng-data/fa_dict assets/tts-fa/espeak-ng-data/en_dict assets/tts-fa/espeak-ng-data/lang/ira/fa assets/tts-fa/espeak-ng-data/lang/gmw/en lib/arm64-v8a/libsherpa-onnx-jni.so; do
             grep -Fx "$entry" "$RUNNER_TEMP/arvo-debug-report/apk-contents.txt"

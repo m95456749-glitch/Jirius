@@ -2,13 +2,14 @@
 """Find actual PNGs in an APK that match the artwork-derived launcher resources."""
 import hashlib
 import io
+import os
 import sys
 import zipfile
 from pathlib import Path
 from PIL import Image
 
 apk, output = map(Path, sys.argv[1:3])
-res = Path('jarvis-studio-gui/src-tauri/gen/android/app/src/main/res')
+res = Path(os.environ.get('ARVO_REFERENCE_RES', 'jarvis-studio-gui/src-tauri/gen/android/app/src/main/res'))
 expected = {}
 for path in sorted(res.glob('mipmap-*/*.png')):
     with Image.open(path) as image:
