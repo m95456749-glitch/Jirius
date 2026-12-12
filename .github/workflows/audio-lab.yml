@@ -103,6 +103,17 @@ jobs:
           curl -fLsS --retry 3 'https://huggingface.co/datasets/hf-internal-testing/librispeech_asr_dummy/resolve/5be91486e11a2d616f4ec5db8d3fd248585ac07a/clean/validation-00000-of-00001.parquet?download=true' -o "$RUNNER_TEMP/librispeech.parquet"
           "$RUNNER_TEMP/quality-venv/bin/python" audio-lab/ci/quality.py audio-lab/real-test-output/quality "$RUNNER_TEMP/mana.zip" "$RUNNER_TEMP/librispeech.parquet" "$RUNNER_TEMP/audio-host-build/whisper-benchmark" audio-lab/app/src/main/assets/models/ggml-tiny-q5_1.bin 2>&1 | tee audio-lab/real-test-output/quality-summary.txt || { tail -15 audio-lab/real-test-output/quality-summary.txt | while IFS= read -r line; do echo "::error::${line//%/%25}"; done; exit 1; }
           while IFS= read -r line; do echo "::notice::HOST human quality ${line//%/%25}"; done < audio-lab/real-test-output/quality-summary.txt
+      - name: Compare decoding and unquantized tiny model on host (not in APK)
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -fLsS --retry 3 'https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-tiny.bin?download=true' -o "$RUNNER_TEMP/ggml-tiny.bin"
+          echo 'be07e048e1e599ad46341c8d2a135645097a538221678b7acdd1b1919c6e1b21  '"$RUNNER_TEMP/ggml-tiny.bin" | sha256sum -c
+          for profile in beam5 f16; do
+            if [ "$profile" = beam5 ]; then model=audio-lab/app/src/main/assets/models/ggml-tiny-q5_1.bin; strategy=beam5; else model="$RUNNER_TEMP/ggml-tiny.bin"; strategy=greedy; fi
+            "$RUNNER_TEMP/quality-venv/bin/python" audio-lab/ci/quality.py "audio-lab/real-test-output/quality-$profile" "$RUNNER_TEMP/mana.zip" "$RUNNER_TEMP/librispeech.parquet" "$RUNNER_TEMP/audio-host-build/whisper-benchmark" "$model" "$strategy" correct 2>&1 | tee "audio-lab/real-test-output/quality-$profile-summary.txt"
+            while IFS= read -r line; do echo "::notice::HOST comparison $profile ${line//%/%25}"; done < "audio-lab/real-test-output/quality-$profile-summary.txt"
+          done
       - name: Upload APK and separate reports
         if: always()
         uses: actions/upload-artifact@v4

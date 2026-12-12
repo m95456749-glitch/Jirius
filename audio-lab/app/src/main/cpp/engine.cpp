@@ -12,11 +12,12 @@ std::string Engine::detectedLanguage() const {
     return lang ? lang : "unknown";
 }
 Engine::~Engine() { if (context) whisper_free(context); }
-int Engine::decode(const std::vector<float>& pcm, const std::string& language, std::string& output) {
+int Engine::decode(const std::vector<float>& pcm, const std::string& language, std::string& output, bool beamSearch) {
     if (pcm.empty() || pcm.size() > 480000) throw std::invalid_argument("PCM must have at most 30 seconds at 16 kHz");
     if (language != "fa" && language != "en" && language != "auto") throw std::invalid_argument("Invalid language");
     if (cancelled.load()) return -99;
-    auto p = whisper_full_default_params(WHISPER_SAMPLING_GREEDY);
+    auto p = whisper_full_default_params(beamSearch ? WHISPER_SAMPLING_BEAM_SEARCH : WHISPER_SAMPLING_GREEDY);
+    if (beamSearch) p.beam_search.beam_size = 5;
     p.n_threads = 2;
     p.no_context = true;
     p.print_realtime = false; p.print_progress = false; p.print_timestamps = false; p.print_special = false;

@@ -10,7 +10,7 @@ public:
     ~Engine();
     Engine(const Engine&) = delete;
     Engine& operator=(const Engine&) = delete;
-    int decode(const std::vector<float>& pcm, const std::string& language, std::string& output);
+    int decode(const std::vector<float>& pcm, const std::string& language, std::string& output, bool beamSearch = false);
     std::string detectedLanguage() const;
     void cancel() { cancelled.store(true); }
     uint64_t abortChecks() const { return abort_checks.load(); }

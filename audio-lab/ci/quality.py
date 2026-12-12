@@ -5,6 +5,9 @@ import pyarrow.parquet as pq
 
 out=pathlib.Path(sys.argv[1]); out.mkdir(parents=True,exist_ok=True)
 fa_zip=pathlib.Path(sys.argv[2]); en_parquet=pathlib.Path(sys.argv[3]); binary=sys.argv[4]; model=sys.argv[5]
+strategy=sys.argv[6] if len(sys.argv)>6 else 'greedy'
+correct_only=len(sys.argv)>7 and sys.argv[7]=='correct'
+assert strategy in ('greedy','beam5')
 assert hashlib.sha256(fa_zip.read_bytes()).hexdigest()=='1c3bedc0c65fd20d0d1c885293beba2d7ab5dcd4281e50d6e81698fa7f0a6c7b'
 assert hashlib.sha256(en_parquet.read_bytes()).hexdigest()=='4e69a06fa5edc90921e5e7e39a7084881f8b3ed9c805c574f4f39c6fde27c603'
 # Deterministically selected to include names, a number and a colloquial sentence.
@@ -35,8 +38,8 @@ def distance(a,b):
         for j,y in enumerate(b,1): n.append(min(n[-1]+1,d[j]+1,d[j-1]+(x!=y)))
         d=n
     return d[-1]
-requests=[(item,mode) for item in items for mode in ('fa','en','auto')]
-p=subprocess.run([binary,model],input=''.join(f'{mode} {i["pcm"]}\n' for i,mode in requests),text=True,encoding='utf-8',errors='replace',stdout=subprocess.PIPE,stderr=(out/'whisper-stderr.log').open('w'),check=True)
+requests=[(item,mode) for item in items for mode in ((item['input'],) if correct_only else ('fa','en','auto'))]
+p=subprocess.run([binary,model],input=''.join(f'{mode} {i["pcm"]} {strategy}\n' for i,mode in requests),text=True,encoding='utf-8',errors='replace',stdout=subprocess.PIPE,stderr=(out/'whisper-stderr.log').open('w'),check=True)
 lines=p.stdout.splitlines(); assert len(lines)==len(requests)
 results=[]
 for (item,mode),line in zip(requests,lines):
@@ -47,9 +50,10 @@ summary={}
 for source in ('fa','en'):
     for mode in ('fa','en','auto'):
         rows=[r for r in results if r['input']==source and r['mode']==mode]
+        if not rows: continue
         errors=sum(r['errors'] for r in rows); count=sum(r['reference_words'] for r in rows)
         summary[f'{source}/{mode}']={'samples':len(rows),'errors':errors,'reference_words':count,'wer':round(errors/count,4),'language_ids':{l:sum(r['detected_or_forced_language']==l for r in rows) for l in sorted({r['detected_or_forced_language'] for r in rows})}}
-report={'scope':'HOST x86_64, 6 utterances per language, one reader each, not representative','normalization':'NFKC, lowercase, Arabic yeh/kaf normalized, ZWNJ as space, punctuation removed; numbers not normalized','summary':summary,'results':results}
+report={'strategy':strategy,'model_sha256':hashlib.sha256(pathlib.Path(model).read_bytes()).hexdigest(),'scope':'HOST x86_64, 6 utterances per language, one reader each, not representative','normalization':'NFKC, lowercase, Arabic yeh/kaf normalized, ZWNJ as space, punctuation removed; numbers not normalized','summary':summary,'results':results}
 (out/'quality.json').write_text(json.dumps(report,ensure_ascii=False,indent=2)+'\n')
 print(json.dumps(summary,ensure_ascii=False))
 for r in results:

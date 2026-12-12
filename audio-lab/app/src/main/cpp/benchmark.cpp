@@ -8,8 +8,9 @@
 int main(int argc, char** argv) {
     if (argc != 2) return 2;
     try {
-        Engine e(argv[1]); std::string lang, path;
-        while (std::cin >> lang >> path) {
+        Engine e(argv[1]); std::string lang, path, strategy;
+        while (std::cin >> lang >> path >> strategy) {
+            if (strategy != "greedy" && strategy != "beam5") throw std::runtime_error("Bad strategy");
             std::ifstream f(path,std::ios::binary);
             if(!f) throw std::runtime_error("PCM open failed");
             std::vector<unsigned char> b((std::istreambuf_iterator<char>(f)),{});
@@ -17,7 +18,7 @@ int main(int argc, char** argv) {
             std::vector<float> pcm(b.size()/2);
             for(size_t i=0;i<pcm.size();i++) pcm[i]=static_cast<int16_t>(b[2*i] | (b[2*i+1]<<8))/32768.0f;
             std::string out; auto t=std::chrono::steady_clock::now();
-            int rc=e.decode(pcm,lang,out);
+            int rc=e.decode(pcm,lang,out,strategy == "beam5");
             auto ms=std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now()-t).count();
             if(rc) throw std::runtime_error("decode failed: "+std::to_string(rc));
             for(char& c:out) if(c=='\n'||c=='\r'||c=='\t') c=' ';
