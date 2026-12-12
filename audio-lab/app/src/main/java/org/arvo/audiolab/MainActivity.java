@@ -39,7 +39,7 @@ public final class MainActivity extends Activity {
         language = new Spinner(this);
         language.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, new String[]{"فارسی", "English", "Auto"}));
         layout.addView(language);
-        addButton(layout,"Record (max 60 s)", () -> {
+        addButton(layout,"Record (max 30 s)", () -> {
             if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, MICROPHONE);
             else startRecording();
         });
@@ -51,7 +51,7 @@ public final class MainActivity extends Activity {
         addButton(layout,"Transcribe", this::transcribe);
         addButton(layout,"Stop transcription", () -> { stopTranscription(); report("Cancellation requested; native resources release after the worker exits",0); });
         addButton(layout,"Speak", () -> report("Unavailable: Ganji Adabi engine/model not integrated",0));
-        status = new TextView(this); layout.addView(status); setContentView(layout);
+        status = new TextView(this); layout.addView(status); ScrollView scroll = new ScrollView(this); scroll.addView(layout); setContentView(scroll);
     }
     private void addButton(LinearLayout root,String text,Runnable action) { Button b = new Button(this); b.setText(text); b.setOnClickListener(v -> action.run()); root.addView(b); }
     @Override public void onRequestPermissionsResult(int request, String[] permissions, int[] grants) {
@@ -72,8 +72,8 @@ public final class MainActivity extends Activity {
                 if (record.getState() != AudioRecord.STATE_INITIALIZED) throw new IllegalStateException("AudioRecord init failed");
                 record.startRecording();
                 ByteArrayOutputStream out = new ByteArrayOutputStream(); byte[] buffer = new byte[4096];
-                while(recording.get() && out.size() < 1_920_000) {
-                    int read = record.read(buffer,0,Math.min(buffer.length,1_920_000-out.size()));
+                while(recording.get() && out.size() < 960_000) {
+                    int read = record.read(buffer,0,Math.min(buffer.length,960_000-out.size()));
                     if (read < 0) throw new IllegalStateException("AudioRecord read error: " + read);
                     if (read > 0) out.write(buffer,0,read);
                 }

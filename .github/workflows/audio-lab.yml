@@ -49,6 +49,8 @@ jobs:
           APK=audio-lab/app/build/outputs/apk/debug/app-debug.apk
           AAPT="$(find "$ANDROID_HOME/build-tools" -name aapt -type f | sort -V | tail -1)"
           "$AAPT" dump permissions "$APK" | tee permissions.txt
+          find audio-lab/app/.cxx -name build_command.txt -exec grep -hE 'ndk|toolchain' {} + > ndk-build-info.txt || true
+          if [ -s ndk-build-info.txt ]; then echo "::notice::Native build metadata $(head -c 1800 ndk-build-info.txt | tr '\n' '|')"; fi
           if grep -F 'android.permission.INTERNET' permissions.txt; then exit 1; fi
           unzip -Z1 "$APK" | tee apk-entries.txt | grep -Fx 'lib/arm64-v8a/libarvo_whisper.so'
           if unzip -Z1 "$APK" | grep -E '^lib/(x86|x86_64|armeabi-v7a)/|libsherpa-onnx'; then exit 1; fi
@@ -96,4 +98,5 @@ jobs:
             audio-lab-size.txt
             permissions.txt
             apk-entries.txt
+            ndk-build-info.txt
           if-no-files-found: warn
