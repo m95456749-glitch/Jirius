@@ -1,0 +1,44 @@
+name: Inspect previous ARVO APK launcher
+on:
+  workflow_dispatch:
+  push:
+    branches: ["arena/758b37b1-jirius"]
+    paths: [".github/workflows/inspect-previous-arvo-apk.yml"]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: ARVO-debug-arm64
+          run-id: 48986327044
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: ${{ runner.temp }}/previous-apk
+      - name: Inspect the actual previous APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          report="$RUNNER_TEMP/old-icon-report"
+          mkdir -p "$report/extracted"
+          apk="$RUNNER_TEMP/previous-apk/ARVO-debug-arm64.apk"
+          echo 'fc717511cc5f83b714d2a43364a38e1c74e0656b7ea095030e0cea8feab9ec61  '"$apk" | sha256sum -c
+          tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
+          "$tools/aapt" dump badging "$apk" > "$report/badging.txt"
+          "$tools/aapt" dump xmltree "$apk" AndroidManifest.xml > "$report/manifest.txt"
+          "$tools/aapt" dump --values resources "$apk" > "$report/resources.txt"
+          grep -E 'package:|application:|application-icon' "$report/badging.txt" | while IFS= read -r line; do echo "::notice::$line"; done
+          grep -E 'android:(icon|roundIcon)' "$report/manifest.txt" | while IFS= read -r line; do echo "::notice::$line"; done
+          python3 -m venv "$RUNNER_TEMP/inspect-venv"
+          "$RUNNER_TEMP/inspect-venv/bin/pip" -q install 'Pillow==11.3.0'
+          "$RUNNER_TEMP/inspect-venv/bin/python" scripts/inspect-arvo-apk-icons.py "$apk" "$report" | tee "$report/pixel-comparison.txt"
+          cat "$report/pixel-comparison.txt" | while IFS= read -r line; do echo "::notice::$line"; done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: previous-apk-icon-forensics
+          path: ${{ runner.temp }}/old-icon-report/
+          retention-days: 14
