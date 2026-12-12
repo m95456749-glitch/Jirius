@@ -24,6 +24,28 @@ jobs:
           mkdir -p audio-lab/app/libs
           curl --fail --location --retry 2 --silent --show-error -o audio-lab/app/libs/sherpa-onnx-1.13.8.aar https://github.com/k2-fsa/sherpa-onnx/releases/download/v1.13.8/sherpa-onnx-static-link-onnxruntime-1.13.8.aar
           echo 'b22c3fc1b6a45666d28892bb2f7694beeb77a8362d7ebd77c1a5431ec9435471  audio-lab/app/libs/sherpa-onnx-1.13.8.aar' | sha256sum --check
+      - name: Audit exact runtime and model files without packaging them
+        shell: bash
+        run: |
+          set -euo pipefail
+          report=audio-lab/source-audit.txt
+          aar=audio-lab/app/libs/sherpa-onnx-1.13.8.aar
+          archive="$RUNNER_TEMP/whisper-tiny.tar.bz2"
+          root="$RUNNER_TEMP/whisper-audit"
+          mkdir -p "$root"
+          unzip -p "$aar" jni/arm64-v8a/libsherpa-onnx-jni.so > "$root/sherpa.so"
+          { echo 'ARM64 runtime shared-library SHA and size:'; sha256sum "$root/sherpa.so"; wc -c "$root/sherpa.so"; echo 'eSpeak-related strings (not proof of complete link provenance):'; strings "$root/sherpa.so" | grep -i espeak | head -15 || true; } > "$report"
+          curl --fail --location --retry 2 --silent --show-error -o "$archive" https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-whisper-tiny.tar.bz2
+          { echo 'Original GitHub archive (observed, not upstream pinned):'; sha256sum "$archive"; wc -c "$archive"; } >> "$report"
+          for file in tiny-encoder.int8.onnx tiny-decoder.int8.onnx tiny-tokens.txt; do
+            tar -xOjf "$archive" "sherpa-onnx-whisper-tiny/$file" > "$root/$file"
+          done
+          cd "$root"
+          echo 'd24fb083ae3b1041fc24e97971d60e280c9342201fbb67b0ab428a8b4a51a434  tiny-encoder.int8.onnx' | sha256sum --check
+          echo 'd2fece8dd42771f1df975c6c0445770d0c292bf7547c2cae04a6c0cc57540925  tiny-decoder.int8.onnx' | sha256sum --check
+          echo 'b34b360dbb493e781e479794586d661700670d65564001f23024971d1f2fa126  tiny-tokens.txt' | sha256sum --check
+          { sha256sum tiny-encoder.int8.onnx tiny-decoder.int8.onnx tiny-tokens.txt; wc -c tiny-encoder.int8.onnx tiny-decoder.int8.onnx tiny-tokens.txt; } >> "$GITHUB_WORKSPACE/$report"
+          while IFS= read -r line; do echo "::notice::Audit $line"; done < "$GITHUB_WORKSPACE/$report"
       - name: Build scaffold and run JVM tests
         working-directory: audio-lab
         run: |
@@ -56,6 +78,7 @@ jobs:
           name: audio-lab-incomplete-scaffold
           path: |
             audio-lab/build.log
+            audio-lab/source-audit.txt
             audio-lab/app/build/outputs/apk/debug/app-debug.apk
             audio-lab/app/build/reports/tests/
             audio-lab/app/build/test-results/
