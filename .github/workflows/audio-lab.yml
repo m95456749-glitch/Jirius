@@ -122,7 +122,15 @@ jobs:
           if-no-files-found: warn
 
   android-emulator:
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-latest
+            abi: x86_64
+          - runner: ubuntu-24.04-arm
+            abi: arm64-v8a
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
@@ -153,17 +161,17 @@ jobs:
           unzip -p "$RUNNER_TEMP/mana.zip" 106-10.wav > "$RUNNER_TEMP/fa.wav"
           ffmpeg -v error -y -i "$RUNNER_TEMP/fa.wav" -ac 1 -ar 16000 -c:a pcm_s16le audio-lab/app/src/androidTest/assets/fa.wav
           ffmpeg -v error -y -i audio-lab/vendor/whisper.cpp/samples/jfk.wav -ac 1 -ar 16000 -c:a pcm_s16le audio-lab/app/src/androidTest/assets/en.wav
-      - name: Build x86_64 emulator-only APK and instrumentation
+      - name: Build emulator-only APK and instrumentation
         if: steps.kvm.outputs.available == 'true'
         working-directory: audio-lab
-        run: ./gradlew --no-daemon -PlabTestAbi=x86_64 :app:assembleDebug :app:assembleDebugAndroidTest
-      - name: Run real JNI on x86_64 Android emulator
+        run: ./gradlew --no-daemon -PlabTestAbi=${{ matrix.abi }} :app:assembleDebug :app:assembleDebugAndroidTest
+      - name: Run real JNI on Android emulator
         timeout-minutes: 15
         if: steps.kvm.outputs.available == 'true'
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 29
-          arch: x86_64
+          arch: ${{ matrix.abi }}
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           script: |
@@ -183,6 +191,6 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: audio-lab-android-emulator-evidence
+          name: audio-lab-android-emulator-evidence-${{ matrix.abi }}
           path: audio-lab/artifacts/
           if-no-files-found: warn
