@@ -1,27 +1,31 @@
 name: Build APK
 on:
   workflow_dispatch:
+  push:
+    branches: ["arena/758b37b1-jirius"]
+    paths: [".github/workflows/build-apk.yml"]
 
-# upload-artifact needs the artifact write scope; checkout needs contents read.
 permissions:
   contents: read
-  actions: write
 
 jobs:
   build:
+    # Do not build another branch or the old hard-coded source revision.
+    if: github.ref == 'refs/heads/arena/758b37b1-jirius'
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
         with:
-          # The build target is fixed: commit 8328ee9, whatever ref is dispatched.
-          ref: 8328ee902eb31fabacbc1ece818cc78c4b006516
-      - name: Confirm the target commit
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify build revision
         run: |
-          echo "Checked out $(git rev-parse HEAD)"
-          if [ "$(git rev-parse HEAD)" != "8328ee902eb31fabacbc1ece818cc78c4b006516" ]; then
-            echo "::error::Expected commit 8328ee9 but got $(git rev-parse --short HEAD). Run this workflow on the arena/758b37b1-jirius branch."
-            exit 1
-          fi
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          git merge-base --is-ancestor 486b11a7151c168f256f7f6c8e08764820f5fdb5 HEAD
+          echo "Building branch commit $GITHUB_SHA"
       - uses: actions/setup-node@v4
         with:
           node-version: 20
@@ -32,27 +36,129 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-linux-android, wasm32-unknown-unknown
-      # The built-in Persian voice (sherpa-onnx + Piper fa_IR «ganji_adabi» int8), pinned by
-      # SHA-256. Fetched into the phone plugin, which compiles it in only when it is present.
-      - name: Fetch the built-in Persian voice
-        run: node scripts/fetch-tts-fa.mjs
-      # Proves the fetched voice actually speaks Persian before the APK is built.
-      - name: The built-in voice speaks
+      - name: Confirm Android SDK and NDK
         run: |
-          python3 -m pip install --quiet sherpa-onnx==1.13.8 numpy
-          python3 scripts/tts-smoke.py
+          set -euo pipefail
+          test -f "$ANDROID_HOME/platforms/android-36/android.jar"
+          ndk="${ANDROID_NDK_LATEST_HOME:-${ANDROID_NDK_HOME:-}}"
+          test -n "$ndk" && test -d "$ndk"
+          echo "NDK_HOME=$ndk" >> "$GITHUB_ENV"
+          echo "Android SDK 36 and runner NDK are present."
+      - name: Fetch the built-in Persian voice with SHA-256 checks
+        run: node scripts/fetch-tts-fa.mjs
+      - name: Generate Persian audio with the fetched model
+        run: |
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/tts-venv"
+          "$RUNNER_TEMP/tts-venv/bin/pip" install --quiet 'sherpa-onnx==1.13.8' numpy
+          "$RUNNER_TEMP/tts-venv/bin/python" scripts/tts-smoke.py
       - name: Install packages
         working-directory: jarvis-studio-gui
         run: npm ci
-      - name: Build APK
+      - name: Typecheck, lint, and contract tests
+        run: |
+          set -euo pipefail
+          npm --prefix jarvis-studio-gui run typecheck
+          npm --prefix jarvis-studio-gui run lint
+          node scripts/check-contracts.mjs
+          node --test scripts/*.test.mjs
+      - name: Configure the existing release signing key if available
+        working-directory: jarvis-studio-gui
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -z "$KEYSTORE_B64" ] || [ -z "$KEY_ALIAS" ] || [ -z "$KEY_PASSWORD" ]; then
+            echo '::warning::Release signing secrets are unavailable; output will be unsigned and cannot be installed.'
+            echo 'EXPECTED_UNSIGNED=true' >> "$GITHUB_ENV"
+            exit 0
+          fi
+          umask 077
+          printf '%s' "$KEYSTORE_B64" | base64 --decode > src-tauri/gen/android/release.keystore
+          printf 'storeFile=../release.keystore\nkeyAlias=%s\npassword=%s\n' "$KEY_ALIAS" "$KEY_PASSWORD" > src-tauri/gen/android/keystore.properties
+          echo 'EXPECTED_UNSIGNED=false' >> "$GITHUB_ENV"
+      - name: Compile Android and build ARM64 release APK
         working-directory: jarvis-studio-gui
         run: |
-          # The Actions `env` context does not hold runner variables, so setting NDK_HOME
-          # through it left the variable empty and Tauri's NDK check failed with
-          # "Android NDK invalid". Read the runner's own ANDROID_NDK_LATEST_HOME instead.
-          export NDK_HOME="${ANDROID_NDK_LATEST_HOME:-$ANDROID_NDK_HOME}"
-          npx tauri android build --debug --apk --target aarch64
-      - uses: actions/upload-artifact@v4
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/arvo-build-report"
+          if ! npx tauri android build --apk --target aarch64 > "$RUNNER_TEMP/arvo-build-report/build.log" 2>&1; then
+            echo '::error::Android release build failed; final build log lines follow.'
+            tail -n 80 "$RUNNER_TEMP/arvo-build-report/build.log"
+            tail -n 20 "$RUNNER_TEMP/arvo-build-report/build.log" | while IFS= read -r line; do
+              printf '::error::%s\n' "${line//%/%25}"
+            done
+            exit 1
+          fi
+          tail -n 40 "$RUNNER_TEMP/arvo-build-report/build.log"
+      - name: Run Android Kotlin unit tests
+        working-directory: jarvis-studio-gui/src-tauri/gen/android
+        run: |
+          set -euo pipefail
+          if ! ./gradlew :tauri-plugin-phone:testReleaseUnitTest > "$RUNNER_TEMP/arvo-build-report/kotlin-tests.log" 2>&1; then
+            echo '::error::Android Kotlin tests failed; final test log lines follow.'
+            tail -n 80 "$RUNNER_TEMP/arvo-build-report/kotlin-tests.log"
+            tail -n 20 "$RUNNER_TEMP/arvo-build-report/kotlin-tests.log" | while IFS= read -r line; do
+              printf '::error::%s\n' "${line//%/%25}"
+            done
+            exit 1
+          fi
+          tail -n 40 "$RUNNER_TEMP/arvo-build-report/kotlin-tests.log"
+      - name: Inspect application ID, voice assets, ABI, and signing
+        shell: bash
+        run: |
+          set -euo pipefail
+          mapfile -t apks < <(find jarvis-studio-gui/src-tauri/gen/android/app/build/outputs/apk -type f -path '*/release/*.apk' | sort)
+          if [ "${#apks[@]}" -ne 1 ]; then
+            echo "::error::Expected exactly one release APK; found ${#apks[@]}."
+            printf '%s\n' "${apks[@]}"
+            exit 1
+          fi
+          apk="${apks[0]}"
+          analyzer=$(find "$ANDROID_HOME/cmdline-tools" -path '*/bin/apkanalyzer' | sort -V | tail -n 1)
+          test -x "$analyzer"
+          test "$("$analyzer" manifest application-id "$apk")" = 'com.arvo.app'
+          unzip -Z1 "$apk" > "$RUNNER_TEMP/arvo-build-report/apk-contents.txt"
+          for entry in assets/tts-fa/model.onnx assets/tts-fa/tokens.txt assets/tts-fa/VERSION assets/tts-fa/espeak-ng-data/fa_dict assets/tts-fa/espeak-ng-data/lang/ira/fa lib/arm64-v8a/libsherpa-onnx-jni.so; do
+            grep -Fx "$entry" "$RUNNER_TEMP/arvo-build-report/apk-contents.txt"
+          done
+          test -n "$(grep '^lib/arm64-v8a/' "$RUNNER_TEMP/arvo-build-report/apk-contents.txt")"
+          "$analyzer" dex packages --defined-only "$apk" > "$RUNNER_TEMP/arvo-build-report/dex-packages.txt"
+          grep -F 'com.jarvis.phone.EmbeddedTts' "$RUNNER_TEMP/arvo-build-report/dex-packages.txt"
+          build_tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)
+          if "$build_tools/apksigner" verify --verbose "$apk" > "$RUNNER_TEMP/arvo-build-report/signature.txt" 2>&1; then
+            if [ "$EXPECTED_UNSIGNED" = true ]; then
+              echo '::error::Unexpected signature without configured release key.'
+              exit 1
+            fi
+            echo 'APK_SIGNATURE=signed' >> "$GITHUB_ENV"
+            echo 'Release APK signature verified; update compatibility still depends on the installed certificate.'
+          else
+            if [ "$EXPECTED_UNSIGNED" != true ]; then
+              cat "$RUNNER_TEMP/arvo-build-report/signature.txt"
+              echo '::error::Release signing was configured but signature verification failed.'
+              exit 1
+            fi
+            echo 'APK_SIGNATURE=unsigned' >> "$GITHUB_ENV"
+            echo '::warning::APK is unsigned and cannot be installed until correctly signed.'
+          fi
+          sha256sum "$apk" | tee "$RUNNER_TEMP/arvo-build-report/apk-sha256.txt"
+          wc -c "$apk"
+          echo "APK_PATH=$apk" >> "$GITHUB_ENV"
+      - name: Upload verified ARM64 release APK
+        uses: actions/upload-artifact@v4
         with:
-          name: arvo-apk
-          path: jarvis-studio-gui/src-tauri/gen/android/app/build/outputs/apk/**/*.apk
+          name: arvo-arm64-release-${{ env.APK_SIGNATURE }}
+          path: ${{ env.APK_PATH }}
+          if-no-files-found: error
+          retention-days: 14
+      - name: Upload build diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: arvo-build-diagnostics
+          path: ${{ runner.temp }}/arvo-build-report/
+          if-no-files-found: ignore
+          retention-days: 14
