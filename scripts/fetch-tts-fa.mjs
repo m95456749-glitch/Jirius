@@ -101,7 +101,9 @@ async function download(url, to, want) {
 }
 
 function copyVoice(tarball) {
-  const dl = join(PLUGIN, "tts-fetch");
+  // The archive itself is in tts-fetch; only clear a separate extraction directory.
+  // Removing tts-fetch here would delete the verified archive before tar can read it.
+  const dl = join(PLUGIN, "tts-fetch", "unpacked");
   rmSync(dl, { recursive: true, force: true });
   mkdirSync(dl, { recursive: true });
   execFileSync("tar", ["xjf", tarball, "-C", dl]);
