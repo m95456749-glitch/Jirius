@@ -36,7 +36,7 @@ def distance(a,b):
         d=n
     return d[-1]
 requests=[(item,mode) for item in items for mode in ('fa','en','auto')]
-p=subprocess.run([binary,model],input=''.join(f'{mode} {i["pcm"]}\n' for i,mode in requests),text=True,stdout=subprocess.PIPE,stderr=(out/'whisper-stderr.log').open('w'),check=True)
+p=subprocess.run([binary,model],input=''.join(f'{mode} {i["pcm"]}\n' for i,mode in requests),text=True,encoding='utf-8',errors='replace',stdout=subprocess.PIPE,stderr=(out/'whisper-stderr.log').open('w'),check=True)
 lines=p.stdout.splitlines(); assert len(lines)==len(requests)
 results=[]
 for (item,mode),line in zip(requests,lines):
@@ -52,3 +52,6 @@ for source in ('fa','en'):
 report={'scope':'HOST x86_64, 6 utterances per language, one reader each, not representative','normalization':'NFKC, lowercase, Arabic yeh/kaf normalized, ZWNJ as space, punctuation removed; numbers not normalized','summary':summary,'results':results}
 (out/'quality.json').write_text(json.dumps(report,ensure_ascii=False,indent=2)+'\n')
 print(json.dumps(summary,ensure_ascii=False))
+for r in results:
+    if (r['input']=='fa' and r['id'] in ('106-10','231-30','279-68') and r['mode'] in ('fa','auto')) or (r['input']=='en' and r['id'].endswith('0000') and r['mode'] in ('en','auto')):
+        print('EXAMPLE '+json.dumps({k:r[k] for k in ('id','input','mode','reference','hypothesis','detected_or_forced_language','errors','reference_words')},ensure_ascii=False))
