@@ -38,6 +38,21 @@ jobs:
           unzip -Z1 "$base/files/sherpa.aar" | grep -Fx 'jni/arm64-v8a/libsherpa-onnx-jni.so'
           echo '::notice::Both official files downloaded and SHA-256 verified; AAR ZIP and ARM64 JNI entry verified.'
 
+      - name: Inspect ARM64 native engine dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          base="$RUNNER_TEMP/tts-voice"
+          unzip -p "$base/files/sherpa.aar" jni/arm64-v8a/libsherpa-onnx-jni.so > "$base/files/sherpa-jni.so"
+          readelf -d "$base/files/sherpa-jni.so" > "$base/reports/sherpa-dynamic.txt"
+          grep 'NEEDED' "$base/reports/sherpa-dynamic.txt" | while IFS= read -r line; do
+            printf '::notice::ARM64 sherpa %s\n' "${line//%/%25}"
+          done
+          unzip -Z1 "$base/files/sherpa.aar" | grep '^jni/arm64-v8a/' > "$base/reports/sherpa-arm64-files.txt"
+          cat "$base/reports/sherpa-arm64-files.txt" | while IFS= read -r line; do
+            printf '::notice::AAR contains %s\n' "$line"
+          done
+
       - name: Prepare and validate model files
         shell: bash
         run: |
