@@ -14,6 +14,11 @@ jobs:
     if: github.ref == 'refs/heads/arena/758b37b1-jirius'
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    env:
+      # RustPlugin's universal flavor otherwise packages all four ABIs, even when
+      # Tauri compiles only aarch64. The ARM64 sherpa library is statically linked;
+      # the unused x86 sherpa runtime conflicts with openWakeWord's ONNX runtime.
+      ORG_GRADLE_PROJECT_abiList: arm64-v8a
     steps:
       - uses: actions/checkout@v4
         with:
@@ -135,6 +140,10 @@ jobs:
             grep -Fx "$entry" "$RUNNER_TEMP/arvo-build-report/apk-contents.txt"
           done
           test -n "$(grep '^lib/arm64-v8a/' "$RUNNER_TEMP/arvo-build-report/apk-contents.txt")"
+          if grep -E '^lib/(armeabi-v7a|x86|x86_64)/' "$RUNNER_TEMP/arvo-build-report/apk-contents.txt"; then
+            echo '::error::Non-ARM64 native libraries found in the ARM64-only APK.'
+            exit 1
+          fi
           "$analyzer" dex packages --defined-only "$apk" > "$RUNNER_TEMP/arvo-build-report/dex-packages.txt"
           grep -F 'com.jarvis.phone.EmbeddedTts' "$RUNNER_TEMP/arvo-build-report/dex-packages.txt"
           build_tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)
