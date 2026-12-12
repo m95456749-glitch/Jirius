@@ -34,7 +34,7 @@ jobs:
           root="$RUNNER_TEMP/whisper-audit"
           mkdir -p "$root"
           unzip -p "$aar" jni/arm64-v8a/libsherpa-onnx-jni.so > "$root/sherpa.so"
-          { echo 'ARM64 runtime shared-library SHA and size:'; sha256sum "$root/sherpa.so"; wc -c "$root/sherpa.so"; echo 'eSpeak-related strings (not proof of complete link provenance):'; strings "$root/sherpa.so" | grep -i espeak | head -15 || true; } > "$report"
+          { echo 'ARM64 runtime shared-library SHA and size:'; sha256sum "$root/sherpa.so"; wc -c "$root/sherpa.so"; echo 'eSpeak-related strings (not proof of complete link provenance):'; strings "$root/sherpa.so" | grep -iE '(^|[^a-z])espeak|espeak_' | head -15 || true; } > "$report"
           curl --fail --location --retry 2 --silent --show-error -o "$archive" https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-whisper-tiny.tar.bz2
           { echo 'Original GitHub archive (observed, not upstream pinned):'; sha256sum "$archive"; wc -c "$archive"; } >> "$report"
           for file in tiny-encoder.int8.onnx tiny-decoder.int8.onnx tiny-tokens.txt; do
@@ -45,7 +45,7 @@ jobs:
           echo 'd2fece8dd42771f1df975c6c0445770d0c292bf7547c2cae04a6c0cc57540925  tiny-decoder.int8.onnx' | sha256sum --check
           echo 'b34b360dbb493e781e479794586d661700670d65564001f23024971d1f2fa126  tiny-tokens.txt' | sha256sum --check
           { sha256sum tiny-encoder.int8.onnx tiny-decoder.int8.onnx tiny-tokens.txt; wc -c tiny-encoder.int8.onnx tiny-decoder.int8.onnx tiny-tokens.txt; } >> "$GITHUB_WORKSPACE/$report"
-          while IFS= read -r line; do echo "::notice::Audit $line"; done < "$GITHUB_WORKSPACE/$report"
+          echo "::notice::Audit $(tr '\n' '|' < "$GITHUB_WORKSPACE/$report")"
       - name: Build scaffold and run JVM tests
         working-directory: audio-lab
         run: |
