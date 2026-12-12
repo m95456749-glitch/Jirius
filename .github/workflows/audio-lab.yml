@@ -94,10 +94,11 @@ jobs:
         run: |
           set -euo pipefail
           trap 'code=$?; echo "::error::Human quality failed at line $LINENO with exit $code"; exit $code' ERR
-          python3 -m pip install --user pyarrow==19.0.1
+          python3 -m venv "$RUNNER_TEMP/quality-venv"
+          "$RUNNER_TEMP/quality-venv/bin/pip" install pyarrow==19.0.1
           curl -fLsS --retry 3 -H 'Accept: application/vnd.github.raw+json' https://api.github.com/repos/MahtaFetrat/ManaTTS-Persian-Speech-Dataset/git/blobs/15ff8f08b433698c13b79aa2c88fbb77ec94487b -o "$RUNNER_TEMP/mana.zip"
           curl -fLsS --retry 3 'https://huggingface.co/datasets/hf-internal-testing/librispeech_asr_dummy/resolve/5be91486e11a2d616f4ec5db8d3fd248585ac07a/clean/validation-00000-of-00001.parquet?download=true' -o "$RUNNER_TEMP/librispeech.parquet"
-          python3 audio-lab/ci/quality.py audio-lab/real-test-output/quality "$RUNNER_TEMP/mana.zip" "$RUNNER_TEMP/librispeech.parquet" "$RUNNER_TEMP/audio-host-build/whisper-benchmark" audio-lab/app/src/main/assets/models/ggml-tiny-q5_1.bin 2>&1 | tee audio-lab/real-test-output/quality-summary.txt || { tail -15 audio-lab/real-test-output/quality-summary.txt | while IFS= read -r line; do echo "::error::${line//%/%25}"; done; exit 1; }
+          "$RUNNER_TEMP/quality-venv/bin/python" audio-lab/ci/quality.py audio-lab/real-test-output/quality "$RUNNER_TEMP/mana.zip" "$RUNNER_TEMP/librispeech.parquet" "$RUNNER_TEMP/audio-host-build/whisper-benchmark" audio-lab/app/src/main/assets/models/ggml-tiny-q5_1.bin 2>&1 | tee audio-lab/real-test-output/quality-summary.txt || { tail -15 audio-lab/real-test-output/quality-summary.txt | while IFS= read -r line; do echo "::error::${line//%/%25}"; done; exit 1; }
           echo "::notice::HOST human quality $(cat audio-lab/real-test-output/quality-summary.txt)"
       - name: Upload APK and separate reports
         if: always()
@@ -154,6 +155,7 @@ jobs:
         working-directory: audio-lab
         run: ./gradlew --no-daemon -PlabTestAbi=x86_64 :app:assembleDebug :app:assembleDebugAndroidTest
       - name: Run real JNI on x86_64 Android emulator
+        timeout-minutes: 15
         if: steps.kvm.outputs.available == 'true'
         uses: reactivecircus/android-emulator-runner@v2
         with:
