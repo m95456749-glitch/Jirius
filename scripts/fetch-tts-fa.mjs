@@ -2,7 +2,8 @@
 /**
  * Fetches ARVO's built-in Persian voice into the Android phone plugin (git-ignored):
  *
- *   src-tauri/tauri-plugin-phone/android/libs/sherpa-onnx.aar   the engine (Apache-2.0)
+ *   src-tauri/tauri-plugin-phone/android/libs/sherpa-onnx-original.aar  verified official engine
+ *   src-tauri/tauri-plugin-phone/android/libs/sherpa-onnx.aar  ARM64-only derived engine
  *   src-tauri/tauri-plugin-phone/android/src/embedded/assets/tts-fa/
  *       VERSION, model.onnx, tokens.txt, espeak-ng-data/…        Piper fa_IR (CC0)
  *
@@ -100,6 +101,35 @@ async function download(url, to, want) {
   console.log(`✓ ${to.replace(ROOT + "/", "")} (sha256 ok)`);
 }
 
+// The upstream static-link AAR still ships dynamic onnxruntime libraries for other ABIs.
+// AGP merges all library JNI entries before the application's ABI filters are applied, so
+// those unused copies conflict with openWakeWord's runtime. Keep the verified upstream archive
+// untouched and derive a separate ARM64-only AAR from it for this Android plugin.
+function makeArm64Aar(original) {
+  const output = join(LIBS, "sherpa-onnx.aar");
+  const stamp = join(LIBS, "sherpa-onnx.aar.sha256");
+  rmSync(stamp, { force: true });
+  cpSync(original, output);
+  try {
+    const list = () => execFileSync("unzip", ["-Z1", output], { encoding: "utf8" }).split("\n");
+    const before = list();
+    const unused = ["armeabi-v7a", "x86", "x86_64"]
+      .filter((abi) => before.some((name) => name.startsWith(`jni/${abi}/`)))
+      .map((abi) => `jni/${abi}/*`);
+    if (unused.length) execFileSync("zip", ["-d", output, ...unused]);
+    const after = list();
+    if (!after.includes("jni/arm64-v8a/libsherpa-onnx-jni.so") ||
+        after.some((name) => /^jni\/(armeabi-v7a|x86|x86_64)\//.test(name))) {
+      throw new Error("ARM64-only sherpa archive has unexpected JNI entries");
+    }
+    writeFileSync(stamp, `${sha256(output)}\n`);
+    console.log("✓ derived ARM64-only sherpa AAR from the verified official archive");
+  } catch (err) {
+    rmSync(output, { force: true });
+    throw err;
+  }
+}
+
 function copyVoice(tarball) {
   // The archive itself is in tts-fetch; only clear a separate extraction directory.
   // Removing tts-fetch here would delete the verified archive before tar can read it.
@@ -127,19 +157,26 @@ function copyVoice(tarball) {
 
 async function main() {
   const stamp = join(ASSETS, "VERSION");
+  const aar = join(LIBS, "sherpa-onnx.aar");
+  const aarOriginal = join(LIBS, "sherpa-onnx-original.aar");
+  const aarStamp = join(LIBS, "sherpa-onnx.aar.sha256");
   const complete =
     existsSync(stamp) &&
     readFileSync(stamp, "utf8").trim() === TTS.version &&
     existsSync(join(ASSETS, "model.onnx")) &&
-    existsSync(join(LIBS, "sherpa-onnx.aar")) &&
-    sha256(join(LIBS, "sherpa-onnx.aar")) === TTS.aar.sha256;
+    existsSync(join(ASSETS, "tokens.txt")) &&
+    TTS.espeak.every((file) => existsSync(join(ASSETS, "espeak-ng-data", file))) &&
+    existsSync(aarOriginal) && sha256(aarOriginal) === TTS.aar.sha256 &&
+    existsSync(aar) && existsSync(aarStamp) &&
+    sha256(aar) === readFileSync(aarStamp, "utf8").trim();
   if (complete) {
     console.log(`✓ built-in Persian voice ${TTS.version} already fetched`);
     return;
   }
 
   const tarball = join(PLUGIN, "tts-fetch", "voice.tar.bz2");
-  await download(TTS.aar.url, join(LIBS, "sherpa-onnx.aar"), TTS.aar.sha256);
+  await download(TTS.aar.url, aarOriginal, TTS.aar.sha256);
+  makeArm64Aar(aarOriginal);
   await download(TTS.voice.url, tarball, TTS.voice.sha256);
   copyVoice(tarball);
   rmSync(join(PLUGIN, "tts-fetch"), { recursive: true, force: true });
