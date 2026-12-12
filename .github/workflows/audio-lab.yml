@@ -54,6 +54,11 @@ jobs:
           if grep -F 'android.permission.INTERNET' permissions.txt; then exit 1; fi
           unzip -Z1 "$APK" | tee apk-entries.txt | grep -Fx 'lib/arm64-v8a/libarvo_whisper.so'
           if unzip -Z1 "$APK" | grep -E '^lib/(x86|x86_64|armeabi-v7a)/|libsherpa-onnx'; then exit 1; fi
+          unzip -p "$APK" lib/arm64-v8a/libarvo_whisper.so > "$RUNNER_TEMP/libarvo_whisper.so"
+          { sha256sum "$RUNNER_TEMP/libarvo_whisper.so"; wc -c "$RUNNER_TEMP/libarvo_whisper.so"; readelf -d "$RUNNER_TEMP/libarvo_whisper.so" | grep NEEDED || true; } > native-info.txt
+          echo "::notice::APK native library $(tr '\n' '|' < native-info.txt)"
+          test -f "$ANDROID_HOME/ndk/27.0.12077973/source.properties"
+          echo "::notice::NDK: $(grep Pkg.Revision "$ANDROID_HOME/ndk/27.0.12077973/source.properties")"
           unzip -p "$APK" assets/models/ggml-tiny-q5_1.bin > "$RUNNER_TEMP/model-from-apk.bin"
           echo '818710568da3ca15689e31a743197b520007872ff9576237bda97bd1b469c3d7  '"$RUNNER_TEMP/model-from-apk.bin" | sha256sum -c
           { echo 'Experimental APK, real host tests do not prove device behavior'; wc -c "$APK" "$RUNNER_TEMP/model-from-apk.bin"; sha256sum "$APK" "$RUNNER_TEMP/model-from-apk.bin"; echo 'Installed size not measured'; } | tee audio-lab-size.txt
@@ -99,4 +104,5 @@ jobs:
             permissions.txt
             apk-entries.txt
             ndk-build-info.txt
+            native-info.txt
           if-no-files-found: warn
