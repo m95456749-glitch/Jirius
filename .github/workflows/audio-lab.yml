@@ -135,6 +135,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg
           mkdir -p audio-lab/vendor/whisper.cpp audio-lab/app/src/main/assets/models audio-lab/app/src/androidTest/assets
           curl -fLsS --retry 3 https://codeload.github.com/ggml-org/whisper.cpp/tar.gz/refs/tags/v1.9.6 -o "$RUNNER_TEMP/whisper.tar.gz"
           echo '7ab15dc88022d2425ad94dcffd8abbf1b6d7018089b4e48d6b40780738e0b445  '"$RUNNER_TEMP/whisper.tar.gz" | sha256sum -c
