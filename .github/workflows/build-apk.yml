@@ -3,7 +3,12 @@ on:
   workflow_dispatch:
   push:
     branches: ["arena/758b37b1-jirius"]
-    paths: [".github/workflows/build-apk.yml"]
+    paths:
+      - ".github/workflows/build-apk.yml"
+      - "scripts/fetch-tts-fa.mjs"
+      - "jarvis-studio-gui/src-tauri/tauri-plugin-phone/android/src/**"
+      - "jarvis-studio-gui/src-tauri/tauri-plugin-phone/android/build.gradle.kts"
+      - "jarvis-studio-gui/src-tauri/gen/android/app/proguard-rules.pro"
 
 permissions:
   contents: read
