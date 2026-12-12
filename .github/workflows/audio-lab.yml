@@ -32,6 +32,7 @@ jobs:
           result=$?
           tail -n 80 build.log
           if [ "$result" -ne 0 ]; then
+            grep -E "(^e:| error:|incompatible version|cannot access)" build.log | head -20 | while IFS= read -r line; do echo "::error::${line//%/%25}"; done || true
             python3 -c 'from pathlib import Path; lines=Path("build.log").read_text(errors="replace").splitlines(); print("::error::" + " | ".join(lines[-25:]).replace("%","%25").replace("\r","%0D").replace("\n","%0A")[:12000])'
           fi
           exit "$result"
