@@ -18,6 +18,12 @@ jobs:
           java-version: '17'
       - name: Verify preinstalled Android SDK
         run: test -f "$ANDROID_HOME/platforms/android-36/android.jar"
+      - name: Fetch verified Sherpa compile-time API (not packaged)
+        run: |
+          set -euo pipefail
+          mkdir -p audio-lab/app/libs
+          curl --fail --location --retry 2 --silent --show-error -o audio-lab/app/libs/sherpa-onnx-1.13.8.aar https://github.com/k2-fsa/sherpa-onnx/releases/download/v1.13.8/sherpa-onnx-static-link-onnxruntime-1.13.8.aar
+          echo 'b22c3fc1b6a45666d28892bb2f7694beeb77a8362d7ebd77c1a5431ec9435471  audio-lab/app/libs/sherpa-onnx-1.13.8.aar' | sha256sum --check
       - name: Build scaffold and run JVM tests
         working-directory: audio-lab
         run: |
@@ -36,6 +42,7 @@ jobs:
           APK=audio-lab/app/build/outputs/apk/debug/app-debug.apk
           AAPT="$(find "$ANDROID_HOME/build-tools" -name aapt -type f | sort -V | tail -1)"
           "$AAPT" dump permissions "$APK" | tee permissions.txt
+          if unzip -l "$APK" | grep -E 'libsherpa-onnx|tiny-(encoder|decoder|tokens)' ; then echo 'Uncleared runtime/model in APK' >&2; exit 1; fi
           if grep -F 'android.permission.INTERNET' permissions.txt; then echo 'Unexpected INTERNET permission' >&2; exit 1; fi
           { echo 'Incomplete scaffold APK; no models included'; wc -c "$APK"; sha256sum "$APK"; echo 'Packaged models: 0 bytes'; echo 'Installed size: not measured'; } | tee audio-lab-size.txt
           cat audio-lab-size.txt >> "$GITHUB_STEP_SUMMARY"

@@ -10,6 +10,10 @@ public class WavTest {
             assertArrayEquals(pcm, Wav.read(new ByteArrayInputStream(Wav.encode(pcm))));
         }
     }
+    @Test public void rejectsEmptyInputAndEmptyPcm() throws Exception {
+        try { Wav.read(new ByteArrayInputStream(new byte[0])); fail(); } catch (IOException expected) { }
+        try { Wav.encode(new byte[0]); fail(); } catch (IllegalArgumentException expected) { }
+    }
     @Test public void rejectsTruncationAndWrongFormat() throws Exception {
         byte[] b = Wav.encode(new byte[]{0, 1});
         b[24] = 0;
