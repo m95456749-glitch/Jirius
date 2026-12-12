@@ -39,6 +39,8 @@ jobs:
           if grep -F 'android.permission.INTERNET' permissions.txt; then echo 'Unexpected INTERNET permission' >&2; exit 1; fi
           { echo 'Incomplete scaffold APK; no models included'; wc -c "$APK"; sha256sum "$APK"; echo 'Packaged models: 0 bytes'; echo 'Installed size: not measured'; } | tee audio-lab-size.txt
           cat audio-lab-size.txt >> "$GITHUB_STEP_SUMMARY"
+          echo "::notice::Scaffold APK bytes: $(wc -c < "$APK"); SHA-256: $(sha256sum "$APK" | cut -d' ' -f1); packaged model bytes: 0; installed size unmeasured"
+          python3 -c 'from pathlib import Path; import xml.etree.ElementTree as E; files=list(Path("audio-lab/app/build/test-results/testDebugUnitTest").glob("TEST-*.xml")); assert files, "No JVM test reports"; roots=[E.parse(f).getroot() for f in files]; print("::notice::JVM test suites (name, tests, failures, errors): " + str([(r.get("name"),r.get("tests"),r.get("failures"),r.get("errors")) for r in roots]))'
       - name: Upload scaffold and reports
         if: always()
         uses: actions/upload-artifact@v4
