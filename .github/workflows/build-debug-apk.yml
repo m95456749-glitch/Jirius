@@ -75,6 +75,11 @@ jobs:
             exit 1
           fi
           tail -n 30 "$RUNNER_TEMP/arvo-debug-report/build.log"
+      - name: Verify launcher resources after the Tauri build
+        run: |
+          set -euo pipefail
+          python3 -m pip install --user 'Pillow==11.3.0'
+          python3 scripts/test_arvo_android_icons.py 2>&1 | tee "$RUNNER_TEMP/arvo-debug-report/icon-tests.txt"
       - name: Run Android Kotlin unit tests
         working-directory: jarvis-studio-gui/src-tauri/gen/android
         run: |

@@ -7,35 +7,64 @@ import java.io.FileOutputStream
 import java.io.IOException
 import java.io.InputStream
 import java.nio.charset.StandardCharsets
+import java.security.MessageDigest
 
-/**
- * The built-in Persian voice ships in the APK's assets (`assets/tts-fa`: model, tokens,
- * espeak-ng-data, VERSION). sherpa-onnx reads *files*, so on first use they are copied into the
- * app's own storage — once per voice version, marked by VERSION, so an app update carrying a new
- * voice copies again and an unchanged one never does.
- *
- * Only compiled when the voice was fetched (see `scripts/fetch-tts-fa.mjs`).
- */
+/** Copies and verifies the bundled voice off the main thread before native model initialization. */
 object TtsFiles {
     private const val ASSETS = "tts-fa"
+    private val REQUIRED = listOf(
+        "model.onnx", "tokens.txt", "espeak-ng-data/phondata", "espeak-ng-data/phonindex",
+        "espeak-ng-data/phontab", "espeak-ng-data/intonations", "espeak-ng-data/fa_dict",
+        "espeak-ng-data/en_dict", "espeak-ng-data/lang/ira/fa", "espeak-ng-data/lang/gmw/en",
+    )
 
-    /** True when this APK carries the voice at all. */
     fun shipped(context: Context): Boolean = try {
         context.assets.open("$ASSETS/VERSION").use { true }
     } catch (_: IOException) {
         false
     }
 
-    /** The voice's directory in the app's storage, copied from the assets if missing or out of date. */
+    /** Never accept a partial or modified copy just because its VERSION marker exists. */
     fun ensure(context: Context): File {
         val assets = context.assets
         val want = read(assets.open("$ASSETS/VERSION"))
         val dir = File(context.filesDir, ASSETS)
         val stamp = File(dir, "VERSION")
-        if (stamp.isFile && want == read(stamp.inputStream())) return dir
-        delete(dir)
-        copy(assets, ASSETS, dir)
+        if (stamp.isFile && want == read(stamp.inputStream()) && valid(assets, dir)) return dir
+
+        // Do not expose a partial copy to a later startup if the disk fills or the process dies.
+        val staging = File(context.filesDir, "$ASSETS.tmp")
+        delete(staging)
+        try {
+            copy(assets, ASSETS, staging)
+            if (!valid(assets, staging)) throw IOException("bundled voice copy failed integrity check")
+            delete(dir)
+            if (!staging.renameTo(dir)) throw IOException("could not install bundled voice files")
+        } finally {
+            delete(staging)
+        }
         return dir
+    }
+
+    private fun valid(assets: AssetManager, dir: File): Boolean = try {
+        REQUIRED.all { path ->
+            val file = File(dir, path)
+            file.isFile && file.length() > 0 &&
+                digest(assets.open("$ASSETS/$path")).contentEquals(digest(file.inputStream()))
+        }
+    } catch (_: IOException) {
+        false
+    }
+
+    private fun digest(input: InputStream): ByteArray = input.use {
+        val hash = MessageDigest.getInstance("SHA-256")
+        val buffer = ByteArray(16 * 1024)
+        while (true) {
+            val count = it.read(buffer)
+            if (count < 0) break
+            if (count > 0) hash.update(buffer, 0, count)
+        }
+        hash.digest()
     }
 
     private fun copy(assets: AssetManager, path: String, to: File) {

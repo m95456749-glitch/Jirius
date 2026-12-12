@@ -110,7 +110,9 @@ jobs:
               num_threads=2))
           tts = sherpa_onnx.OfflineTts(cfg)
           cases = [('persian-long.wav', 'دلار آزاد الان دویست و شصت و هشت هزار و سیصد تومان؛ امروز دو دهم درصد بالا رفته.', 4.0, 9.0),
-                   ('persian-short.wav', 'ثبت کنم؟', 0.3, 2.0)]
+                   ('persian-short.wav', 'ثبت کنم؟', 0.3, 2.0),
+                   ('persian-date-numbers.wav', 'امروز تاریخ ۱۴۰۳/۰۲/۱۲ است و قیمت ۱۲۳۴۵۶ تومان شد.', 0.3, 30.0),
+                   ('persian-long-paragraph.wav', 'سلام دوستان. امروز برای شما گزارشی از وضعیت آب و هوا آماده کرده ام. در ادامه، چند نکته مهم را درباره برنامه فردا مرور می کنیم. ' * 3, 1.0, 90.0)]
           for name, text, low, high in cases:
               audio = tts.generate(text, sid=0, speed=1.0)
               samples = np.asarray(audio.samples, dtype=np.float32)
@@ -138,6 +140,17 @@ jobs:
         uses: actions/checkout@v4
         with:
           persist-credentials: false
+
+      - name: Test launcher icons and native command ordering
+        shell: bash
+        run: |
+          set -euo pipefail
+          base="$RUNNER_TEMP/tts-voice"
+          "$base/venv/bin/pip" install --quiet 'Pillow==11.3.0'
+          "$base/venv/bin/python" scripts/test_arvo_android_icons.py 2>&1 | tee "$base/reports/icon-tests.txt"
+          npm --prefix jarvis-studio-gui ci --no-audit --no-fund
+          (cd jarvis-studio-gui && npx vitest run --config vitest.speech.config.mjs src/brain/platform/webspeech.test.ts) 2>&1 | tee "$base/reports/command-ordering.txt"
+          echo '::notice::Icon resource checks and mocked native speech ordering tests passed.'
 
       - name: Test the project fetch script and ARM64-only AAR
         shell: bash
@@ -186,12 +199,23 @@ jobs:
           set -euo pipefail
           base="$RUNNER_TEMP/tts-voice"
           src=jarvis-studio-gui/src-tauri/tauri-plugin-phone/android/src
-          kotlinc "$src/main/java/EmbeddedSpeaker.kt" "$src/embedded/java/com/jarvis/phone/EmbeddedTts.kt" \
-            scripts/tts-lifecycle-test/*.kt -include-runtime -d "$base/files/lifecycle-test.jar"
+          kotlinc "$src/main/java/EmbeddedSpeaker.kt" "$src/main/java/SpeechAudioSession.kt" "$src/embedded/java/com/jarvis/phone/EmbeddedTts.kt" \
+            "$src/embedded/java/com/jarvis/phone/TtsText.kt" scripts/tts-lifecycle-test/*.kt -include-runtime -d "$base/files/lifecycle-test.jar"
           java -jar "$base/files/lifecycle-test.jar"
           SH
           bash "$base/reports/run-lifecycle-tests.sh" 2>&1 | tee "$base/reports/lifecycle.txt"
           echo '::notice::EmbeddedTts stop and replacement tests passed with Android and engine test doubles; device playback remains untested.'
+
+      - name: Test model asset integrity and recovery
+        shell: bash
+        run: |
+          set -euo pipefail
+          base="$RUNNER_TEMP/tts-voice"
+          cp -R scripts/tts-files-test "$base/reports/tts-files-test"
+          src=jarvis-studio-gui/src-tauri/tauri-plugin-phone/android/src/embedded/java/com/jarvis/phone/TtsFiles.kt
+          kotlinc "$src" scripts/tts-files-test/*.kt -include-runtime -d "$base/files/tts-files-test.jar"
+          java -jar "$base/files/tts-files-test.jar" 2>&1 | tee "$base/reports/file-integrity.txt"
+          echo '::notice::Asset integrity recovery tests passed with a filesystem-backed AssetManager test double.'
 
       - name: Compile embedded voice against Android SDK and the official AAR
         shell: bash

@@ -589,6 +589,7 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
     // until the engine reports ready.
     private var tts: TextToSpeech? = null
     private var ttsReady = false
+    private var ttsInitializationFinished = false
     private var pendingSpeak: String? = null
     // Jirius: the TTS language follows the app language ("fa" → fa-IR, else en-GB).
     // `ttsLanguageStatus` is reported through pollSpeaking so the UI can warn when the
@@ -613,8 +614,10 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
     // by reflection: a build without it leaves every code path below on the system engine, which
     // is exactly today's behaviour. Persian runs of a reply go to the neural voice; Latin runs
     // (and the whole of an English reply) stay on the system engine, which pronounces them.
-    private var embedded: EmbeddedSpeaker? = null
+    @Volatile private var embedded: EmbeddedSpeaker? = null
     private var embeddedLookedUp = false
+    @Volatile private var voicePluginDestroyed = false
+    private var speechAudioSession: SpeechAudioSession? = null
 
     /** Bumped by every new utterance and by stop(): the playback sequence checks it before each
      *  step, so a superseded reply stops instead of carrying on over the next one. */
@@ -639,13 +642,23 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
     private fun ensureTts() {
         ensureEmbedded()
         if (tts != null) return
-        tts = TextToSpeech(activity) { status ->
-            if (status == TextToSpeech.SUCCESS) {
-                ttsReady = true
-                configureTtsVoice()
-                pendingSpeak?.let { startSpeech(it) }
-                pendingSpeak = null
+        try {
+            tts = TextToSpeech(activity) { status ->
+                if (!voicePluginDestroyed) {
+                    ttsInitializationFinished = true
+                    if (status == TextToSpeech.SUCCESS) {
+                        ttsReady = true
+                        configureTtsVoice()
+                    }
+                    // An unavailable system engine must not block the embedded Persian voice.
+                    pendingSpeak?.let { startSpeech(it) }
+                    pendingSpeak = null
+                }
             }
+        } catch (_: Throwable) {
+            // Includes initialization failures under memory pressure. Embedded TTS can still run.
+            tts = null
+            ttsInitializationFinished = true
         }
         tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
             override fun onStart(utteranceId: String?) {
@@ -671,8 +684,9 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
 
     /** The built-in Persian voice, or null in a build that did not fetch it (or on a phone whose
      *  ABI the APK does not carry). Never throws: the class is simply absent. */
+    @Synchronized
     private fun ensureEmbedded() {
-        if (embeddedLookedUp) return
+        if (voicePluginDestroyed || embeddedLookedUp) return
         embeddedLookedUp = true
         embedded = try {
             val clazz = Class.forName("com.jarvis.phone.EmbeddedTts")
@@ -755,6 +769,19 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
     private fun startSpeech(text: String) {
         val generation = ++speakGeneration
         stopCurrentSpeech()
+        val session = speechAudioSession ?: try {
+            SpeechAudioSession(AndroidSpeechAudioBackend(activity)) {
+                // Callbacks are on main. Never auto-resume after a call or headphone removal.
+                cancelSpeech()
+            }.also { speechAudioSession = it }
+        } catch (_: Exception) {
+            speaking = false
+            return
+        }
+        if (!session.begin()) {
+            speaking = false
+            return
+        }
         speaking = true
         val parts = TtsSegments.split(text, defaultPersian = ttsLanguage == "fa")
         playParts(generation, parts, 0)
@@ -764,6 +791,7 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
         if (generation != speakGeneration) return
         if (index >= parts.size) {
             speaking = false
+            speechAudioSession?.end()
             return
         }
         val part = parts[index]
@@ -817,6 +845,15 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
         embedded?.stop()
     }
 
+    /** Stop and invalidate both voices and release focus/route monitoring. Main thread only. */
+    private fun cancelSpeech() {
+        speakGeneration++
+        pendingSpeak = null
+        speaking = false
+        stopCurrentSpeech()
+        speechAudioSession?.end()
+    }
+
     @Command
     fun speak(invoke: Invoke) {
         val args = invoke.parseArgs(SpeakArgs::class.java)
@@ -828,10 +865,14 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
         activity.runOnUiThread {
             if (args.language == "fa" || args.language == "en") ttsLanguage = args.language
             ensureTts()
-            if (ttsReady) {
-                configureTtsVoice()
+            if (ttsReady || ttsInitializationFinished) {
+                if (ttsReady) configureTtsVoice()
                 startSpeech(text)
-            } else pendingSpeak = text
+            } else {
+                pendingSpeak = text
+                // The command is accepted and waiting for system TTS initialization.
+                speaking = true
+            }
             invoke.resolve(result(true, "speaking"))
         }
     }
@@ -852,10 +893,7 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
     @Command
     fun stopSpeaking(invoke: Invoke) {
         activity.runOnUiThread {
-            speakGeneration++
-            pendingSpeak = null
-            speaking = false
-            stopCurrentSpeech()
+            cancelSpeech()
             invoke.resolve(result(true, "stopped"))
         }
     }
@@ -1235,14 +1273,19 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
         } catch (_: Exception) {
         }
         // The built-in voice holds its own thread, AudioTrack and the loaded model.
-        try {
-            embedded?.shutdown()
-        } catch (_: Exception) {
+        speechAudioSession?.end()
+        speechAudioSession = null
+        synchronized(this) {
+            voicePluginDestroyed = true
+            try {
+                embedded?.shutdown()
+            } catch (_: Exception) {
+            }
+            embedded = null
         }
-        embedded = null
-        embeddedLookedUp = false // a fresh plugin instance (new Activity) looks the voice up again
         tts = null
         ttsReady = false
+        ttsInitializationFinished = false
         pendingSpeak = null
         systemAdvance = null
         systemUtteranceId = null

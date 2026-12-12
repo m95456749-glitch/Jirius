@@ -56,6 +56,14 @@ let stopCurrent: (() => void) | null = null;
  *  after it would never see speech begin: it sat out the whole length ceiling (minutes)
  *  with the turn still busy, so the next request was ignored. */
 let generation = 0;
+// Serialize only native commands (not playback). A late completion of an old speak
+// must never issue STOP after a newer utterance has already started.
+let nativeCommands: Promise<void> = Promise.resolve();
+function queueNative<T>(command: () => Promise<T>): Promise<T> {
+  const result = nativeCommands.then(command, command);
+  nativeCommands = result.then(() => {}, () => {});
+  return result;
+}
 /**
  * Ceiling for how long an utterance could possibly take.
  *
@@ -73,9 +81,13 @@ let generation = 0;
 function estimateMs(text: string): number {
   return Math.min(180000, 1500 + text.length * 80);
 }
-async function pollNativeSpeaking(): Promise<boolean> {
-  const st = await pollTtsStatus();
-  return st.speaking;
+async function pollNativeSpeaking(): Promise<boolean | null> {
+  try {
+    const st = await invoke("plugin:phone|poll_speaking") as { speaking?: boolean };
+    return typeof st?.speaking === "boolean" ? st.speaking : null;
+  } catch {
+    return null; // A bridge failure is not proof that speech finished.
+  }
 }
 
 /** Tell the native engine which language to read in (no-op off-device). The speak call
@@ -92,11 +104,13 @@ export async function setTtsLanguage(language: AppLanguage): Promise<void> {
 /** The native engine's full TTS state (speaking + the wanted language's availability). */
 export async function pollTtsStatus(): Promise<TtsStatus> {
   try {
-    const st = (await invoke("plugin:phone|poll_speaking")) as Partial<TtsStatus>;
+    const st = (await invoke("plugin:phone|poll_speaking")) as Partial<TtsStatus> & {
+      tts_language?: string; tts_language_status?: string;
+    };
     return {
       speaking: Boolean(st?.speaking),
-      language: st?.language ?? null,
-      status: st?.status ?? "unknown",
+      language: st?.tts_language ?? st?.language ?? null,
+      status: st?.tts_language_status ?? st?.status ?? "unknown",
     };
   } catch {
     return { speaking: false, language: null, status: "unknown" };
@@ -137,35 +151,29 @@ export const webSpeechTTS: TextToSpeech = {
     // speechSynthesis). Hold "speaking" for an estimated duration, interruptible.
     if (inTauri()) {
       const mine = ++generation;
-      const ok = await nativeSpeak(clean);
-      if (mine !== generation) {
-        // Stopped (or replaced) while the call was in flight: make sure it stays quiet.
-        invoke("plugin:phone|stop_speaking").catch(() => {});
-        return;
-      }
+      if (stopCurrent) stopCurrent();
+      const ok = await queueNative(() => mine === generation ? nativeSpeak(clean) : Promise.resolve(false));
+      if (mine !== generation) return;
       if (ok) {
         await new Promise<void>((resolve) => {
           let settled = false;
-          let sawSpeaking = false;
           const finish = () => {
             if (settled) return;
             settled = true;
             clearTimeout(safetyTimer);
             clearInterval(poller);
-            stopCurrent = null;
+            if (stopCurrent === finish) stopCurrent = null;
             resolve();
           };
           // Ceiling only — real completion (below) resolves first in the normal
           // case. Guards against an OEM engine that never fires onDone/onError.
           const safetyTimer = setTimeout(finish, estimateMs(clean));
-          // onStart can lag a beat behind the speak() call returning, so only treat
-          // "not speaking" as completion once we've actually observed it start —
-          // otherwise the very first poll (before onStart fires) would look like
-          // an instantly-finished utterance and cut the wait short immediately.
+          // Native marks pending initialization as speaking before acknowledging the
+          // command. False therefore includes rejection or completion before first poll.
           const poller = setInterval(() => {
             void pollNativeSpeaking().then((isSpeaking) => {
-              if (isSpeaking) sawSpeaking = true;
-              else if (sawSpeaking) finish();
+              if (settled) return;
+              if (isSpeaking === false) finish();
             });
           }, SPEAK_POLL_MS);
           stopCurrent = finish;
@@ -206,7 +214,7 @@ export const webSpeechTTS: TextToSpeech = {
 
   stop(): Promise<void> {
     generation++;
-    if (inTauri()) invoke("plugin:phone|stop_speaking").catch(() => {});
+    if (inTauri()) void queueNative(() => invoke("plugin:phone|stop_speaking").catch(() => {}));
     if (stopCurrent) stopCurrent(); // cut the native "speaking" wait short
     try {
       synth()?.cancel();

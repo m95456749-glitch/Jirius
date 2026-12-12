@@ -55,9 +55,48 @@ fun main() {
             "AudioTrack error result was ${errorResult.get()}"
         }
         println("PASS: AudioTrack construction errors are reported for fallback")
-        println("LIMITATION: Android AudioTrack and sherpa synthesis are test doubles, not a device or emulator")
+
+        val longText = ("این یک جمله طولانی است؛ قیمت در تاریخ ۱۴۰۳/۰۲/۱۲ اعلام شد. ").repeat(30)
+        val chunks = TtsText.chunks(TtsText.prepare(longText))
+        check(chunks.size > 1 && chunks.all { it.length <= 300 })
+        val longDone = CountDownLatch(1)
+        val longResult = AtomicReference<Result>()
+        val beforeChunks = FakeSynthesis.generated.size
+        voice.speak(longText) { finished, error -> longResult.set(Result(finished, error)); longDone.countDown() }
+        waitFor(longDone, "long speech did not complete")
+        check(longResult.get() == Result(true, null))
+        check(FakeSynthesis.generated.size - beforeChunks == chunks.size)
+        check(FakeSynthesis.instances.get() == 1) { "voice model loaded more than once" }
+        println("PASS: long Persian text is generated in bounded chunks using one model instance")
+        repeat(40) { i ->
+            val done = CountDownLatch(1)
+            val result = AtomicReference<Result>()
+            voice.speak("درخواست شماره $i") { finished, error -> result.set(Result(finished, error)); done.countDown() }
+            waitFor(done, "repeated speech did not complete")
+            check(result.get() == Result(true, null))
+        }
+        check(FakeSynthesis.instances.get() == 1) { "repeated requests reloaded the model" }
+        println("PASS: 40 sequential requests reuse one fake model instance")
+        testAudioSession()
+        println("LIMITATION: Android AudioTrack, focus, route events and sherpa synthesis are test doubles, not a device or emulator")
     } finally {
         FakeSynthesis.resume.countDown()
         voice.shutdown()
+        voice.shutdown()
     }
+    val deadline = System.currentTimeMillis() + 10000
+    while (FakeSynthesis.releases.get() == 0 && System.currentTimeMillis() < deadline) Thread.sleep(10)
+    check(FakeSynthesis.releases.get() == 1) { "native release must run exactly once" }
+    var afterShutdown: Result? = null
+    voice.speak("after shutdown") { finished, error -> afterShutdown = Result(finished, error) }
+    check(afterShutdown?.finished == false && afterShutdown?.error != null)
+    FakeSynthesis.failNextInit.set(true)
+    val failedVoice = EmbeddedTts(Context())
+    val failedDone = CountDownLatch(1)
+    val failed = AtomicReference<Result>()
+    failedVoice.speak("سلام") { finished, error -> failed.set(Result(finished, error)); failedDone.countDown() }
+    waitFor(failedDone, "low-memory initialization did not report an error")
+    check(failed.get().finished == false && failed.get().error?.contains("OutOfMemoryError") == true)
+    failedVoice.shutdown()
+    println("PASS: idempotent release, post-shutdown requests, and simulated low-memory initialization")
 }

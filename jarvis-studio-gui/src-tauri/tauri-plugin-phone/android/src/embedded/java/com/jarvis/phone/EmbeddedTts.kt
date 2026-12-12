@@ -19,6 +19,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
@@ -39,6 +40,7 @@ class EmbeddedTts(context: Context) : EmbeddedSpeaker {
     private val worker: ExecutorService = Executors.newSingleThreadExecutor()
     private val ready = CountDownLatch(1)
     private val turn = AtomicInteger()
+    private val closed = AtomicBoolean()
 
     @Volatile
     private var engine: OfflineTts? = null
@@ -99,33 +101,41 @@ class EmbeddedTts(context: Context) : EmbeddedSpeaker {
     override fun error(): String? = failure
 
     override fun speak(text: String, onDone: (finished: Boolean, error: String?) -> Unit) {
+        if (closed.get()) {
+            onDone(false, "the built-in voice is shut down")
+            return
+        }
         val mine = turn.incrementAndGet()
         halt()
-        worker.execute {
-            try {
-                if (!ready.await(LOAD_TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
-                    onDone(false, "timed out loading the built-in voice")
+        try {
+            worker.execute {
+                try {
+                    if (!ready.await(LOAD_TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
+                        onDone(false, "timed out loading the built-in voice")
+                        return@execute
+                    }
+                } catch (_: InterruptedException) {
+                    onDone(false, null)
                     return@execute
                 }
-            } catch (_: InterruptedException) {
-                onDone(false, null)
-                return@execute
+                if (turn.get() != mine) {
+                    onDone(false, null)
+                    return@execute
+                }
+                val current = engine
+                if (current == null) {
+                    onDone(false, failure ?: "the built-in voice is not ready")
+                    return@execute
+                }
+                try {
+                    play(mine, TtsText.prepare(text), current, onDone)
+                } catch (t: Throwable) {
+                    // AudioTrack construction and text preparation can fail before play's cleanup block.
+                    onDone(false, t.javaClass.simpleName + ": " + t.message)
+                }
             }
-            if (turn.get() != mine) {
-                onDone(false, null)
-                return@execute
-            }
-            val current = engine
-            if (current == null) {
-                onDone(false, failure ?: "the built-in voice is not ready")
-                return@execute
-            }
-            try {
-                play(mine, TtsText.prepare(text), current, onDone)
-            } catch (t: Throwable) {
-                // AudioTrack construction and text preparation can fail before play's cleanup block.
-                onDone(false, t.javaClass.simpleName + ": " + t.message)
-            }
+        } catch (_: java.util.concurrent.RejectedExecutionException) {
+            onDone(false, "the built-in voice is shut down")
         }
     }
 
@@ -135,6 +145,7 @@ class EmbeddedTts(context: Context) : EmbeddedSpeaker {
     }
 
     override fun shutdown() {
+        if (!closed.compareAndSet(false, true)) return
         stop()
         // Never free the native engine while generateWithCallback is using it. The single worker
         // serializes release after any interrupted generation and any already queued requests.
@@ -199,16 +210,21 @@ class EmbeddedTts(context: Context) : EmbeddedSpeaker {
             track.play()
             // Each sentence is played as soon as it is made; returning 0 stops the engine when a
             // newer answer arrived meanwhile.
-            tts.generateWithCallback(text, 0, 1.0f) { samples ->
-                if (turn.get() != mine) return@generateWithCallback 0
-                var offset = 0
-                while (offset < samples.size && turn.get() == mine) {
-                    val written = track.write(samples, offset, samples.size - offset, AudioTrack.WRITE_BLOCKING)
-                    if (written <= 0) throw IllegalStateException("AudioTrack write failed: $written")
-                    offset += written
-                    frames[0] += written.toLong()
+            // A returned GeneratedAudio may retain a whole request even with a callback.
+            // Bound native generation per chunk to limit peak memory on long responses.
+            for (chunk in TtsText.chunks(text)) {
+                if (turn.get() != mine) break
+                tts.generateWithCallback(chunk, 0, 1.0f) { samples ->
+                    if (turn.get() != mine) return@generateWithCallback 0
+                    var offset = 0
+                    while (offset < samples.size && turn.get() == mine) {
+                        val written = track.write(samples, offset, samples.size - offset, AudioTrack.WRITE_BLOCKING)
+                        if (written <= 0) throw IllegalStateException("AudioTrack write failed: $written")
+                        offset += written
+                        frames[0] += written.toLong()
+                    }
+                    if (turn.get() == mine) 1 else 0
                 }
-                if (turn.get() == mine) 1 else 0
             }
             if (turn.get() == mine) {
                 // A breath of silence: the voice ends abruptly otherwise.
