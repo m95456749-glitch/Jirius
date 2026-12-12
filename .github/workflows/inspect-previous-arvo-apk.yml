@@ -30,12 +30,25 @@ jobs:
           "$tools/aapt" dump badging "$apk" > "$report/badging.txt"
           "$tools/aapt" dump xmltree "$apk" AndroidManifest.xml > "$report/manifest.txt"
           "$tools/aapt" dump --values resources "$apk" > "$report/resources.txt"
-          grep -E 'package:|application:|application-icon' "$report/badging.txt" | while IFS= read -r line; do echo "::notice::$line"; done
-          grep -E 'android:(icon|roundIcon)' "$report/manifest.txt" | while IFS= read -r line; do echo "::notice::$line"; done
+          "$tools/aapt" dump xmltree "$apk" res/mipmap-anydpi-v26/ic_launcher.xml > "$report/adaptive-icon.txt" || true
+          "$tools/aapt" dump xmltree "$apk" res/mipmap-anydpi-v26/ic_launcher_round.xml > "$report/adaptive-round.txt" || true
           python3 -m venv "$RUNNER_TEMP/inspect-venv"
           "$RUNNER_TEMP/inspect-venv/bin/pip" -q install 'Pillow==11.3.0'
           "$RUNNER_TEMP/inspect-venv/bin/python" scripts/inspect-arvo-apk-icons.py "$apk" "$report" | tee "$report/pixel-comparison.txt"
-          cat "$report/pixel-comparison.txt" | while IFS= read -r line; do echo "::notice::$line"; done
+          "$RUNNER_TEMP/inspect-venv/bin/python" - "$report" <<'PYCODE'
+          import sys
+          from pathlib import Path
+          r = Path(sys.argv[1])
+          for title, lines in [
+              ('manifest', [x for x in (r/'manifest.txt').read_text().splitlines() if 'android:icon' in x or 'android:roundIcon' in x]),
+              ('adaptive', (r/'adaptive-icon.txt').read_text().splitlines()),
+              ('round', (r/'adaptive-round.txt').read_text().splitlines()),
+              ('pixel matches', (r/'pixel-comparison.txt').read_text().splitlines()),
+              ('launcher resource references', [x for x in (r/'resources.txt').read_text().splitlines() if 'ic_launcher' in x]),
+          ]:
+              text = title + ':\n' + '\n'.join(lines)
+              print('::notice::' + text.replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A'))
+          PYCODE
       - uses: actions/upload-artifact@v4
         if: always()
         with:
