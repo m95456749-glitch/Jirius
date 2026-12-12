@@ -28,6 +28,8 @@ int main(int argc,char** argv) {
         auto fa=raw(argv[2]), en=raw(argv[3]);
         auto t0=std::chrono::steady_clock::now();
         Engine engine(argv[1]);
+        const auto load_ms=std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now()-t0).count();
+        std::cout<<"model_load_ms="<<load_ms<<std::endl;
         for(auto item: {std::pair<std::string,bool>{"fa",true}, {"en",false}, {"auto",true}, {"auto",false}}) {
             const auto& lang=item.first;
             std::string text; auto start=std::chrono::steady_clock::now();
@@ -42,8 +44,10 @@ int main(int argc,char** argv) {
             auto deadline=std::chrono::steady_clock::now()+std::chrono::seconds(30);
             while (stopEngine.abortChecks()==0 && std::chrono::steady_clock::now()<deadline) std::this_thread::sleep_for(std::chrono::milliseconds(1));
             const auto checks=stopEngine.abortChecks();
+            auto cancelStart=std::chrono::steady_clock::now();
             stopEngine.cancel(); decoder.join();
-            std::cout<<"cancel_result="<<rc<<" callback_checks_before_cancel="<<checks<<" native_abort_callback_hits="<<stopEngine.abortHits()<<std::endl;
+            auto cancelMs=std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now()-cancelStart).count();
+            std::cout<<"cancel_latency_ms="<<cancelMs<<" cancel_result="<<rc<<" callback_checks_before_cancel="<<checks<<" native_abort_callback_hits="<<stopEngine.abortHits()<<std::endl;
             if(rc != -99 || checks == 0 || stopEngine.abortHits() == 0) return 4;
         }
         const auto rss_before=rssKiB();

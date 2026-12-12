@@ -89,7 +89,7 @@ jobs:
           set +e
           "$RUNNER_TEMP/audio-host-build/whisper-real-tests" audio-lab/app/src/main/assets/models/ggml-tiny-q5_1.bin "$RUNNER_TEMP/fa.pcm" "$RUNNER_TEMP/en.pcm" > audio-lab/real-test-output/host.log 2>&1
           rc=$?
-          grep -E '^(language=|cancel_result=|real_sequential|error=|inference=)' audio-lab/real-test-output/host.log | while IFS= read -r line; do echo "::notice::HOST REAL $line"; done || true
+          grep -E '^(language=|cancel_latency_ms=|model_load_ms=|real_sequential|error=|inference=)' audio-lab/real-test-output/host.log | while IFS= read -r line; do echo "::notice::HOST REAL $line"; done || true
           if [ "$rc" -ne 0 ]; then echo "::error::Real host test failed: exit $rc"; tail -60 audio-lab/real-test-output/host.log; fi
           exit "$rc"
       - name: Human speech quality and language matrix (host only)
