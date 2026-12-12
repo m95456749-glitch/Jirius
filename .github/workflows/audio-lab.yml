@@ -16,10 +16,19 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - uses: android-actions/setup-android@v3
+      - name: Verify preinstalled Android SDK
+        run: test -f "$ANDROID_HOME/platforms/android-36/android.jar"
       - name: Build scaffold and run JVM tests
         working-directory: audio-lab
-        run: ./gradlew --no-daemon :app:testDebugUnitTest :app:assembleDebug
+        run: |
+          set +e
+          ./gradlew --no-daemon :app:testDebugUnitTest :app:assembleDebug > build.log 2>&1
+          result=$?
+          tail -n 80 build.log
+          if [ "$result" -ne 0 ]; then
+            python3 -c 'from pathlib import Path; lines=Path("build.log").read_text(errors="replace").splitlines(); print("::error::" + " | ".join(lines[-25:]).replace("%","%25").replace("\r","%0D").replace("\n","%0A")[:12000])'
+          fi
+          exit "$result"
       - name: Inspect APK and measure bytes
         shell: bash
         run: |
@@ -36,6 +45,7 @@ jobs:
         with:
           name: audio-lab-incomplete-scaffold
           path: |
+            audio-lab/build.log
             audio-lab/app/build/outputs/apk/debug/app-debug.apk
             audio-lab/app/build/reports/tests/
             audio-lab/app/build/test-results/
