@@ -1,0 +1,141 @@
+name: Build ARVO ARM64 debug APK
+on:
+  workflow_dispatch:
+  push:
+    branches: ["arena/758b37b1-jirius"]
+    paths: [".github/workflows/build-debug-apk.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  debug-apk:
+    if: github.ref == 'refs/heads/arena/758b37b1-jirius'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      ORG_GRADLE_PROJECT_abiList: arm64-v8a
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Check the exact source commit
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          echo "Building $GITHUB_SHA"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android, wasm32-unknown-unknown
+      - name: Check Android SDK and NDK
+        run: |
+          set -euo pipefail
+          test -f "$ANDROID_HOME/platforms/android-36/android.jar"
+          ndk="${ANDROID_NDK_LATEST_HOME:-${ANDROID_NDK_HOME:-}}"
+          test -n "$ndk" && test -d "$ndk"
+          echo "NDK_HOME=$ndk" >> "$GITHUB_ENV"
+      - name: Fetch and verify the Persian voice
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/arvo-debug-report"
+          if ! node scripts/fetch-tts-fa.mjs > "$RUNNER_TEMP/arvo-debug-report/tts-fetch.log" 2>&1; then
+            tail -n 20 "$RUNNER_TEMP/arvo-debug-report/tts-fetch.log" | while IFS= read -r line; do
+              printf '::error::%s\n' "${line//%/%25}"
+            done
+            exit 1
+          fi
+          cat "$RUNNER_TEMP/arvo-debug-report/tts-fetch.log"
+      - name: Initialize the real model and synthesize Persian on Linux
+        run: |
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/tts-venv"
+          "$RUNNER_TEMP/tts-venv/bin/pip" install --quiet 'sherpa-onnx==1.13.8' numpy
+          "$RUNNER_TEMP/tts-venv/bin/python" scripts/tts-smoke.py
+          echo '::notice::Real sherpa model loaded and generated Persian audio on Linux; this is not an Android-device test.'
+      - name: Install frontend dependencies
+        working-directory: jarvis-studio-gui
+        run: npm ci
+      - name: Build ARM64 debug APK with the Android debug key
+        working-directory: jarvis-studio-gui
+        run: |
+          set -euo pipefail
+          if ! npx tauri android build --debug --apk --target aarch64 > "$RUNNER_TEMP/arvo-debug-report/build.log" 2>&1; then
+            tail -n 80 "$RUNNER_TEMP/arvo-debug-report/build.log"
+            tail -n 20 "$RUNNER_TEMP/arvo-debug-report/build.log" | while IFS= read -r line; do
+              printf '::error::%s\n' "${line//%/%25}"
+            done
+            exit 1
+          fi
+          tail -n 30 "$RUNNER_TEMP/arvo-debug-report/build.log"
+      - name: Run Android Kotlin unit tests
+        working-directory: jarvis-studio-gui/src-tauri/gen/android
+        run: |
+          set -euo pipefail
+          if ! ./gradlew :tauri-plugin-phone:testDebugUnitTest > "$RUNNER_TEMP/arvo-debug-report/kotlin-tests.log" 2>&1; then
+            tail -n 80 "$RUNNER_TEMP/arvo-debug-report/kotlin-tests.log"
+            tail -n 20 "$RUNNER_TEMP/arvo-debug-report/kotlin-tests.log" | while IFS= read -r line; do
+              printf '::error::%s\n' "${line//%/%25}"
+            done
+            exit 1
+          fi
+          tail -n 30 "$RUNNER_TEMP/arvo-debug-report/kotlin-tests.log"
+      - name: Verify debug signature, application ID and voice in APK
+        run: |
+          set -euo pipefail
+          mapfile -t apks < <(find jarvis-studio-gui/src-tauri/gen/android/app/build/outputs/apk -type f -path '*/debug/*.apk' | sort)
+          if [ "${#apks[@]}" -ne 1 ]; then
+            echo "::error::Expected one debug APK, found ${#apks[@]}."
+            printf '%s\n' "${apks[@]}"
+            exit 1
+          fi
+          apk="${apks[0]}"
+          analyzer=$(find "$ANDROID_HOME/cmdline-tools" -path '*/bin/apkanalyzer' | sort -V | tail -n 1)
+          test -x "$analyzer"
+          app_id=$("$analyzer" manifest application-id "$apk")
+          test "$app_id" = 'com.arvo.app'
+          test "$("$analyzer" manifest debuggable "$apk")" = 'true'
+          unzip -Z1 "$apk" > "$RUNNER_TEMP/arvo-debug-report/apk-contents.txt"
+          for entry in assets/tts-fa/model.onnx assets/tts-fa/tokens.txt assets/tts-fa/VERSION assets/tts-fa/espeak-ng-data/phondata assets/tts-fa/espeak-ng-data/phonindex assets/tts-fa/espeak-ng-data/phontab assets/tts-fa/espeak-ng-data/intonations assets/tts-fa/espeak-ng-data/fa_dict assets/tts-fa/espeak-ng-data/en_dict assets/tts-fa/espeak-ng-data/lang/ira/fa assets/tts-fa/espeak-ng-data/lang/gmw/en lib/arm64-v8a/libsherpa-onnx-jni.so; do
+            grep -Fx "$entry" "$RUNNER_TEMP/arvo-debug-report/apk-contents.txt"
+          done
+          if grep -E '^lib/(armeabi-v7a|x86|x86_64)/' "$RUNNER_TEMP/arvo-debug-report/apk-contents.txt"; then
+            echo '::error::Unexpected non-ARM64 native library in the APK.'
+            exit 1
+          fi
+          plugin=jarvis-studio-gui/src-tauri/tauri-plugin-phone/android
+          packaged_model=$(unzip -p "$apk" assets/tts-fa/model.onnx | sha256sum | cut -d ' ' -f 1)
+          fetched_model=$(sha256sum "$plugin/src/embedded/assets/tts-fa/model.onnx" | cut -d ' ' -f 1)
+          test "$packaged_model" = "$fetched_model"
+          build_tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)
+          "$build_tools/apksigner" verify --verbose --print-certs "$apk" > "$RUNNER_TEMP/arvo-debug-report/signature.txt"
+          grep -F 'CN=Android Debug' "$RUNNER_TEMP/arvo-debug-report/signature.txt"
+          mkdir -p "$RUNNER_TEMP/arvo-debug-apk"
+          cp "$apk" "$RUNNER_TEMP/arvo-debug-apk/ARVO-debug-arm64.apk"
+          bytes=$(wc -c < "$apk" | tr -d '[:space:]')
+          sha=$(sha256sum "$apk" | cut -d ' ' -f 1)
+          printf 'Application ID: %s\nDebuggable: true\nABI: arm64-v8a\nAPK bytes: %s\nAPK SHA-256: %s\nPackaged model SHA-256: %s\n' "$app_id" "$bytes" "$sha" "$packaged_model" | tee "$RUNNER_TEMP/arvo-debug-report/verification.txt"
+          echo "::notice::Debug APK verified: app=$app_id ABI=arm64-v8a bytes=$bytes SHA-256=$sha"
+          echo "::notice::Packaged Persian model SHA-256=$packaged_model; contents match the fetched model."
+      - name: Upload signed debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: ARVO-debug-arm64
+          path: ${{ runner.temp }}/arvo-debug-apk/ARVO-debug-arm64.apk
+          if-no-files-found: error
+          retention-days: 14
+      - name: Upload test and verification reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ARVO-debug-reports
+          path: ${{ runner.temp }}/arvo-debug-report/
+          if-no-files-found: ignore
+          retention-days: 14
