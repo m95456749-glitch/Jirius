@@ -46,3 +46,7 @@
 # stop working (wrong/no method found, or args left at their zero-value default).
 -keep class com.jarvis.phone.** { *; }
 -keepclassmembers class com.jarvis.phone.** { *; }
+# sherpa-onnx uses JNI to look up Kotlin classes and methods by name. Keep those
+# entry points as well as the reflectively loaded com.jarvis.phone.EmbeddedTts
+# (already covered by the package keep rule above) in minified release builds.
+-keep class com.k2fsa.sherpa.onnx.** { *; }
