@@ -2,7 +2,7 @@ The Android instrumentation suite is a real Android/JNI test, not a JVM fake. It
 
 ## Latest matched Persian and listening evaluation
 
-For the newer single-clip FLEURS host experiment, raw outputs, reproduction, and the still-unmet multi-speaker acceptance criteria, see [FLEURS_SINGLE_HOST_FA.md](FLEURS_SINGLE_HOST_FA.md). This is not a multi-speaker benchmark.
+For the newer 37-clip host experiment and its missing speaker-ID limitation, see [CV37_HOST_EVALUATION_FA.md](CV37_HOST_EVALUATION_FA.md). The earlier single-clip FLEURS experiment is in [FLEURS_SINGLE_HOST_FA.md](FLEURS_SINGLE_HOST_FA.md). Neither is a verified multi-speaker benchmark.
 
 See [PRODUCT_DECISION_FA.md](PRODUCT_DECISION_FA.md) for the conditional product decision, archive identity evidence, listening comparison and conversation plan, and [PERSIAN_VALIDATION.md](PERSIAN_VALIDATION.md) for the matched six-clip Vosk versus **separate ONNX** Whisper tiny experiment, Android limitations and reproducibility. The audio-lab ggml/q5 Whisper and the previous 22 clips remain unavailable for a matched rerun; the app's current Groq STT uses whisper-large-v3.
 
