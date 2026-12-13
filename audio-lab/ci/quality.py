@@ -52,7 +52,7 @@ for source in ('fa','en'):
         rows=[r for r in results if r['input']==source and r['mode']==mode]
         if not rows: continue
         errors=sum(r['errors'] for r in rows); count=sum(r['reference_words'] for r in rows)
-        summary[f'{source}/{mode}']={'samples':len(rows),'errors':errors,'reference_words':count,'wer':round(errors/count,4),'language_ids':{l:sum(r['detected_or_forced_language']==l for r in rows) for l in sorted({r['detected_or_forced_language'] for r in rows})}}
+        summary[f'{source}/{mode}']={'samples':len(rows),'errors':errors,'reference_words':count,'wer':round(errors/count,4),'mean_decode_ms':round(sum(r['milliseconds'] for r in rows)/len(rows),1),'language_ids':{l:sum(r['detected_or_forced_language']==l for r in rows) for l in sorted({r['detected_or_forced_language'] for r in rows})}}
 report={'strategy':strategy,'model_sha256':hashlib.sha256(pathlib.Path(model).read_bytes()).hexdigest(),'scope':'HOST x86_64, 6 utterances per language, one reader each, not representative','normalization':'NFKC, lowercase, Arabic yeh/kaf normalized, ZWNJ as space, punctuation removed; numbers not normalized','summary':summary,'results':results}
 (out/'quality.json').write_text(json.dumps(report,ensure_ascii=False,indent=2)+'\n')
 print(json.dumps(summary,ensure_ascii=False))

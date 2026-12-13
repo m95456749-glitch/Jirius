@@ -31,6 +31,15 @@ public final class NativeWhisperDeviceTest extends InstrumentationTestCase {
         try { engine.decode(target(),fixture("en.wav"),"en"); fail("Expected cancellation"); }
         catch(CancellationException expected) { Log.i("ARVO_DEVICE_TEST","pre_cancel=passed"); }
     }
+    public void test07MissingModelIsReported() throws Exception {
+        java.lang.reflect.Method create=NativeWhisper.class.getDeclaredMethod("create",String.class);
+        create.setAccessible(true);
+        java.io.File missing=new java.io.File(target().getFilesDir(),"nonexistent-native-test-model.bin");
+        assertFalse(missing.exists());
+        try { create.invoke(null, missing.getAbsolutePath()); fail("Expected native model load failure"); }
+        catch(java.lang.reflect.InvocationTargetException e) { assertTrue(e.getCause() instanceof IllegalStateException); }
+        Log.i("ARVO_DEVICE_TEST", "missing_model=reported");
+    }
     public void test06Sequential() throws Exception {
         int count=3; // 100 real Android requests require a separately timed device run.
         assertTrue(count >= 1 && count <= 100);

@@ -197,7 +197,7 @@ jobs:
             adb logcat -d -s ARVO_DEVICE_TEST:I '*:S' > audio-lab/artifacts/logcat.txt
             while IFS= read -r line; do echo "::notice::ANDROID $line"; done < audio-lab/artifacts/instrumentation.txt
             while IFS= read -r line; do echo "::notice::ANDROID $line"; done < audio-lab/artifacts/logcat.txt
-            grep -q '^OK (6 tests)' audio-lab/artifacts/instrumentation.txt
+            grep -q '^OK (7 tests)' audio-lab/artifacts/instrumentation.txt
       - name: Upload Android evidence
         if: always()
         uses: actions/upload-artifact@v4
