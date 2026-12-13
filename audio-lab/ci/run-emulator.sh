@@ -47,7 +47,11 @@ pid=$!
 ready=false
 deadline=$((start+480))
 while [ "$(date +%s)" -lt "$deadline" ]; do
-  if ! kill -0 "$pid" 2>/dev/null; then echo "::error::EMULATOR $mode process exited before boot"; exit 1; fi
+  if ! kill -0 "$pid" 2>/dev/null; then
+    set +e; wait "$pid"; process_status=$?; set -e
+    echo "::error::EMULATOR $mode process exited before boot: status=$process_status"
+    exit 1
+  fi
   state=$(timeout 4 adb -s emulator-5554 shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)
   if [ "$state" = 1 ]; then ready=true; break; fi
   sleep 5
