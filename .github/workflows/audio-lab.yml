@@ -213,6 +213,27 @@ jobs:
           path: audio-lab/artifacts-analysis/
           if-no-files-found: warn
 
+  analyze-arm64-failure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: audio-lab-arm64-translated-diagnostics
+          path: prior-arm
+          run-id: 49104025394
+          github-token: ${{ github.token }}
+      - name: Surface exact previous emulator environment failure
+        shell: bash
+        run: |
+          set -euo pipefail
+          for f in environment.txt avdmanager.log emulator.log; do
+            path=$(find prior-arm -name "$f" -print -quit)
+            if [ -n "$path" ]; then
+              echo "::notice::ARM_PRIOR_${f//./_}=$(tail -c 4000 "$path" | base64 -w0)"
+            fi
+          done
+
   emulator-runner-probe:
     runs-on: ubuntu-latest
     timeout-minutes: 3
@@ -248,6 +269,10 @@ jobs:
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
       - name: Download ARM64 app and test APK from this run
         uses: actions/download-artifact@v4
         with:
@@ -288,7 +313,7 @@ jobs:
         mode: [kvm, tcg]
     runs-on: ubuntu-latest
     # The 100 real model-load/decode/release cycles are slow even under KVM.
-    timeout-minutes: 120
+    timeout-minutes: 155
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4

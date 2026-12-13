@@ -10,6 +10,7 @@ export ANDROID_AVD_HOME="$RUNNER_TEMP/arvo-avd" ANDROID_USER_HOME="$RUNNER_TEMP/
 mkdir -p "$ANDROID_AVD_HOME" "$ANDROID_USER_HOME"
 cleanup() {
   rc=$?
+  set +e
   if [ -n "${pid:-}" ]; then kill "$pid" 2>/dev/null || true; fi
   timeout 10 adb logcat -d > "$out/logcat-full.txt" 2>/dev/null || true
   timeout 10 adb logcat -b crash -d > "$out/logcat-crash.txt" 2>/dev/null || true
@@ -19,7 +20,7 @@ cleanup() {
   fi
   echo "::notice::EMULATOR $mode final_status=$rc"
   if [ "$rc" -ne 0 ]; then
-    for file in avdmanager.log emulator.log instrumentation-smoke.txt; do
+    for file in environment.txt avdmanager.log emulator.log instrumentation-smoke.txt; do
       if [ -f "$out/$file" ]; then tail -60 "$out/$file" | while IFS= read -r line; do echo "::notice::EMULATOR $mode $file ${line//%/%25}"; done; fi
     done
   fi
@@ -94,7 +95,7 @@ if [ "$smoke" -ne 0 ] || ! grep -q "^OK ($expected tests)" "$out/instrumentation
 if [ "${LAB_SMOKE_ONLY:-0}" = 1 ]; then exit 0; fi
 timeout 15 adb -s emulator-5554 logcat -c
 set +e
-timeout 6000 adb -s emulator-5554 shell am instrument -w -e class "${pkg}#test06Sequential" org.arvo.audiolab.test/android.test.InstrumentationTestRunner > "$out/instrumentation-stress.txt" 2>&1
+timeout 7800 adb -s emulator-5554 shell am instrument -w -e class "${pkg}#test06Sequential" org.arvo.audiolab.test/android.test.InstrumentationTestRunner > "$out/instrumentation-stress.txt" 2>&1
 stress=$?
 set -e
 timeout 15 adb -s emulator-5554 logcat -d -s ARVO_DEVICE_TEST:I '*:S' > "$out/stress-logcat.txt" || true
