@@ -1236,6 +1236,9 @@ export function ChatOverlay({
   onClearConversations,
   prefill, // {text, n}: text to drop into the box (from Capabilities); n makes repeats count
   onListen, // phone: the composer's mic (the HUD's mic button is hidden under this sheet)
+  continuousVoice,
+  onStartContinuousVoice,
+  onStopContinuousVoice,
   conversationMode,
   onConversationMode,
   agentMode = false, // the agent row (brain/agents.ts) and the header's Agents switch
@@ -1456,6 +1459,14 @@ export function ChatOverlay({
       bodyRef={bodyRef}
       actions={
         <>
+          {onStartContinuousVoice && onStopContinuousVoice && (
+            <HeaderButton
+              icon="mic"
+              label={continuousVoice ? t("Stop voice conversation") : t("Start voice conversation (online)")}
+              pressed={Boolean(continuousVoice)}
+              onClick={continuousVoice ? onStopContinuousVoice : onStartContinuousVoice}
+            />
+          )}
           {onConversationMode && (
             <HeaderButton
               icon="talk"

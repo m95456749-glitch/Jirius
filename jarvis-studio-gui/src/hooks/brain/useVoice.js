@@ -8,7 +8,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { closeAssist, pollAssist } from "../../brain/platform";
-import { webSpeechTTS } from "../../brain/platform/webspeech";
+import { stopTtsForCapture, webSpeechTTS } from "../../brain/platform/webspeech";
 import {
   MicRecorder,
   endsOnJoiner,
@@ -84,6 +84,9 @@ export function useVoice({
   const finishListenRef = useRef(null);
   // The first part of a chain the speaker paused in, while the mic records the rest.
   const chainRef = useRef(null);
+  // Explicit foreground-only conversation session. Never persisted and no wake word.
+  const [continuousVoice, setContinuousVoice] = useState(false);
+  const continuousRef = useRef(false);
 
   // ── Voice input (push-to-talk → mic → Groq Whisper → brain) ────────────────
   // `autoSend`: send when the speaker stops (tap-to-talk, assistant button). Hold-to-talk
@@ -101,7 +104,9 @@ export function useVoice({
       const generation = ++listenGenerationRef.current;
       listenStartingRef.current = true;
       try {
-        webSpeechTTS.stop(); // don't record JARVIS talking over you
+        // Wait for a confirmed native stop; never open a microphone on a failed bridge.
+        if (!(await stopTtsForCapture())) throw new Error("Couldn't stop audio playback.");
+        if (generation !== listenGenerationRef.current) return false;
         if (!micRef.current) micRef.current = new MicRecorder();
         await micRef.current.start();
         if (generation !== listenGenerationRef.current) {
@@ -123,7 +128,10 @@ export function useVoice({
         // for the rest of the session. Send what we have instead of hanging.
         clearTimeout(listenTimerRef.current);
         listenTimerRef.current = setTimeout(() => {
-          void finishListenRef.current?.();
+          // A broken/silent analyser cannot trigger a paid transcription loop.
+          void finishListenRef.current?.(continuousRef.current
+            ? { auto: true, end: { heard: false, silenceMs: MAX_LISTEN_MS } }
+            : undefined);
         }, MAX_LISTEN_MS);
         return true;
       } catch (e) {
@@ -194,6 +202,7 @@ export function useVoice({
   const finishListen = useCallback(
     async ({ auto, end } = {}) => {
       if (!listeningRef.current || !micRef.current) return;
+      const generation = listenGenerationRef.current;
       const heardAt = Date.now();
       const chain = chainRef.current;
       chainRef.current = null;
@@ -206,9 +215,11 @@ export function useVoice({
       } catch {
         /* ignore */
       }
+      if (generation !== listenGenerationRef.current) return;
       let text = "";
-      // Nothing said after a chain's first part: don't pay the recogniser to invent the rest.
-      const silent = Boolean(chain && end && !end.heard);
+      let failed = false;
+      // A session with no detected speech must not upload silence or loop forever.
+      const silent = Boolean(end && !end.heard && (chain || continuousRef.current));
       if (blob && (stored.groqKey || stored.vertexSaJson) && !silent) {
         try {
           text = await transcribe(blob, {
@@ -217,20 +228,47 @@ export function useVoice({
             language: stored.language,
           });
         } catch (e) {
+          failed = true;
           pushWarning("Transcription failed: " + (e?.message || e));
         }
       }
-      // An auto-send may have heard nothing: don't send what Whisper invents for silence.
-      if ((auto || chain) && isNoiseTranscript(text)) text = "";
+      // A stop/background event during upload invalidates the result before it reaches the brain.
+      if (generation !== listenGenerationRef.current) return;
+      // Ordinary conversation can legitimately be a short greeting or thank-you.
+      if ((auto || chain) && !continuousRef.current && isNoiseTranscript(text)) text = "";
       // A chain's first part goes with what came after it, or alone without its joiner.
       if (chain) text = joinChain(chain, text);
-      await sendHeard(
-        text,
-        { heardAt, transcribedAt: Date.now(), silenceMs: end?.silenceMs ?? 0 },
-        auto,
-      );
+      try {
+        await sendHeard(
+          text,
+          { heardAt, transcribedAt: Date.now(), silenceMs: end?.silenceMs ?? 0 },
+          auto,
+        );
+      } catch (error) {
+        if (!continuousRef.current) throw error;
+        continuousRef.current = false;
+        setContinuousVoice(false);
+        pushWarning("Voice conversation stopped: " + (error?.message || error));
+        if (!busyRef.current) setStatus("idle");
+        return;
+      }
+      if (!continuousRef.current || generation !== listenGenerationRef.current) return;
+      if (failed || silent || !text.trim()) {
+        continuousRef.current = false;
+        setContinuousVoice(false);
+        pushWarning("Voice conversation stopped after silence or an error. Start it again to continue.");
+        return;
+      }
+      // sendMessage resolves after TTS, so the microphone is closed during playback.
+      // A chain may already have started a new recording; do not open another one.
+      if (!listeningRef.current && !(await startListen({ autoSend: true }))) {
+        continuousRef.current = false;
+        setContinuousVoice(false);
+      }
     },
     [
+      startListen,
+      busyRef,
       stored.groqKey,
       stored.vertexSaJson,
       stored.language,
@@ -245,6 +283,44 @@ export function useVoice({
   useEffect(() => {
     finishListenRef.current = finishListen;
   }, [finishListen]);
+
+  const stopContinuousVoice = useCallback(() => {
+    if (!continuousRef.current) return;
+    continuousRef.current = false;
+    setContinuousVoice(false);
+    void cancelListen();
+    webSpeechTTS.stop();
+    if (!busyRef.current) setStatus("idle");
+  }, [cancelListen, busyRef, setStatus]);
+
+  const startContinuousVoice = useCallback(async () => {
+    if (continuousRef.current || busyRef.current || listeningRef.current || listenStartingRef.current) return;
+    if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+    continuousRef.current = true;
+    setContinuousVoice(true);
+    if (!(await startListen({ autoSend: true }))) {
+      continuousRef.current = false;
+      setContinuousVoice(false);
+    }
+  }, [busyRef, listeningRef, listenStartingRef, startListen]);
+
+  // Never continue recording when the app is backgrounded or the hook unmounts.
+  useEffect(() => {
+    const visibility = () => {
+      if (document.visibilityState === "hidden" && continuousRef.current) stopContinuousVoice();
+    };
+    document.addEventListener("visibilitychange", visibility);
+    return () => {
+      document.removeEventListener("visibilitychange", visibility);
+      continuousRef.current = false;
+      listenGenerationRef.current++;
+      clearTimeout(listenTimerRef.current);
+      if (listeningRef.current || listenStartingRef.current) {
+        listeningRef.current = false;
+        micRef.current?.cancel?.();
+      }
+    };
+  }, [listeningRef, listenStartingRef, stopContinuousVoice]);
 
   // Tap-to-talk: tap to start; it sends when you stop talking, or on a second tap.
   const triggerListen = useCallback(() => {
@@ -376,6 +452,9 @@ export function useVoice({
     cancelListen,
     finishListen,
     triggerListen,
+    continuousVoice,
+    startContinuousVoice,
+    stopContinuousVoice,
     assistCompact,
     leaveAssist,
     wakeTriggered,

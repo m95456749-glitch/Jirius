@@ -5,7 +5,7 @@ vi.mock("@tauri-apps/api/core", () => ({ invoke: native.invoke }));
 vi.mock("../tools/httpClient", () => ({ inTauri: () => true }));
 vi.mock("../../i18n", () => ({ getLanguage: () => "fa" }));
 
-import { webSpeechTTS } from "./webspeech";
+import { stopTtsForCapture, webSpeechTTS } from "./webspeech";
 
 function deferred() {
   let resolve!: () => void;
@@ -24,6 +24,19 @@ describe("native speech command ordering", () => {
     await webSpeechTTS.stop();
     await flush();
     vi.useRealTimers();
+  });
+
+  it("waits for native STOP acknowledgement before capture and fails closed", async () => {
+    const stopped = deferred();
+    native.invoke.mockImplementationOnce(() => stopped.promise);
+    let settled = false;
+    const pending = stopTtsForCapture().then((ok) => { settled = true; return ok; });
+    await flush();
+    expect(settled).toBe(false);
+    stopped.resolve();
+    expect(await pending).toBe(true);
+    native.invoke.mockRejectedValueOnce(new Error("bridge down"));
+    expect(await stopTtsForCapture()).toBe(false);
   });
 
   it("does not let an old completion stop the replacement", async () => {

@@ -2,7 +2,7 @@
  * on a joiner listens on for the rest, a wake heard while busy says why, and a wake's
  * command goes out as a spoken request. The mic, the recogniser and the wake engine are
  * stand-ins; the joiner rule itself is stt.ts's own. */
-import { useEffect } from "react";
+import { createElement, useEffect } from "react";
 import { act, create } from "react-test-renderer";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -16,6 +16,7 @@ vi.mock("../../brain/platform", () => ({
 }));
 vi.mock("../../brain/platform/webspeech", () => ({
   webSpeechTTS: { stop: vi.fn(), speak: vi.fn(async () => {}) },
+  stopTtsForCapture: vi.fn(async () => true),
 }));
 vi.mock("../../brain/platform/wakeword", () => ({
   syncWakeWord: (opts) => {
@@ -41,7 +42,7 @@ vi.mock("../../brain/platform/stt", async (actual) => ({
 }));
 
 const { transcribe } = await import("../../brain/platform/stt");
-const { webSpeechTTS } = await import("../../brain/platform/webspeech");
+const { webSpeechTTS, stopTtsForCapture } = await import("../../brain/platform/webspeech");
 const { useVoice } = await import("./useVoice");
 
 let voice;
@@ -80,7 +81,7 @@ beforeEach(async () => {
     warmUp: vi.fn(),
   };
   await act(async () => {
-    renderer = create(<App {...props} />);
+    renderer = create(createElement(App, props));
   });
 });
 
@@ -186,5 +187,92 @@ describe("Hey Jarvis", () => {
     });
     expect(free).toBe(false);
     expect(props.pushWarning).not.toHaveBeenCalled();
+  });
+});
+
+
+describe("explicit foreground voice conversation (mocked engines)", () => {
+  it("runs 20 turns and waits for the reply before reopening the mic", async () => {
+    await act(async () => voice.startContinuousVoice());
+    expect(voice.continuousVoice).toBe(true);
+    for (let i = 0; i < 20; i++) {
+      let complete;
+      props.sendMessage.mockImplementationOnce(async (text) => {
+        sent.push({ text });
+        await new Promise((resolve) => { complete = resolve; });
+      });
+      heard = i === 0 ? "سلام" : `درخواست شماره ${i}`;
+      await speakerStops();
+      expect(mic.starts).toBe(i + 1);
+      expect(props.listeningRef.current).toBe(false);
+      await act(async () => complete());
+      expect(mic.starts).toBe(i + 2);
+    }
+    expect(sent).toHaveLength(20);
+    expect(sent[0].text).toBe("سلام");
+    await act(async () => voice.stopContinuousVoice());
+    expect(props.listeningRef.current).toBe(false);
+    expect(voice.continuousVoice).toBe(false);
+  });
+  it("waits for playback stop acknowledgement before opening the mic", async () => {
+    let release;
+    vi.mocked(stopTtsForCapture).mockImplementationOnce(() => new Promise((resolve) => { release = resolve; }));
+    let start;
+    await act(async () => { start = voice.startContinuousVoice(); });
+    expect(mic.starts).toBe(0);
+    await act(async () => { release(true); await start; });
+    expect(mic.starts).toBe(1);
+  });
+  it("does not restart when the brain turn rejects", async () => {
+    props.sendMessage.mockRejectedValueOnce(new Error("turn failed"));
+    heard = "سلام";
+    await act(async () => voice.startContinuousVoice());
+    await speakerStops();
+    expect(voice.continuousVoice).toBe(false);
+    expect(mic.starts).toBe(1);
+    expect(props.pushWarning).toHaveBeenCalled();
+  });
+  it("refuses to open the mic if audio playback cannot be stopped", async () => {
+    vi.mocked(stopTtsForCapture).mockResolvedValueOnce(false);
+    await act(async () => voice.startContinuousVoice());
+    expect(mic.starts).toBe(0);
+    expect(voice.continuousVoice).toBe(false);
+    expect(props.pushWarning).toHaveBeenCalled();
+  });
+  it("stops on silence without uploading or restarting", async () => {
+    await act(async () => voice.startContinuousVoice());
+    await speakerStops({ heard: false, silenceMs: 8000 });
+    expect(transcribe).not.toHaveBeenCalled();
+    expect(props.sendMessage).not.toHaveBeenCalled();
+    expect(mic.starts).toBe(1);
+    expect(voice.continuousVoice).toBe(false);
+  });
+  it("drops a late transcription when stopped", async () => {
+    let resolveTranscription;
+    vi.mocked(transcribe).mockImplementationOnce(() => new Promise((r) => { resolveTranscription = r; }));
+    await act(async () => voice.startContinuousVoice());
+    await speakerStops();
+    await act(async () => voice.stopContinuousVoice());
+    await act(async () => resolveTranscription("نباید ارسال شود"));
+    expect(props.sendMessage).not.toHaveBeenCalled();
+    expect(mic.starts).toBe(1);
+  });
+  it("stops rather than continuously retrying a transcription error", async () => {
+    vi.mocked(transcribe).mockRejectedValueOnce(new Error("offline"));
+    await act(async () => voice.startContinuousVoice());
+    await speakerStops();
+    expect(voice.continuousVoice).toBe(false);
+    expect(props.sendMessage).not.toHaveBeenCalled();
+    expect(mic.starts).toBe(1);
+  });
+  it("stops on backgrounding and does not resume automatically", async () => {
+    await act(async () => voice.startContinuousVoice());
+    Object.defineProperty(document, "visibilityState", { value: "hidden", configurable: true });
+    await act(async () => document.dispatchEvent(new Event("visibilitychange")));
+    expect(voice.continuousVoice).toBe(false);
+    expect(props.listeningRef.current).toBe(false);
+    Object.defineProperty(document, "visibilityState", { value: "visible", configurable: true });
+    await act(async () => document.dispatchEvent(new Event("visibilitychange")));
+    expect(mic.starts).toBe(1);
   });
 });

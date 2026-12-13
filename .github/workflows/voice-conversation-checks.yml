@@ -1,0 +1,43 @@
+name: Voice conversation source checks
+on:
+  push:
+    branches: ["arena/758b37b1-jirius"]
+    paths: ["jarvis-studio-gui/src/hooks/brain/useVoice*", "jarvis-studio-gui/src/brain/platform/stt*", "jarvis-studio-gui/src/brain/platform/webspeech*", ".github/workflows/voice-conversation-checks.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  source-checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - name: Install dependencies and run isolated voice tests
+        working-directory: jarvis-studio-gui
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/voice-reports"
+          npm ci
+          npm run typecheck 2>&1 | tee "$RUNNER_TEMP/voice-reports/typecheck.txt"
+          npm test -- --config vitest.speech.config.mjs src/hooks/brain/useVoice.test.jsx src/brain/platform/stt.test.ts src/brain/platform/webspeech.test.ts 2>&1 | tee "$RUNNER_TEMP/voice-reports/unit-tests.txt"
+      - name: Build existing frontend and Rust core
+        working-directory: jarvis-studio-gui
+        run: |
+          set -euo pipefail
+          npm run build 2>&1 | tee "$RUNNER_TEMP/voice-reports/frontend-build.txt"
+      - name: Upload source test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ARVO-voice-source-reports
+          path: ${{ runner.temp }}/voice-reports/
+          if-no-files-found: warn

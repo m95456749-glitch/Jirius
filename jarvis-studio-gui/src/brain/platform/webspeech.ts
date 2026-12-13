@@ -140,6 +140,27 @@ function pickVoice(s: SpeechSynthesis, language: AppLanguage = getLanguage()): S
   return pool.find((v) => /natural|google|neural|enhanced/i.test(v.name)) ?? pool[0];
 }
 
+/** Stop and wait for the Android player before granting the microphone.
+ * A failed native STOP is not evidence that playback is silent; fail closed. */
+export async function stopTtsForCapture(): Promise<boolean> {
+  generation++;
+  if (stopCurrent) stopCurrent();
+  if (inTauri()) {
+    try {
+      await queueNative(() => invoke("plugin:phone|stop_speaking"));
+      return true;
+    } catch {
+      return false;
+    }
+  }
+  try {
+    synth()?.cancel();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export const webSpeechTTS: TextToSpeech = {
   async speak(text: string): Promise<void> {
     // The transcript can contain **bold** and other readable Markdown. Passing

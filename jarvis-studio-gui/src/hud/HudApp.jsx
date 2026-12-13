@@ -199,6 +199,9 @@ export function JarvisHUD({
   onOpenSettings,
   onOpenRemote,
   onListen,
+  continuousVoice,
+  onStartContinuousVoice,
+  onStopContinuousVoice,
   conversationMode,
   onConversationMode,
   searchNext,
@@ -597,7 +600,7 @@ export function JarvisHUD({
         onOpenTasks={onOpenTasks}
         onStopTask={onStopTask}
         open={chatOpen}
-        onClose={() => setChatOpen(false)}
+        onClose={() => { onStopContinuousVoice?.(); setChatOpen(false); }}
         status={status}
         messages={messages}
         onSend={onSend}
@@ -617,6 +620,9 @@ export function JarvisHUD({
         providerRequired={Boolean(sysInfo?.needs_setup)}
         onSetupProvider={() => onOpenSettings("keys")}
         onListen={onListen}
+        continuousVoice={continuousVoice}
+        onStartContinuousVoice={onStartContinuousVoice}
+        onStopContinuousVoice={onStopContinuousVoice}
         conversationMode={conversationMode}
         onConversationMode={onConversationMode}
         agentMode={agentMode}

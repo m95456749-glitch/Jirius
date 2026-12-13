@@ -112,15 +112,21 @@ export class MicRecorder {
   async start(): Promise<void> {
     if (this.recording) return;
     this.stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-    this.chunks = [];
-    const mime = pickRecordMime();
-    this.recorder = mime
-      ? new MediaRecorder(this.stream, { mimeType: mime })
-      : new MediaRecorder(this.stream);
-    this.recorder.ondataavailable = (e) => {
-      if (e.data && e.data.size > 0) this.chunks.push(e.data);
-    };
-    this.recorder.start(250);
+    try {
+      this.chunks = [];
+      const mime = pickRecordMime();
+      this.recorder = mime
+        ? new MediaRecorder(this.stream, { mimeType: mime })
+        : new MediaRecorder(this.stream);
+      this.recorder.ondataavailable = (e) => {
+        if (e.data && e.data.size > 0) this.chunks.push(e.data);
+      };
+      this.recorder.start(250);
+    } catch (error) {
+      // Revoke the acquired microphone even if constructing/starting MediaRecorder fails.
+      this.cleanup();
+      throw error;
+    }
   }
 
   /** Calls `done` once, when the speaker has finished (or `noSpeechMs` passed with nothing

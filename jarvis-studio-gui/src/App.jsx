@@ -158,6 +158,9 @@ export default function App() {
     sendLocation,
     sendManualLocation,
     triggerListen,
+    continuousVoice,
+    startContinuousVoice,
+    stopContinuousVoice,
     stopSpeech,
     stopControl,
     finishListen,
@@ -1164,6 +1167,9 @@ export default function App() {
             onOpenSettings={openSettings}
             onOpenRemote={openRemote}
             onListen={triggerListen}
+            continuousVoice={continuousVoice}
+            onStartContinuousVoice={IS_MOBILE ? startContinuousVoice : undefined}
+            onStopContinuousVoice={IS_MOBILE ? stopContinuousVoice : undefined}
             conversationMode={conversationMode}
             onConversationMode={setConversationModeOn}
             searchNext={searchNext}

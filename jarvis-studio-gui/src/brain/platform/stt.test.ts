@@ -147,3 +147,16 @@ it("transcribes with the first of several pasted Groq keys", async () => {
   );
   expect(auth).toEqual(["Bearer gsk_first"]);
 });
+
+it("releases microphone tracks if MediaRecorder fails to initialize", async () => {
+  const stopped = vi.fn();
+  const stream = { getTracks: () => [{ stop: stopped }] };
+  vi.stubGlobal("navigator", { mediaDevices: { getUserMedia: vi.fn(async () => stream) } });
+  vi.stubGlobal("MediaRecorder", class {
+    static isTypeSupported() { return false; }
+    constructor() { throw new Error("recorder unavailable"); }
+  });
+  const { MicRecorder } = await import("./stt");
+  await expect(new MicRecorder().start()).rejects.toThrow("recorder unavailable");
+  expect(stopped).toHaveBeenCalledOnce();
+});
