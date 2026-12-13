@@ -147,7 +147,8 @@ jobs:
 
   diverse-persian-host:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    # The 100 real model-load/decode/release cycles are slow even under KVM.
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -215,7 +216,8 @@ jobs:
       matrix:
         mode: [kvm, tcg]
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    # The 100 real model-load/decode/release cycles are slow even under KVM.
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4

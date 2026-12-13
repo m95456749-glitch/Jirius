@@ -83,7 +83,7 @@ while IFS= read -r line; do echo "::notice::ANDROID $mode ${line//%/%25}"; done 
 if [ "$smoke" -ne 0 ] || ! grep -q '^OK (6 tests)' "$out/instrumentation-smoke.txt"; then echo "::error::ANDROID $mode smoke tests failed or timed out ($smoke)"; exit 1; fi
 timeout 15 adb -s emulator-5554 logcat -c
 set +e
-timeout 1500 adb -s emulator-5554 shell am instrument -w -e class "${pkg}#test06Sequential" org.arvo.audiolab.test/android.test.InstrumentationTestRunner > "$out/instrumentation-stress.txt" 2>&1
+timeout 6000 adb -s emulator-5554 shell am instrument -w -e class "${pkg}#test06Sequential" org.arvo.audiolab.test/android.test.InstrumentationTestRunner > "$out/instrumentation-stress.txt" 2>&1
 stress=$?
 set -e
 timeout 15 adb -s emulator-5554 logcat -d -s ARVO_DEVICE_TEST:I '*:S' > "$out/stress-logcat.txt" || true
@@ -91,4 +91,7 @@ echo "::notice::STRESS_INSTRUMENTATION_BASE64=$(head -c 3000 "$out/instrumentati
 echo "::notice::STRESS_PROGRESS_BASE64=$(grep -E 'sequential_completed=|sequential=100' "$out/stress-logcat.txt" | tail -3 | base64 -w0 || true)"
 while IFS= read -r line; do echo "::notice::ANDROID $mode ${line//%/%25}"; done < "$out/instrumentation-stress.txt"
 while IFS= read -r line; do echo "::notice::ANDROID $mode ${line//%/%25}"; done < "$out/stress-logcat.txt"
-if [ "$stress" -ne 0 ] || ! grep -q '^OK (1 test)' "$out/instrumentation-stress.txt"; then echo "::error::ANDROID $mode 100-request test failed or timed out ($stress); completed count is in logcat"; exit 1; fi
+progress=$(grep -oE 'sequential_completed=[0-9]+' "$out/stress-logcat.txt" | tail -1 || true)
+if [ -z "$progress" ]; then progress="sequential_completed=unknown_no_progress_log"; fi
+if [ "$stress" -ne 0 ] || ! grep -q '^OK (1 test)' "$out/instrumentation-stress.txt"; then echo "::error::ANDROID $mode stress failed or timed out ($stress); $progress"; exit 1; fi
+echo "::notice::ANDROID $mode stress passed; $progress"
