@@ -12,6 +12,9 @@ cleanup() {
   rc=$?
   if [ -n "${pid:-}" ]; then kill "$pid" 2>/dev/null || true; fi
   timeout 10 adb logcat -d > "$out/logcat-full.txt" 2>/dev/null || true
+  if [ "$rc" -ne 0 ] && [ -f "$out/emulator.log" ]; then
+    echo "::notice::EMULATOR_LOG_BASE64_$(echo "$mode" | tr '[:lower:]' '[:upper:]')=$(tail -100 "$out/emulator.log" | base64 -w0)"
+  fi
   echo "::notice::EMULATOR $mode final_status=$rc"
   if [ "$rc" -ne 0 ]; then
     for file in avdmanager.log emulator.log instrumentation-smoke.txt; do
