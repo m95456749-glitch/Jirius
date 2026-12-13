@@ -95,7 +95,9 @@ export function useChatTurns({
       let spoken;
       const request = { ...chat.request, signal: stop.signal };
       try {
-        const work = spec
+        // The user may stop while beginChat persists the user message. Do not
+        // start an action/model request after that asynchronous boundary.
+        const work = stop.signal.aborted ? Promise.resolve("Stopped.") : spec
           ? brainRef.current
               .executeAction(spec, request)
               .then((result) => result.summary || "No confirmation came back.")

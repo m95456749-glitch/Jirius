@@ -250,6 +250,7 @@ export function useBrain() {
     listeningRef,
     listenStartingRef,
     voiceMarksRef,
+    turnAbortRef,
     sendMessage,
     pushWarning,
     warmUp,

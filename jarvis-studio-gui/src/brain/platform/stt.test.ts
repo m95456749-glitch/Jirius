@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { endsOnJoiner, isNoiseTranscript, joinChain, speechEnd, transcribe } from "./stt";
+import { endsOnJoiner, isNoiseTranscript, joinChain, normalizePersianTranscript, speechEnd, transcribe } from "./stt";
 
 describe("speechEnd", () => {
   const room = (n: number) => Array<number>(n).fill(0.004);
@@ -159,4 +159,41 @@ it("releases microphone tracks if MediaRecorder fails to initialize", async () =
   const { MicRecorder } = await import("./stt");
   await expect(new MicRecorder().start()).rejects.toThrow("recorder unavailable");
   expect(stopped).toHaveBeenCalledOnce();
+});
+
+
+it("normalizes Arabic yeh/kaf without damaging digits, ZWNJ, punctuation or English", () => {
+  expect(normalizePersianTranscript("  مي‌خواهم كد API ۱۲ را بگوييد!  "))
+    .toBe("می‌خواهم کد API ۱۲ را بگویید!");
+});
+
+it("requests ideal echo/noise processing for conversation without requiring support", async () => {
+  const getUserMedia = vi.fn(async () => ({ getTracks: () => [{ stop: vi.fn() }] }));
+  vi.stubGlobal("navigator", { mediaDevices: { getUserMedia } });
+  vi.stubGlobal("MediaRecorder", class {
+    static isTypeSupported() { return false; }
+    state = "recording";
+    start() {}
+    stop() {}
+  });
+  const { MicRecorder } = await import("./stt");
+  const recorder = new MicRecorder();
+  await recorder.start({ voiceProcessing: true });
+  expect(getUserMedia).toHaveBeenCalledWith({ audio: {
+    echoCancellation: { ideal: true }, noiseSuppression: { ideal: true }, autoGainControl: { ideal: true },
+  } });
+  recorder.cancel();
+});
+
+it("aborts Groq STT without retrying or falling back to Vertex", async () => {
+  const fetchMock = vi.fn((_url: string, init?: RequestInit) => new Promise<Response>((_resolve, reject) => {
+    init?.signal?.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError")), { once: true });
+  }));
+  vi.stubGlobal("fetch", fetchMock);
+  const controller = new AbortController();
+  const pending = transcribe(new Blob(["fake-audio"]), { groqKey: "test", vertexSaJson: "unused", signal: controller.signal });
+  await Promise.resolve();
+  controller.abort();
+  await expect(pending).rejects.toThrow();
+  expect(fetchMock).toHaveBeenCalledTimes(1);
 });

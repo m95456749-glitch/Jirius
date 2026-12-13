@@ -139,12 +139,21 @@ export async function resilientFetch(
  * exchange) so one transient blip doesn't fail the whole turn. Skips the retry when
  * we're already known to be offline — retrying won't fix a dead connection.
  */
-export async function withRetry<T>(fn: () => Promise<T>, delayMs = 1200): Promise<T> {
+export async function withRetry<T>(fn: () => Promise<T>, delayMs = 1200, signal?: AbortSignal): Promise<T> {
+  const check = () => { if (signal?.aborted) throw new DOMException("Cancelled", "AbortError"); };
+  check();
   try {
     return await fn();
   } catch (err) {
     if (isOffline()) throw err;
-    await new Promise((r) => setTimeout(r, delayMs));
+    check();
+    await new Promise<void>((resolve, reject) => {
+      const aborted = () => { clearTimeout(timer); signal?.removeEventListener("abort", aborted); reject(new DOMException("Cancelled", "AbortError")); };
+      const timer = setTimeout(() => { signal?.removeEventListener("abort", aborted); resolve(); }, delayMs);
+      signal?.addEventListener("abort", aborted, { once: true });
+      if (signal?.aborted) aborted();
+    });
+    check();
     return fn();
   }
 }

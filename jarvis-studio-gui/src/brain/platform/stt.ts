@@ -109,9 +109,13 @@ export class MicRecorder {
   }
 
   /** Begin capturing. Throws if mic permission is denied / unavailable. */
-  async start(): Promise<void> {
+  async start(options: { voiceProcessing?: boolean } = {}): Promise<void> {
     if (this.recording) return;
-    this.stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    // Preferences only: hardware/WebView may ignore them; this is not proof of AEC.
+    const audio = options.voiceProcessing
+      ? { echoCancellation: { ideal: true }, noiseSuppression: { ideal: true }, autoGainControl: { ideal: true } }
+      : true;
+    this.stream = await navigator.mediaDevices.getUserMedia({ audio });
     try {
       this.chunks = [];
       const mime = pickRecordMime();
@@ -209,6 +213,7 @@ export async function transcribeWithGroq(
   groqKey: string,
   prompt: string | undefined,
   language: AppLanguage = DEFAULT_LANGUAGE,
+  signal?: AbortSignal,
 ): Promise<string> {
   const type = blob.type || "";
   const ext = type.includes("wav") ? "wav" : type.includes("mp4") ? "m4a" : "webm";
@@ -225,7 +230,9 @@ export async function transcribeWithGroq(
       method: "POST",
       headers: { Authorization: `Bearer ${groqKey}` },
       body: form,
+      signal,
     }),
+    1200, signal,
   );
   if (!res.ok) {
     throw new Error(`Groq STT ${res.status}: ${await res.text()}`);
@@ -240,11 +247,13 @@ export async function transcribeWithVertex(
   saJson: string,
   region = "us-central1",
   language: AppLanguage = DEFAULT_LANGUAGE,
+  signal?: AbortSignal,
 ): Promise<string> {
   // Import dynamically to avoid circular deps at module load time
   const { getAccessToken, extractProjectId } = await import("../providers/vertexAuth");
   const project = extractProjectId(saJson);
   const token = await getAccessToken(saJson);
+  if (signal?.aborted) throw new DOMException("Cancelled", "AbortError");
 
   // Convert blob to base64
   const buf = await blob.arrayBuffer();
@@ -270,7 +279,9 @@ export async function transcribeWithVertex(
         Authorization: `Bearer ${token}`,
       },
       body,
+      signal,
     }),
+    1200, signal,
   );
 
   if (!res.ok) {
@@ -304,7 +315,7 @@ export async function transcribeWithVertex(
  */
 export async function transcribe(
   blob: Blob,
-  keys: { groqKey?: string; vertexSaJson?: string; prompt?: string; language?: AppLanguage },
+  keys: { groqKey?: string; vertexSaJson?: string; prompt?: string; language?: AppLanguage; signal?: AbortSignal },
 ): Promise<string> {
   // The Groq field may hold several keys, one per line; the whole string in the
   // Bearer header broke voice for anyone who pasted more than one.
@@ -319,15 +330,21 @@ export async function transcribe(
       "Voice needs either a Vertex AI service account (recommended) or a Groq API key. Add one in Settings.",
     );
   }
+  if (keys.signal?.aborted) throw new DOMException("Cancelled", "AbortError");
   if (groqKey) {
     try {
-      return await transcribeWithGroq(blob, groqKey, prompt, language);
+      return await transcribeWithGroq(blob, groqKey, prompt, language, keys.signal);
     } catch (err) {
-      if (!saJson) throw err;
+      if (!saJson || keys.signal?.aborted) throw err;
       console.warn("Groq STT failed, falling back to Vertex Chirp:", err);
     }
   }
-  return transcribeWithVertex(blob, saJson, "us-central1", language);
+  return transcribeWithVertex(blob, saJson, "us-central1", language, keys.signal);
+}
+
+/** Conservative Persian character unification: preserve ZWNJ, digits, English and punctuation. */
+export function normalizePersianTranscript(text: string): string {
+  return text.replace(/ي/g, "ی").replace(/ك/g, "ک").trim();
 }
 
 /**

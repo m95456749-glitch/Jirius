@@ -14,6 +14,7 @@ import {
   endsOnJoiner,
   isNoiseTranscript,
   joinChain,
+  normalizePersianTranscript,
   transcribe,
 } from "../../brain/platform/stt";
 import { syncWakeWord } from "../../brain/platform/wakeword";
@@ -73,6 +74,7 @@ export function useVoice({
   listeningRef,
   listenStartingRef,
   voiceMarksRef,
+  turnAbortRef,
   sendMessage,
   pushWarning,
   warmUp,
@@ -87,6 +89,8 @@ export function useVoice({
   // Explicit foreground-only conversation session. Never persisted and no wake word.
   const [continuousVoice, setContinuousVoice] = useState(false);
   const continuousRef = useRef(false);
+  const voiceTurnRef = useRef(false);
+  const transcriptionAbortRef = useRef(null);
 
   // ── Voice input (push-to-talk → mic → Groq Whisper → brain) ────────────────
   // `autoSend`: send when the speaker stops (tap-to-talk, assistant button). Hold-to-talk
@@ -108,7 +112,7 @@ export function useVoice({
         if (!(await stopTtsForCapture())) throw new Error("Couldn't stop audio playback.");
         if (generation !== listenGenerationRef.current) return false;
         if (!micRef.current) micRef.current = new MicRecorder();
-        await micRef.current.start();
+        await micRef.current.start({ voiceProcessing: continuousRef.current });
         if (generation !== listenGenerationRef.current) {
           await micRef.current.stop();
           return false;
@@ -192,7 +196,13 @@ export function useVoice({
         return;
       }
       voiceMarksRef.current = heard;
-      await sendMessage(text); // appends the user bubble + asks the brain
+      const ours = continuousRef.current;
+      if (ours) voiceTurnRef.current = true;
+      try {
+        await sendMessage(text); // appends the user bubble + asks the brain
+      } finally {
+        if (ours) voiceTurnRef.current = false;
+      }
     },
     [startListen, sendMessage, setStatus, voiceMarksRef],
   );
@@ -221,19 +231,25 @@ export function useVoice({
       // A session with no detected speech must not upload silence or loop forever.
       const silent = Boolean(end && !end.heard && (chain || continuousRef.current));
       if (blob && (stored.groqKey || stored.vertexSaJson) && !silent) {
+        const abort = new AbortController();
+        transcriptionAbortRef.current = abort;
         try {
           text = await transcribe(blob, {
             groqKey: stored.groqKey,
             vertexSaJson: stored.vertexSaJson,
             language: stored.language,
+            signal: abort.signal,
           });
         } catch (e) {
           failed = true;
-          pushWarning("Transcription failed: " + (e?.message || e));
+          if (!abort.signal.aborted) pushWarning("Transcription failed: " + (e?.message || e));
+        } finally {
+          if (transcriptionAbortRef.current === abort) transcriptionAbortRef.current = null;
         }
       }
       // A stop/background event during upload invalidates the result before it reaches the brain.
       if (generation !== listenGenerationRef.current) return;
+      if (continuousRef.current && (stored.language || "fa") === "fa") text = normalizePersianTranscript(text);
       // Ordinary conversation can legitimately be a short greeting or thank-you.
       if ((auto || chain) && !continuousRef.current && isNoiseTranscript(text)) text = "";
       // A chain's first part goes with what came after it, or alone without its joiner.
@@ -288,10 +304,12 @@ export function useVoice({
     if (!continuousRef.current) return;
     continuousRef.current = false;
     setContinuousVoice(false);
+    transcriptionAbortRef.current?.abort();
+    if (voiceTurnRef.current) turnAbortRef?.current?.abort();
     void cancelListen();
     webSpeechTTS.stop();
     if (!busyRef.current) setStatus("idle");
-  }, [cancelListen, busyRef, setStatus]);
+  }, [cancelListen, busyRef, setStatus, turnAbortRef]);
 
   const startContinuousVoice = useCallback(async () => {
     if (continuousRef.current || busyRef.current || listeningRef.current || listenStartingRef.current) return;
@@ -313,6 +331,8 @@ export function useVoice({
     return () => {
       document.removeEventListener("visibilitychange", visibility);
       continuousRef.current = false;
+      transcriptionAbortRef.current?.abort();
+      if (voiceTurnRef.current) turnAbortRef?.current?.abort();
       listenGenerationRef.current++;
       clearTimeout(listenTimerRef.current);
       if (listeningRef.current || listenStartingRef.current) {
@@ -320,7 +340,7 @@ export function useVoice({
         micRef.current?.cancel?.();
       }
     };
-  }, [listeningRef, listenStartingRef, stopContinuousVoice]);
+  }, [listeningRef, listenStartingRef, stopContinuousVoice, turnAbortRef]);
 
   // Tap-to-talk: tap to start; it sends when you stop talking, or on a second tap.
   const triggerListen = useCallback(() => {

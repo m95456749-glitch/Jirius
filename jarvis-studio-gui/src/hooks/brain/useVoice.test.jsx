@@ -73,6 +73,7 @@ beforeEach(async () => {
     listeningRef: { current: false },
     listenStartingRef: { current: false },
     voiceMarksRef,
+    turnAbortRef: { current: null },
     // useChatTurns reads (and clears) the marks as the request goes out.
     sendMessage: vi.fn(async (text) => {
       sent.push({ text, marks: voiceMarksRef.current });
@@ -256,6 +257,34 @@ describe("explicit foreground voice conversation (mocked engines)", () => {
     await act(async () => resolveTranscription("نباید ارسال شود"));
     expect(props.sendMessage).not.toHaveBeenCalled();
     expect(mic.starts).toBe(1);
+  });
+  it("aborts the active voice turn when the session ends", async () => {
+    let ctrl;
+    props.sendMessage.mockImplementationOnce(async () => {
+      ctrl = new AbortController();
+      props.turnAbortRef.current = ctrl;
+      await new Promise((resolve) => ctrl.signal.addEventListener("abort", resolve, { once: true }));
+    });
+    heard = "سلام";
+    await act(async () => voice.startContinuousVoice());
+    await speakerStops();
+    expect(ctrl.signal.aborted).toBe(false);
+    await act(async () => voice.stopContinuousVoice());
+    expect(ctrl.signal.aborted).toBe(true);
+    expect(mic.starts).toBe(1);
+  });
+
+  it("aborts an in-flight STT request when the session ends", async () => {
+    let captured;
+    vi.mocked(transcribe).mockImplementationOnce((_blob, opts) => {
+      captured = opts.signal;
+      return new Promise((resolve) => captured.addEventListener("abort", () => resolve("ignored"), { once: true }));
+    });
+    await act(async () => voice.startContinuousVoice());
+    await speakerStops();
+    await act(async () => voice.stopContinuousVoice());
+    expect(captured.aborted).toBe(true);
+    expect(props.sendMessage).not.toHaveBeenCalled();
   });
   it("stops rather than continuously retrying a transcription error", async () => {
     vi.mocked(transcribe).mockRejectedValueOnce(new Error("offline"));
