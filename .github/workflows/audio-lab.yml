@@ -132,6 +132,42 @@ jobs:
             native-info.txt
           if-no-files-found: warn
 
+  diverse-persian-host:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Prepare pinned dataset, runtime and model
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+          python -m pip install pyarrow==19.0.1
+          mkdir -p audio-lab/vendor/whisper.cpp audio-lab/real-test-output/neyshekar
+          curl -fLsS --retry 3 https://codeload.github.com/ggml-org/whisper.cpp/tar.gz/refs/tags/v1.9.6 -o "$RUNNER_TEMP/whisper.tar.gz"
+          echo '7ab15dc88022d2425ad94dcffd8abbf1b6d7018089b4e48d6b40780738e0b445  '"$RUNNER_TEMP/whisper.tar.gz" | sha256sum -c
+          tar -xzf "$RUNNER_TEMP/whisper.tar.gz" -C audio-lab/vendor/whisper.cpp --strip-components=1
+          curl -fLsS --retry 3 'https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-tiny-q5_1.bin?download=true' -o "$RUNNER_TEMP/model.bin"
+          echo '818710568da3ca15689e31a743197b520007872ff9576237bda97bd1b469c3d7  '"$RUNNER_TEMP/model.bin" | sha256sum -c
+          curl -fLsS --retry 3 'https://huggingface.co/datasets/shekar-ai/Neyshekar/resolve/781130530b8e229699122d4eba89721d1e5e521a/data/test-00000-of-00004.parquet?download=true' -o "$RUNNER_TEMP/neyshekar.parquet"
+          echo '17e367fb26aee6ab676abff20e28d9d449173e31ea4625eb45c371729c040945  '"$RUNNER_TEMP/neyshekar.parquet" | sha256sum -c
+          cmake -S audio-lab/app/src/main/cpp -B "$RUNNER_TEMP/build" -DCMAKE_BUILD_TYPE=Release
+          cmake --build "$RUNNER_TEMP/build" --parallel 2 --target whisper-benchmark
+      - name: Measure multi-speaker Persian on host
+        shell: bash
+        run: |
+          set -euo pipefail
+          python audio-lab/ci/neyshekar.py "$RUNNER_TEMP/neyshekar.parquet" "$RUNNER_TEMP/build/whisper-benchmark" "$RUNNER_TEMP/model.bin" audio-lab/real-test-output/neyshekar 2>&1 | tee audio-lab/real-test-output/neyshekar-summary.txt || { tail -30 audio-lab/real-test-output/neyshekar-summary.txt | while IFS= read -r line; do echo "::error::${line//%/%25}"; done; exit 1; }
+          while IFS= read -r line; do echo "::notice::HOST NEYSHEKAR ${line//%/%25}"; done < audio-lab/real-test-output/neyshekar-summary.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: audio-lab-neyshekar-host
+          path: audio-lab/real-test-output/
+          if-no-files-found: warn
+
   android-emulator:
     strategy:
       fail-fast: false
