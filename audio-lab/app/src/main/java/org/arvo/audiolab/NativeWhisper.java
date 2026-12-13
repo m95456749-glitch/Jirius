@@ -13,11 +13,16 @@ final class NativeWhisper {
     private final Object lock = new Object();
     private boolean cancelled;
     private long pointer;
+    private long lastAbortHits;
     static { System.loadLibrary("arvo_whisper"); }
     private static native long create(String path);
     private static native byte[] run(long pointer, byte[] pcm, String language);
     private static native void cancelNative(long pointer);
     private static native void release(long pointer);
+    private static native long abortChecks(long pointer);
+    private static native long abortHits(long pointer);
+    long abortChecksForTest() { synchronized(lock) { return pointer == 0 ? 0 : abortChecks(pointer); } }
+    long abortHitsForTest() { synchronized(lock) { return pointer == 0 ? lastAbortHits : abortHits(pointer); } }
 
     String decode(Context context, byte[] pcm, String language) throws Exception {
         File model = prepareModel(context);
@@ -32,7 +37,7 @@ final class NativeWhisper {
             synchronized (lock) { if (cancelled) throw new CancellationException(); }
             return new String(run(pointer, pcm, language), StandardCharsets.UTF_8);
         } finally {
-            synchronized (lock) { if(pointer != 0) { release(pointer); pointer=0; } }
+            synchronized (lock) { if(pointer != 0) { lastAbortHits=abortHits(pointer); release(pointer); pointer=0; } }
         }
     }
     void cancel() {

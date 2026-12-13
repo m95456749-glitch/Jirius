@@ -15,6 +15,12 @@ extern "C" JNIEXPORT jlong JNICALL Java_org_arvo_audiolab_NativeWhisper_create(J
 extern "C" JNIEXPORT void JNICALL Java_org_arvo_audiolab_NativeWhisper_cancelNative(JNIEnv*, jclass, jlong handle) {
     if (handle) reinterpret_cast<Engine*>(handle)->cancel();
 }
+extern "C" JNIEXPORT jlong JNICALL Java_org_arvo_audiolab_NativeWhisper_abortChecks(JNIEnv*, jclass, jlong handle) {
+    return handle ? static_cast<jlong>(reinterpret_cast<Engine*>(handle)->abortChecks()) : 0;
+}
+extern "C" JNIEXPORT jlong JNICALL Java_org_arvo_audiolab_NativeWhisper_abortHits(JNIEnv*, jclass, jlong handle) {
+    return handle ? static_cast<jlong>(reinterpret_cast<Engine*>(handle)->abortHits()) : 0;
+}
 extern "C" JNIEXPORT void JNICALL Java_org_arvo_audiolab_NativeWhisper_release(JNIEnv*, jclass, jlong handle) {
     delete reinterpret_cast<Engine*>(handle);
 }

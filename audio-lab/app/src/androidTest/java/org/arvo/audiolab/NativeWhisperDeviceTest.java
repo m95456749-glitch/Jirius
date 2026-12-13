@@ -41,10 +41,52 @@ public final class NativeWhisperDeviceTest extends InstrumentationTestCase {
         Log.i("ARVO_DEVICE_TEST", "missing_model=reported");
     }
     public void test06Sequential() throws Exception {
-        int count=3; // 100 real Android requests require a separately timed device run.
-        assertTrue(count >= 1 && count <= 100);
+        final int count=100;
         byte[] pcm=fixture("en.wav"); long t=SystemClock.elapsedRealtime();
-        for(int i=0;i<count;i++) assertNotNull(new NativeWhisper().decode(target(),pcm,"en"));
-        Log.i("ARVO_DEVICE_TEST", "sequential="+count+" ms="+(SystemClock.elapsedRealtime()-t));
+        Debug.MemoryInfo initial=new Debug.MemoryInfo(); Debug.getMemoryInfo(initial);
+        for(int i=0;i<count;i++) {
+            long start=SystemClock.elapsedRealtime();
+            assertNotNull(new NativeWhisper().decode(target(),pcm,"en"));
+            Debug.MemoryInfo now=new Debug.MemoryInfo(); Debug.getMemoryInfo(now);
+            Log.i("ARVO_DEVICE_TEST", "sequential_completed="+(i+1)+" ms="+(SystemClock.elapsedRealtime()-start)+" pss_kib="+now.getTotalPss());
+        }
+        Debug.MemoryInfo after=new Debug.MemoryInfo(); Debug.getMemoryInfo(after);
+        Log.i("ARVO_DEVICE_TEST", "sequential="+count+" ms="+(SystemClock.elapsedRealtime()-t)+" pss_before_kib="+initial.getTotalPss()+" pss_after_kib="+after.getTotalPss());
     }
+    public void test08CancelDuringNativeDecode() throws Exception {
+        final NativeWhisper engine=new NativeWhisper(); final byte[] pcm=fixture("en.wav");
+        final java.util.concurrent.atomic.AtomicReference<Throwable> failure=new java.util.concurrent.atomic.AtomicReference<>();
+        Thread worker=new Thread(() -> { try { engine.decode(target(),pcm,"en"); failure.set(new AssertionError("Decode finished before cancellation")); } catch(Throwable t) { failure.set(t); } });
+        worker.start();
+        long deadline=SystemClock.elapsedRealtime()+120000;
+        while(worker.isAlive() && engine.abortChecksForTest()==0 && SystemClock.elapsedRealtime()<deadline) Thread.sleep(10);
+        long checks=engine.abortChecksForTest(); long start=SystemClock.elapsedRealtime();
+        engine.cancel(); worker.join(120000);
+        long elapsed=SystemClock.elapsedRealtime()-start;
+        assertFalse("Worker did not exit after cancellation",worker.isAlive());
+        assertTrue("Never reached native decoder callback",checks>0);
+        assertTrue("Expected CancellationException, got "+failure.get(),failure.get() instanceof CancellationException);
+        assertTrue("Native callback did not observe cancellation",engine.abortHitsForTest()>0);
+        Log.i("ARVO_DEVICE_TEST", "cancel_latency_ms="+elapsed+" checks_before="+checks+" callback_hits="+engine.abortHitsForTest());
+    }
+    public void test09InstalledModelAndNativeInitialization() throws Exception {
+        java.lang.reflect.Method prepare=NativeWhisper.class.getDeclaredMethod("prepareModel",Context.class);
+        java.lang.reflect.Method create=NativeWhisper.class.getDeclaredMethod("create",String.class);
+        java.lang.reflect.Method release=NativeWhisper.class.getDeclaredMethod("release",long.class);
+        prepare.setAccessible(true); create.setAccessible(true); release.setAccessible(true);
+        long t=SystemClock.elapsedRealtime();
+        java.io.File model=(java.io.File)prepare.invoke(null,target());
+        long copyMs=SystemClock.elapsedRealtime()-t;
+        java.security.MessageDigest sha=java.security.MessageDigest.getInstance("SHA-256");
+        try(InputStream in=new java.io.FileInputStream(model)) { byte[] buf=new byte[65536]; int n; while((n=in.read(buf))!=-1) sha.update(buf,0,n); }
+        StringBuilder actual=new StringBuilder(); for(byte b:sha.digest()) actual.append(String.format(java.util.Locale.ROOT,"%02x",b & 255));
+        assertEquals("818710568da3ca15689e31a743197b520007872ff9576237bda97bd1b469c3d7",actual.toString());
+        t=SystemClock.elapsedRealtime(); long handle=(Long)create.invoke(null,model.getAbsolutePath());
+        long loadMs=SystemClock.elapsedRealtime()-t; assertTrue(handle!=0);
+        release.invoke(null,handle);
+        String maps; try(InputStream in=new java.io.FileInputStream("/proc/self/maps")) { java.io.ByteArrayOutputStream out=new java.io.ByteArrayOutputStream(); byte[] buf=new byte[8192]; int n; while((n=in.read(buf))!=-1) out.write(buf,0,n); maps=out.toString("UTF-8"); }
+        assertTrue("JNI library not mapped in Android process",maps.contains("libarvo_whisper.so"));
+        Log.i("ARVO_DEVICE_TEST", "model_copy_verify_ms="+copyMs+" native_model_load_ms="+loadMs+" model_bytes="+model.length()+" model_sha256="+actual+" apk="+target().getApplicationInfo().sourceDir+" abi="+android.os.Build.SUPPORTED_ABIS[0]);
+    }
+
 }
