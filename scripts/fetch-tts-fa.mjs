@@ -5,7 +5,10 @@
  *   src-tauri/tauri-plugin-phone/android/libs/sherpa-onnx-original.aar  verified official engine
  *   src-tauri/tauri-plugin-phone/android/libs/sherpa-onnx.aar  ARM64-only derived engine
  *   src-tauri/tauri-plugin-phone/android/src/embedded/assets/tts-fa/
- *       VERSION, model.onnx, tokens.txt, espeak-ng-data/…        Piper fa_IR (CC0)
+ *       VERSION, model.onnx, tokens.txt, espeak-ng-data/…        Piper fa_IR
+ *
+ * The upstream voice card calls its dataset CC0. This does not establish the license or
+ * provenance of every transformed weight and dependency; verify them before distribution.
  *
  * Why a script and not a commit: the voice is ~20 MB and its whole point is to be *inside* the
  * APK, so it is downloaded once at build time (CI, or a dev machine) and packaged as an asset.
@@ -95,7 +98,7 @@ async function download(url, to, want) {
     rmSync(to, { force: true });
     throw new Error(
       `checksum mismatch for ${url}\n  want ${want}\n  got  ${got}\n` +
-        `The release asset changed. Update TTS in scripts/fetch-tts-fa.mjs with the hash above.`,
+        `Do not accept the new hash without independently verifying the asset, provenance and license.`,
     );
   }
   console.log(`✓ ${to.replace(ROOT + "/", "")} (sha256 ok)`);
