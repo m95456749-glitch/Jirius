@@ -215,6 +215,20 @@ describe("explicit foreground voice conversation (mocked engines)", () => {
     expect(props.listeningRef.current).toBe(false);
     expect(voice.continuousVoice).toBe(false);
   });
+  it("ignores a duplicate endpoint callback while transcription is in flight", async () => {
+    let resolveTranscription;
+    vi.mocked(transcribe).mockImplementationOnce(() => new Promise((resolve) => { resolveTranscription = resolve; }));
+    await act(async () => voice.startContinuousVoice());
+    const callback = mic.done;
+    await act(async () => {
+      callback({ heard: true, silenceMs: 1400 });
+      callback({ heard: true, silenceMs: 1400 });
+    });
+    expect(transcribe).toHaveBeenCalledTimes(1);
+    await act(async () => resolveTranscription("سلام"));
+    expect(props.sendMessage).toHaveBeenCalledTimes(1);
+    expect(sent.map((item) => item.text)).toEqual(["سلام"]);
+  });
   it("waits for playback stop acknowledgement before opening the mic", async () => {
     let release;
     vi.mocked(stopTtsForCapture).mockImplementationOnce(() => new Promise((resolve) => { release = resolve; }));
@@ -240,13 +254,39 @@ describe("explicit foreground voice conversation (mocked engines)", () => {
     expect(voice.continuousVoice).toBe(false);
     expect(props.pushWarning).toHaveBeenCalled();
   });
-  it("stops on silence without uploading or restarting", async () => {
+  it("rearms twice on silence without uploads, then stops after the third timeout", async () => {
     await act(async () => voice.startContinuousVoice());
-    await speakerStops({ heard: false, silenceMs: 8000 });
+    for (let count = 1; count <= 3; count++) {
+      await speakerStops({ heard: false, silenceMs: 8000 });
+      expect(mic.starts).toBe(Math.min(count + 1, 3));
+      expect(voice.continuousVoice).toBe(count < 3);
+    }
     expect(transcribe).not.toHaveBeenCalled();
     expect(props.sendMessage).not.toHaveBeenCalled();
+    expect(props.pushWarning).toHaveBeenCalled();
+  });
+  it("resets the idle budget after a successful spoken turn", async () => {
+    await act(async () => voice.startContinuousVoice());
+    await speakerStops({ heard: false, silenceMs: 8000 });
+    await speakerStops({ heard: false, silenceMs: 8000 });
+    heard = "سلام";
+    await speakerStops();
+    expect(props.sendMessage).toHaveBeenCalledTimes(1);
+    await speakerStops({ heard: false, silenceMs: 8000 });
+    expect(voice.continuousVoice).toBe(true);
+    expect(mic.starts).toBe(5);
+    expect(props.sendMessage).toHaveBeenCalledTimes(1);
+  });
+  it("does not reopen the mic after stopping during a silent rearm", async () => {
+    await act(async () => voice.startContinuousVoice());
+    let release;
+    vi.mocked(stopTtsForCapture).mockImplementationOnce(() => new Promise((resolve) => { release = resolve; }));
+    await speakerStops({ heard: false, silenceMs: 8000 });
+    await act(async () => voice.stopContinuousVoice());
+    await act(async () => release(true));
     expect(mic.starts).toBe(1);
     expect(voice.continuousVoice).toBe(false);
+    expect(props.sendMessage).not.toHaveBeenCalled();
   });
   it("drops a late transcription when stopped", async () => {
     let resolveTranscription;
