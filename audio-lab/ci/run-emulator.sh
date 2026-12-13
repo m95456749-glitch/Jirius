@@ -76,6 +76,8 @@ timeout 900 adb -s emulator-5554 shell am instrument -w -e class "$classes" org.
 smoke=$?
 set -e
 timeout 15 adb -s emulator-5554 logcat -d -s ARVO_DEVICE_TEST:I '*:S' > "$out/smoke-logcat.txt" || true
+echo "::notice::SMOKE_INSTRUMENTATION_BASE64=$(head -c 5000 "$out/instrumentation-smoke.txt" | base64 -w0)"
+echo "::notice::SMOKE_DEVICE_LOG_BASE64=$(head -c 5000 "$out/smoke-logcat.txt" | base64 -w0)"
 while IFS= read -r line; do echo "::notice::ANDROID $mode ${line//%/%25}"; done < "$out/instrumentation-smoke.txt"
 while IFS= read -r line; do echo "::notice::ANDROID $mode ${line//%/%25}"; done < "$out/smoke-logcat.txt"
 if [ "$smoke" -ne 0 ] || ! grep -q '^OK (8 tests)' "$out/instrumentation-smoke.txt"; then echo "::error::ANDROID $mode smoke tests failed or timed out ($smoke)"; exit 1; fi
