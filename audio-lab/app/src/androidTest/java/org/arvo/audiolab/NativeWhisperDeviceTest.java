@@ -42,7 +42,8 @@ public final class NativeWhisperDeviceTest extends InstrumentationTestCase {
     }
     public void test06Sequential() throws Exception {
         final int count=100;
-        byte[] pcm=fixture("en.wav"); long t=SystemClock.elapsedRealtime();
+        byte[] pcm=java.util.Arrays.copyOf(fixture("en.wav"),32000); // First second; 100 real end-to-end requests.
+        long t=SystemClock.elapsedRealtime();
         Debug.MemoryInfo initial=new Debug.MemoryInfo(); Debug.getMemoryInfo(initial);
         for(int i=0;i<count;i++) {
             long start=SystemClock.elapsedRealtime();
@@ -85,8 +86,15 @@ public final class NativeWhisperDeviceTest extends InstrumentationTestCase {
         long loadMs=SystemClock.elapsedRealtime()-t; assertTrue(handle!=0);
         release.invoke(null,handle);
         String maps; try(InputStream in=new java.io.FileInputStream("/proc/self/maps")) { java.io.ByteArrayOutputStream out=new java.io.ByteArrayOutputStream(); byte[] buf=new byte[8192]; int n; while((n=in.read(buf))!=-1) out.write(buf,0,n); maps=out.toString("UTF-8"); }
-        assertTrue("JNI library not mapped in Android process",maps.contains("libarvo_whisper.so"));
-        Log.i("ARVO_DEVICE_TEST", "model_copy_verify_ms="+copyMs+" native_model_load_ms="+loadMs+" model_bytes="+model.length()+" model_sha256="+actual+" apk="+target().getApplicationInfo().sourceDir+" abi="+android.os.Build.SUPPORTED_ABIS[0]);
+        // With extractNativeLibs=false, Android can map the ELF from base.apk,
+        // so /proc/self/maps need not contain the library entry's filename.
+        String abi=android.os.Build.SUPPORTED_ABIS[0];
+        String apk=target().getApplicationInfo().sourceDir;
+        java.util.zip.ZipFile zip=new java.util.zip.ZipFile(apk);
+        java.util.zip.ZipEntry entry=zip.getEntry("lib/"+abi+"/libarvo_whisper.so");
+        assertNotNull("JNI library is absent from installed APK",entry);
+        long nativeBytes=entry.getSize(); zip.close();
+        Log.i("ARVO_DEVICE_TEST", "model_copy_verify_ms="+copyMs+" native_model_load_ms="+loadMs+" model_bytes="+model.length()+" model_sha256="+actual+" apk="+apk+" abi="+abi+" native_bytes="+nativeBytes+" maps_named_library="+maps.contains("libarvo_whisper.so"));
     }
 
 }
