@@ -6,6 +6,8 @@ out=audio-lab/artifacts
 mkdir -p "$out"
 emu="$ANDROID_HOME/emulator/emulator"
 export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
+export ANDROID_AVD_HOME="$RUNNER_TEMP/arvo-avd" ANDROID_USER_HOME="$RUNNER_TEMP/arvo-user"
+mkdir -p "$ANDROID_AVD_HOME" "$ANDROID_USER_HOME"
 cleanup() {
   rc=$?
   if [ -n "${pid:-}" ]; then kill "$pid" 2>/dev/null || true; fi
@@ -36,7 +38,7 @@ if ! timeout 120 avdmanager create avd --force -n arvo-ci -k 'system-images;andr
   echo "::error::AVD creation failed; exact log base64=$(base64 -w0 "$out/avdmanager.log")"
   exit 1
 fi
-cat "$HOME/.android/avd/arvo-ci.avd/config.ini" > "$out/avd-config.txt"
+cat "$ANDROID_AVD_HOME/arvo-ci.avd/config.ini" > "$out/avd-config.txt"
 accel=on
 if [ "$mode" = tcg ]; then export ANDROID_I_WANT_MY_TCG=yes; accel=off; fi
 start=$(date +%s)
