@@ -136,12 +136,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - runner: ubuntu-latest
-            abi: x86_64
-          - runner: ubuntu-24.04-arm
-            abi: arm64-v8a
-    runs-on: ${{ matrix.runner }}
+        mode: [kvm, tcg]
+    runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
@@ -149,18 +145,13 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - name: Probe KVM
-        id: kvm
-        shell: bash
-        run: |
-          if test -e /dev/kvm; then echo 'available=true' >> "$GITHUB_OUTPUT"; ls -l /dev/kvm; sudo chmod a+rw /dev/kvm; else echo 'available=false' >> "$GITHUB_OUTPUT"; echo '::warning::No KVM: Android JNI emulator tests NOT RUN'; fi
       - name: Prepare verified engine, model and human fixture
-        if: steps.kvm.outputs.available == 'true'
         shell: bash
         run: |
           set -euo pipefail
           sudo apt-get update -qq
           sudo apt-get install -y -qq ffmpeg
+          if [ -e /dev/kvm ]; then sudo chmod a+rw /dev/kvm; fi
           mkdir -p audio-lab/vendor/whisper.cpp audio-lab/app/src/main/assets/models audio-lab/app/src/androidTest/assets
           curl -fLsS --retry 3 https://codeload.github.com/ggml-org/whisper.cpp/tar.gz/refs/tags/v1.9.6 -o "$RUNNER_TEMP/whisper.tar.gz"
           echo '7ab15dc88022d2425ad94dcffd8abbf1b6d7018089b4e48d6b40780738e0b445  '"$RUNNER_TEMP/whisper.tar.gz" | sha256sum -c
@@ -173,35 +164,15 @@ jobs:
           ffmpeg -v error -y -i "$RUNNER_TEMP/fa.wav" -ac 1 -ar 16000 -c:a pcm_s16le audio-lab/app/src/androidTest/assets/fa.wav
           ffmpeg -v error -y -i audio-lab/vendor/whisper.cpp/samples/jfk.wav -ac 1 -ar 16000 -c:a pcm_s16le audio-lab/app/src/androidTest/assets/en.wav
       - name: Build emulator-only APK and instrumentation
-        if: steps.kvm.outputs.available == 'true'
         working-directory: audio-lab
-        run: ./gradlew --no-daemon -PlabTestAbi=${{ matrix.abi }} :app:assembleDebug :app:assembleDebugAndroidTest
-      - name: Run real JNI on Android emulator
-        timeout-minutes: 15
-        if: steps.kvm.outputs.available == 'true'
-        uses: reactivecircus/android-emulator-runner@v2
-        with:
-          api-level: 29
-          arch: ${{ matrix.abi }}
-          disable-animations: true
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
-          script: |
-            set -o pipefail
-            mkdir -p audio-lab/artifacts
-            adb shell getprop ro.product.cpu.abi | tee audio-lab/artifacts/abi.txt
-            adb shell getprop ro.build.version.release | tee audio-lab/artifacts/android-version.txt
-            adb install -r audio-lab/app/build/outputs/apk/debug/app-debug.apk
-            adb install -r audio-lab/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
-            adb logcat -c
-            adb shell am instrument -w org.arvo.audiolab.test/android.test.InstrumentationTestRunner | tee audio-lab/artifacts/instrumentation.txt
-            adb logcat -d -s ARVO_DEVICE_TEST:I '*:S' > audio-lab/artifacts/logcat.txt
-            while IFS= read -r line; do echo "::notice::ANDROID $line"; done < audio-lab/artifacts/instrumentation.txt
-            while IFS= read -r line; do echo "::notice::ANDROID $line"; done < audio-lab/artifacts/logcat.txt
-            grep -q '^OK (7 tests)' audio-lab/artifacts/instrumentation.txt
-      - name: Upload Android evidence
+        run: ./gradlew --no-daemon -PlabTestAbi=x86_64 :app:assembleDebug :app:assembleDebugAndroidTest
+      - name: Boot, diagnose and run Android JNI
+        shell: bash
+        run: bash audio-lab/ci/run-emulator.sh '${{ matrix.mode }}'
+      - name: Upload Android diagnostics
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: audio-lab-android-emulator-evidence-${{ matrix.abi }}
+          name: audio-lab-android-${{ matrix.mode }}-diagnostics
           path: audio-lab/artifacts/
           if-no-files-found: warn

@@ -1,0 +1,59 @@
+#!/usr/bin/env bash
+# CI-only; captures the emulator's own output even if adb never connects.
+set -euo pipefail
+mode="$1"
+out=audio-lab/artifacts
+mkdir -p "$out"
+emu="$ANDROID_HOME/emulator/emulator"
+export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
+cleanup() {
+  rc=$?
+  if [ -n "${pid:-}" ]; then kill "$pid" 2>/dev/null || true; fi
+  adb logcat -d > "$out/logcat-full.txt" 2>/dev/null || true
+  echo "::notice::EMULATOR $mode final_status=$rc"
+  if [ "$rc" -ne 0 ]; then tail -60 "$out/emulator.log" 2>/dev/null | while IFS= read -r line; do echo "::warning::EMULATOR $mode ${line//%/%25}"; done; fi
+  exit "$rc"
+}
+trap cleanup EXIT
+{
+  uname -a; lscpu; free -m; df -h "$ANDROID_HOME"; ls -l /dev/kvm || true
+  "$emu" -version; "$emu" -accel-check || true
+  python3 - <<'PY'
+import fcntl,os
+try:
+    f=os.open('/dev/kvm',os.O_RDWR)
+    print('KVM API version:',fcntl.ioctl(f,0xAE00,0))
+    vm=fcntl.ioctl(f,0xAE01,0); print('KVM_CREATE_VM fd:',vm); os.close(vm); os.close(f)
+except OSError as e: print('KVM ioctl error:',repr(e))
+PY
+} > "$out/environment.txt" 2>&1
+while IFS= read -r line; do case "$line" in *KVM*|*kvm*|*accel*) echo "::notice::EMULATOR $mode ${line//%/%25}";; esac; done < "$out/environment.txt"
+sdkmanager --install 'system-images;android-29;default;x86_64' > "$out/sdkmanager.log" 2>&1
+printf 'no\n' | avdmanager create avd --force -n arvo-ci -k 'system-images;android-29;default;x86_64' > "$out/avdmanager.log" 2>&1
+cat "$HOME/.android/avd/arvo-ci.avd/config.ini" > "$out/avd-config.txt"
+accel=on
+if [ "$mode" = tcg ]; then export ANDROID_I_WANT_MY_TCG=yes; accel=off; fi
+start=$(date +%s)
+"$emu" -avd arvo-ci -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect -memory 2048 -cores 2 -accel "$accel" > "$out/emulator.log" 2>&1 &
+pid=$!
+ready=false
+for n in $(seq 1 120); do
+  if ! kill -0 "$pid" 2>/dev/null; then echo "::error::EMULATOR $mode process exited before boot"; exit 1; fi
+  state=$(timeout 4 adb -s emulator-5554 shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)
+  if [ "$state" = 1 ]; then ready=true; break; fi
+  sleep 5
+done
+if [ "$ready" != true ]; then echo "::error::EMULATOR $mode timed out before Android boot"; exit 1; fi
+echo "::notice::EMULATOR $mode boot_seconds=$(($(date +%s)-start))"
+adb -s emulator-5554 shell getprop > "$out/android-properties.txt"
+adb -s emulator-5554 install -r audio-lab/app/build/outputs/apk/debug/app-debug.apk
+adb -s emulator-5554 install -r audio-lab/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+adb -s emulator-5554 logcat -c
+set +e
+timeout 1200 adb -s emulator-5554 shell am instrument -w org.arvo.audiolab.test/android.test.InstrumentationTestRunner > "$out/instrumentation.txt" 2>&1
+result=$?
+set -e
+adb -s emulator-5554 logcat -d -s ARVO_DEVICE_TEST:I '*:S' > "$out/device-test.txt" || true
+while IFS= read -r line; do echo "::notice::ANDROID $mode ${line//%/%25}"; done < "$out/instrumentation.txt"
+while IFS= read -r line; do echo "::notice::ANDROID $mode ${line//%/%25}"; done < "$out/device-test.txt"
+[ "$result" -eq 0 ] && grep -q '^OK (7 tests)' "$out/instrumentation.txt"
