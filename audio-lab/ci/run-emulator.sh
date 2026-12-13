@@ -28,7 +28,6 @@ except OSError as e: print('KVM ioctl error:',repr(e))
 PY
 } > "$out/environment.txt" 2>&1
 while IFS= read -r line; do case "$line" in *KVM*|*kvm*|*accel*) echo "::notice::EMULATOR $mode ${line//%/%25}";; esac; done < "$out/environment.txt"
-timeout 240 sdkmanager --install 'system-images;android-29;default;x86_64' > "$out/sdkmanager.log" 2>&1
 printf 'no\n' | timeout 60 avdmanager create avd --force -n arvo-ci -k 'system-images;android-29;default;x86_64' > "$out/avdmanager.log" 2>&1
 cat "$HOME/.android/avd/arvo-ci.avd/config.ini" > "$out/avd-config.txt"
 accel=on
