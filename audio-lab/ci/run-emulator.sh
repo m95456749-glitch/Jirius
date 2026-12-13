@@ -12,8 +12,8 @@ cleanup() {
   timeout 10 adb logcat -d > "$out/logcat-full.txt" 2>/dev/null || true
   echo "::notice::EMULATOR $mode final_status=$rc"
   if [ "$rc" -ne 0 ]; then
-    for file in environment.txt avdmanager.log emulator.log instrumentation-smoke.txt; do
-      if [ -f "$out/$file" ]; then tail -60 "$out/$file" | while IFS= read -r line; do echo "::warning::EMULATOR $mode $file ${line//%/%25}"; done; fi
+    for file in avdmanager.log emulator.log instrumentation-smoke.txt; do
+      if [ -f "$out/$file" ]; then tail -60 "$out/$file" | while IFS= read -r line; do echo "::notice::EMULATOR $mode $file ${line//%/%25}"; done; fi
     done
   fi
   exit "$rc"
