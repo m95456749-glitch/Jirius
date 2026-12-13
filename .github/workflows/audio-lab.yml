@@ -226,6 +226,12 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          # Disposable GitHub-hosted runner only: emulator 37 enforces >=6 GiB
+          # userdata and requires 7.2 GiB free even when config requests less.
+          # These two preinstalled toolchains are unused by this Android job.
+          df -h "$RUNNER_TEMP"
+          sudo rm -rf /usr/share/dotnet /opt/ghc
+          df -h "$RUNNER_TEMP"
           sudo apt-get update -qq
           sudo apt-get install -y -qq ffmpeg
           if [ -e /dev/kvm ]; then sudo chmod a+rw /dev/kvm; fi

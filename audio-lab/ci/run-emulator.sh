@@ -41,8 +41,8 @@ if ! timeout 120 avdmanager create avd --force -n arvo-ci -k 'system-images;andr
   echo "::error::AVD creation failed; exact log base64=$(base64 -w0 "$out/avdmanager.log")"
   exit 1
 fi
-# The hosted runner has ~7 GB free; the emulator default requests >7 GB
-# just for userdata. This test AVD has no user data and only needs two APKs.
+# Document the requested size. Emulator 37 may raise this to its 6 GiB
+# minimum; the CI job separately frees space on its disposable runner.
 sed -i '/^disk.dataPartition.size=/d' "$ANDROID_AVD_HOME/arvo-ci.avd/config.ini"
 echo 'disk.dataPartition.size=2048M' >> "$ANDROID_AVD_HOME/arvo-ci.avd/config.ini"
 cat "$ANDROID_AVD_HOME/arvo-ci.avd/config.ini" > "$out/avd-config.txt"
