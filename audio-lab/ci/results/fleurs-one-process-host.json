@@ -1,0 +1,16 @@
+{
+  "scope": "One sequential host-only process per engine; child CPU includes startup and model loading, not Android or a network request. One run, not a distribution.",
+  "host": "Linux x86_64, Intel Xeon 2.60 GHz, two CPUs available; Python 3.11.2, Node v22.22.3",
+  "vosk": {
+    "wall_seconds": 1.6454723409999588,
+    "user_cpu_seconds": 1.461414,
+    "system_cpu_seconds": 0.203616,
+    "mean_cpu_cores": 1.0118857415665559
+  },
+  "whisper_onnx": {
+    "wall_seconds": 11.19888850999996,
+    "user_cpu_seconds": 11.371061,
+    "system_cpu_seconds": 0.9057759999999999,
+    "mean_cpu_cores": 1.09625495325161
+  }
+}

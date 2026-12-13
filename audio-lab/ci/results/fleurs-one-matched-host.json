@@ -1,0 +1,62 @@
+{
+  "normalization": "NFKC, lower, remove Arabic marks, map Arabic yeh/kaf, ZWNJ as space; punctuation removed, no numeric or spelling folding; CER excludes spaces",
+  "scope": "same input audio and references, host-only; runtimes and implementations differ",
+  "summary": {
+    "first": {
+      "engine": "vosk",
+      "samples": 1,
+      "word_errors": 4,
+      "reference_words": 15,
+      "char_errors": 4,
+      "reference_chars": 63,
+      "wer": 0.26666666666666666,
+      "cer": 0.06349206349206349,
+      "audio_seconds": 9.54,
+      "decode_seconds": 0.8679750920000515,
+      "real_time_factor": 0.090982714046127,
+      "load_seconds": 0.5415950460001113,
+      "peak_rss_kib_linux": 258180
+    },
+    "second": {
+      "engine": "Xenova Whisper tiny ONNX quantized, transformers.js",
+      "samples": 1,
+      "word_errors": 128,
+      "reference_words": 15,
+      "char_errors": 408,
+      "reference_chars": 63,
+      "wer": 8.533333333333333,
+      "cer": 6.476190476190476,
+      "audio_seconds": 9.54,
+      "decode_seconds": 9.881241004,
+      "real_time_factor": 1.0357694972746332,
+      "load_seconds": 0.668866192,
+      "peak_rss_kib_linux": 1000076
+    }
+  },
+  "results": [
+    {
+      "id": "fleurs-fa-ir-validation-10049006222377318397",
+      "wav_sha256": "f5236b79e3049b624b3b604a7aecc8628a18aee32d9bb9300de37ed4d4c188cb",
+      "reference": "بزرگترین مسابقه سال در ماه دسامبر در زمین‌های چوگان «لاس کانیتاس» اتفاق می‌افتد.",
+      "audio_seconds": 9.54,
+      "hypotheses": {
+        "first": "بزرگترین مسابقه سال در ماه دسامبر در زمین‌های چوگان لاس کنی گاس اتفاق بیفتد",
+        "second": "او سردیت او سردیت او سردیت او سردیت او سردیت او سردیت او سردیت او سردیت او سردیت او سردیت او سردیت او سردیت او سردیت او سردیت او سردیت او سردیت او سردیت او سردیت او سردیت او سردیت او سردیت او سردیت او سردیت او سردیت او سردیت او سردیت او سردیت او سردیت او سردیت او سردیت او سردیت او سردیت او سردیت او سردیت او سردیت او سردیت او سردیت او سردیت او سردیت او سردیت او سردیت او سردیت او سردیت او سردیت او سردیت او سردیت او سردیت او سردیت او سردیت او سردیت او سردیت او سردیت او سردیت او سردیت او سردیت او سردیت او سردیت او سردیت او سردیت او سردیت او سردیت او سردیت او سردیت او س"
+      },
+      "counts": {
+        "first": {
+          "word_errors": 4,
+          "reference_words": 15,
+          "char_errors": 4,
+          "reference_chars": 63
+        },
+        "second": {
+          "word_errors": 128,
+          "reference_words": 15,
+          "char_errors": 408,
+          "reference_chars": 63
+        }
+      }
+    }
+  ]
+}
