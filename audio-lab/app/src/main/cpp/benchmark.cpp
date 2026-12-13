@@ -5,6 +5,7 @@
 #include <iostream>
 #include <stdexcept>
 #include <vector>
+#include <sys/resource.h>
 int main(int argc, char** argv) {
     if (argc != 2) return 2;
     try {
@@ -24,5 +25,7 @@ int main(int argc, char** argv) {
             for(char& c:out) if(c=='\n'||c=='\r'||c=='\t') c=' ';
             std::cout<<lang<<'\t'<<e.detectedLanguage()<<'\t'<<ms<<'\t'<<out<<std::endl;
         }
+        rusage usage{}; getrusage(RUSAGE_SELF,&usage);
+        std::cerr << "BENCHMARK_MAX_RSS_KIB=" << usage.ru_maxrss << std::endl;
     } catch(const std::exception& e) { std::cerr<<e.what()<<std::endl; return 1; }
 }

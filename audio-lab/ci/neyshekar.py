@@ -35,6 +35,9 @@ requests=[(i,lang,strategy) for i in items for strategy in ('greedy','beam5') fo
 with (dest/'engine.log').open('w') as log:
     p=subprocess.run([str(binary),str(model)],input=''.join(f'{lang} {i["pcm"]} {strategy}\n' for i,lang,strategy in requests),text=True,encoding='utf-8',errors='replace',stdout=subprocess.PIPE,stderr=log,check=True)
 lines=p.stdout.splitlines(); assert len(lines)==len(requests)
+engine_log=(dest/'engine.log').read_text(encoding='utf-8',errors='replace')
+peak=next((int(line.split('=',1)[1]) for line in engine_log.splitlines() if line.startswith('BENCHMARK_MAX_RSS_KIB=')),None)
+assert peak is not None
 results=[]
 for (item,mode,strategy),line in zip(requests,lines):
     actual,detected,ms,hyp=line.split('\t',3); assert actual==mode
@@ -46,8 +49,9 @@ for strategy in ('greedy','beam5'):
         group=[r for r in results if r['mode']==mode and r['strategy']==strategy]
         errors=sum(r['errors'] for r in group); count=sum(r['reference_words'] for r in group)
         summary[f'{strategy}/{mode}']={'samples':len(group),'speakers':len({r['speaker_id'] for r in group}),'errors':errors,'reference_words':count,'wer':round(errors/count,4),'mean_decode_ms':round(sum(r['milliseconds'] for r in group)/len(group),1),'language_ids':{l:sum(r['detected_or_forced_language']==l for r in group) for l in sorted({r['detected_or_forced_language'] for r in group})}}
-report={'dataset':'Neyshekar v6 test shard 0, selected prior to inference; read speech, includes informal text, not spontaneous conversation','source_sha256':hashlib.sha256(source.read_bytes()).hexdigest(),'model_sha256':hashlib.sha256(model.read_bytes()).hexdigest(),'normalization':'NFKC/lowercase, Arabic yeh/kaf, ZWNJ as space; punctuation removed, numbers not normalized','summary':summary,'results':results}
+report={'host_engine_peak_rss_kib':peak,'dataset':'Neyshekar v6 test shard 0, selected prior to inference; read speech, includes informal text, not spontaneous conversation','source_sha256':hashlib.sha256(source.read_bytes()).hexdigest(),'model_sha256':hashlib.sha256(model.read_bytes()).hexdigest(),'normalization':'NFKC/lowercase, Arabic yeh/kaf, ZWNJ as space; punctuation removed, numbers not normalized','summary':summary,'results':results}
 (dest/'quality.json').write_text(json.dumps(report,ensure_ascii=False,indent=2)+'\n')
+print('HOST_ENGINE_PEAK_RSS_KIB='+str(peak))
 print(json.dumps(summary,ensure_ascii=False))
 for r in results:
     if r['id'] in (141,376,753,389) and r['strategy']=='greedy': print('EXAMPLE '+json.dumps({k:r[k] for k in ('id','mode','reference','hypothesis','detected_or_forced_language','errors','reference_words')},ensure_ascii=False))

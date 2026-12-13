@@ -41,6 +41,9 @@ def distance(a,b):
 requests=[(item,mode) for item in items for mode in ((item['input'],) if correct_only else ('fa','en','auto'))]
 p=subprocess.run([binary,model],input=''.join(f'{mode} {i["pcm"]} {strategy}\n' for i,mode in requests),text=True,encoding='utf-8',errors='replace',stdout=subprocess.PIPE,stderr=(out/'whisper-stderr.log').open('w'),check=True)
 lines=p.stdout.splitlines(); assert len(lines)==len(requests)
+engine_log=(out/'whisper-stderr.log').read_text(encoding='utf-8',errors='replace')
+peak=next((int(line.split('=',1)[1]) for line in engine_log.splitlines() if line.startswith('BENCHMARK_MAX_RSS_KIB=')),None)
+assert peak is not None
 results=[]
 for (item,mode),line in zip(requests,lines):
     lang,detected,ms,text=line.split('\t',3); assert lang==mode
@@ -53,8 +56,9 @@ for source in ('fa','en'):
         if not rows: continue
         errors=sum(r['errors'] for r in rows); count=sum(r['reference_words'] for r in rows)
         summary[f'{source}/{mode}']={'samples':len(rows),'errors':errors,'reference_words':count,'wer':round(errors/count,4),'mean_decode_ms':round(sum(r['milliseconds'] for r in rows)/len(rows),1),'language_ids':{l:sum(r['detected_or_forced_language']==l for r in rows) for l in sorted({r['detected_or_forced_language'] for r in rows})}}
-report={'strategy':strategy,'model_sha256':hashlib.sha256(pathlib.Path(model).read_bytes()).hexdigest(),'scope':'HOST x86_64, 6 utterances per language, one reader each, not representative','normalization':'NFKC, lowercase, Arabic yeh/kaf normalized, ZWNJ as space, punctuation removed; numbers not normalized','summary':summary,'results':results}
+report={'host_engine_peak_rss_kib':peak,'strategy':strategy,'model_sha256':hashlib.sha256(pathlib.Path(model).read_bytes()).hexdigest(),'scope':'HOST x86_64, 6 utterances per language, one reader each, not representative','normalization':'NFKC, lowercase, Arabic yeh/kaf normalized, ZWNJ as space, punctuation removed; numbers not normalized','summary':summary,'results':results}
 (out/'quality.json').write_text(json.dumps(report,ensure_ascii=False,indent=2)+'\n')
+print('HOST_ENGINE_PEAK_RSS_KIB='+str(peak))
 print(json.dumps(summary,ensure_ascii=False))
 for r in results:
     if (r['input']=='fa' and r['id'] in ('106-10','231-30','279-68') and r['mode'] in ('fa','auto')) or (r['input']=='en' and r['id'].endswith('0000') and r['mode'] in ('en','auto')):
