@@ -24,6 +24,9 @@ vi.mock("../../brain/platform/wakeword", () => ({
   },
 }));
 vi.mock("./storage", () => ({ saveStored: vi.fn() }));
+vi.mock("../../brain/platform/voskOffline", () => ({
+  transcribeVoskOffline: vi.fn(async () => "سلام"),
+}));
 vi.mock("../../brain/platform/stt", async (actual) => ({
   ...(await actual()),
   transcribe: vi.fn(async () => heard),
@@ -42,6 +45,7 @@ vi.mock("../../brain/platform/stt", async (actual) => ({
 }));
 
 const { transcribe } = await import("../../brain/platform/stt");
+const { transcribeVoskOffline } = await import("../../brain/platform/voskOffline");
 const { webSpeechTTS, stopTtsForCapture } = await import("../../brain/platform/webspeech");
 const { useVoice } = await import("./useVoice");
 
@@ -89,7 +93,9 @@ beforeEach(async () => {
 afterEach(async () => {
   await act(async () => renderer?.unmount());
   vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
   vi.mocked(transcribe).mockClear();
+  vi.mocked(transcribeVoskOffline).mockClear();
 });
 
 /** "Hey Jarvis, <text>" as the wake listener hands it over. */
@@ -193,6 +199,44 @@ describe("Hey Jarvis", () => {
 
 
 describe("explicit foreground voice conversation (mocked engines)", () => {
+  it("uses local Vosk for successive trial turns without a cloud STT key", async () => {
+    vi.stubEnv("VITE_VOSK_OFFLINE", "1");
+    props.stored = { geminiKey: "chat-key", language: "fa" };
+    await act(async () => renderer.update(createElement(App, props)));
+    await act(async () => voice.startContinuousVoice());
+    await speakerStops();
+    await speakerStops();
+    expect(transcribeVoskOffline).toHaveBeenCalledTimes(2);
+    expect(transcribe).not.toHaveBeenCalled();
+    expect(sent.map((s) => s.text)).toEqual(["سلام", "سلام"]);
+    expect(mic.starts).toBe(3);
+  });
+  it("aborts an in-flight local transcription and drops a late result", async () => {
+    vi.stubEnv("VITE_VOSK_OFFLINE", "1");
+    let captured;
+    let complete;
+    vi.mocked(transcribeVoskOffline).mockImplementationOnce((_blob, signal) => {
+      captured = signal;
+      return new Promise((resolve) => { complete = resolve; });
+    });
+    await act(async () => voice.startContinuousVoice());
+    await speakerStops();
+    await act(async () => voice.stopContinuousVoice());
+    expect(captured.aborted).toBe(true);
+    await act(async () => complete("نباید ارسال شود"));
+    expect(props.sendMessage).not.toHaveBeenCalled();
+    expect(transcribe).not.toHaveBeenCalled();
+  });
+  it("never falls back to cloud STT when the trial model fails", async () => {
+    vi.stubEnv("VITE_VOSK_OFFLINE", "1");
+    vi.mocked(transcribeVoskOffline).mockRejectedValueOnce(new Error("model unavailable"));
+    await act(async () => voice.startContinuousVoice());
+    await speakerStops();
+    expect(transcribe).not.toHaveBeenCalled();
+    expect(props.sendMessage).not.toHaveBeenCalled();
+    expect(voice.continuousVoice).toBe(false);
+    expect(props.pushWarning).toHaveBeenCalled();
+  });
   it("runs 20 turns and waits for the reply before reopening the mic", async () => {
     await act(async () => voice.startContinuousVoice());
     expect(voice.continuousVoice).toBe(true);

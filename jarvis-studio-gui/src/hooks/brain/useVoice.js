@@ -103,7 +103,10 @@ export function useVoice({
   const startListen = useCallback(
     async ({ autoSend, chain } = {}) => {
       if (busyRef.current || listeningRef.current || listenStartingRef.current) return false;
-      if (!stored.groqKey && !stored.vertexSaJson) {
+      // Build-time opt-in affects only the foreground conversation session. The
+      // normal tap/wake/cloud paths remain unchanged, and local failures never upload audio.
+      const localConversation = import.meta.env.VITE_VOSK_OFFLINE === "1" && continuousRef.current;
+      if (!localConversation && !stored.groqKey && !stored.vertexSaJson) {
         pushWarning(
           "Voice input needs either a Vertex AI Service Account or Groq API key. Add one in Settings.",
         );
@@ -234,16 +237,22 @@ export function useVoice({
       let failed = false;
       // A session with no detected speech must not upload silence or loop forever.
       const silent = Boolean(end && !end.heard && (chain || continuousRef.current));
-      if (blob && (stored.groqKey || stored.vertexSaJson) && !silent) {
+      const localConversation = import.meta.env.VITE_VOSK_OFFLINE === "1" && continuousRef.current;
+      if (blob && (localConversation || stored.groqKey || stored.vertexSaJson) && !silent) {
         const abort = new AbortController();
         transcriptionAbortRef.current = abort;
         try {
-          text = await transcribe(blob, {
-            groqKey: stored.groqKey,
-            vertexSaJson: stored.vertexSaJson,
-            language: stored.language,
-            signal: abort.signal,
-          });
+          if (localConversation) {
+            const { transcribeVoskOffline } = await import("../../brain/platform/voskOffline");
+            text = await transcribeVoskOffline(blob, abort.signal);
+          } else {
+            text = await transcribe(blob, {
+              groqKey: stored.groqKey,
+              vertexSaJson: stored.vertexSaJson,
+              language: stored.language,
+              signal: abort.signal,
+            });
+          }
         } catch (e) {
           failed = true;
           if (!abort.signal.aborted) pushWarning("Transcription failed: " + (e?.message || e));

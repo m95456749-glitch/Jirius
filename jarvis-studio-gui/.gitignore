@@ -6,3 +6,5 @@ vite-dev*.out.log
 vite-dev*.err.log
 jarvis-overlay*.png
 jarvis-home-screen*.png
+# Local, verified inference model archive for the experimental Vosk build.
+public/vosk/
