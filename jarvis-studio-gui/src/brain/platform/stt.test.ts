@@ -1,5 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { endsOnJoiner, isNoiseTranscript, joinChain, normalizePersianTranscript, speechEnd, transcribe } from "./stt";
+import { endsOnJoiner, isNoiseTranscript, joinChain, normalizePersianTranscript, speechEnd, transcribe, transcribeWithVertex } from "./stt";
+
+// Never load real credentials or call a cloud endpoint in these contract tests.
+vi.mock("../providers/vertexAuth", () => ({
+  getAccessToken: vi.fn(async () => "test-token"),
+  extractProjectId: vi.fn(() => "test-project"),
+}));
 
 describe("speechEnd", () => {
   const room = (n: number) => Array<number>(n).fill(0.004);
@@ -146,6 +152,40 @@ it("transcribes with the first of several pasted Groq keys", async () => {
     "open youtube",
   );
   expect(auth).toEqual(["Bearer gsk_first"]);
+});
+
+it("builds the Speech v2 implicit-recognizer request for Persian", async () => {
+  const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) =>
+    new Response(JSON.stringify({ results: [{ alternatives: [{ transcript: "سلام" }] }] })),
+  );
+  vi.stubGlobal("fetch", fetchMock);
+  const controller = new AbortController();
+  expect(await transcribeWithVertex(new Blob(["abc"]), "test-credential", "us-central1", "fa", controller.signal)).toBe("سلام");
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+  const [url, init] = fetchMock.mock.calls[0];
+  expect(url).toBe("https://us-central1-speech.googleapis.com/v2/projects/test-project/locations/us-central1/recognizers/_:recognize");
+  expect(init?.method).toBe("POST");
+  expect((init?.headers as Record<string, string>).Authorization).toBe("Bearer test-token");
+  expect(init?.signal).toBeDefined();
+  expect(JSON.parse(init?.body as string)).toEqual({
+    config: { autoDecodingConfig: {}, model: "chirp_2", languageCodes: ["fa-IR"], features: { enableAutomaticPunctuation: true } },
+    content: "YWJj",
+  });
+});
+
+it("falls back from a Groq error to the configured Speech v2 recognizer", async () => {
+  const fetchMock = vi.fn(async (url: string) => url.includes("api.groq.com")
+    ? new Response("unavailable", { status: 503 })
+    : new Response(JSON.stringify({ results: [{ alternatives: [{ transcript: "سلام" }] }] })));
+  vi.stubGlobal("fetch", fetchMock);
+  const warning = vi.spyOn(console, "warn").mockImplementation(() => {});
+  try {
+    expect(await transcribe(new Blob(["abc"]), { groqKey: "test-key", vertexSaJson: "test-credential", language: "fa" })).toBe("سلام");
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock.mock.calls[1][0]).toBe("https://us-central1-speech.googleapis.com/v2/projects/test-project/locations/us-central1/recognizers/_:recognize");
+  } finally {
+    warning.mockRestore();
+  }
 });
 
 it("releases microphone tracks if MediaRecorder fails to initialize", async () => {

@@ -1,7 +1,8 @@
 /* Speech-to-text — ANDROID FORK.
  *
  * Captures microphone audio in the WebView via MediaRecorder, then transcribes it
- * with Groq's Whisper Large v3 Turbo endpoint. Requires a Groq API key (free tier).
+ * with Groq Whisper Large v3 or Google Cloud Speech-to-Text v2. Cloud STT requires
+ * configured credentials, network access and any applicable quota or billing.
  */
 
 import { platformFetch, withRetry } from "../tools/httpClient";
@@ -15,8 +16,8 @@ import {
 } from "../language";
 
 const GROQ_STT_URL = "https://api.groq.com/openai/v1/audio/transcriptions";
-// Full v3, not turbo: Groq lists 10.3% vs 12% WER, and both return a few-second
-// command in well under a second, so the accuracy is nearly free.
+// Preserve the existing full-v3 selection. Persian quality, latency and actual
+// account cost require separate measurement; vendor-wide figures do not establish them.
 const WHISPER_MODEL = "whisper-large-v3";
 // Biases spelling/vocabulary toward assistant commands. Whisper can echo its prompt
 // on near-silence, so isNoiseTranscript() screens an exact echo.
@@ -269,7 +270,9 @@ export async function transcribeWithVertex(
     content: audioBase64,
   });
 
-  const url = `https://${region}-speech.googleapis.com/v2/projects/${encodeURIComponent(project)}/locations/${encodeURIComponent(region)}:recognize`;
+  // Speech-to-Text v2 requires a recognizer resource. `_` is Google's implicit
+  // recognizer, so no separately provisioned recognizer is needed.
+  const url = `https://${region}-speech.googleapis.com/v2/projects/${encodeURIComponent(project)}/locations/${encodeURIComponent(region)}/recognizers/_:recognize`;
 
   const res = await withRetry(() =>
     platformFetch()(url, {
@@ -303,15 +306,9 @@ export async function transcribeWithVertex(
 /**
  * Transcribe via the best available backend, falling back to the other one.
  *
- * Groq Whisper Large v3 is tried first: it is markedly faster than Chirp,
- * which matters most right after the wake word. (The old docstring claimed
- * "Vertex Chirp > Groq Whisper" while the code did the opposite — the code's order
- * is the one that was actually wanted, so the comment is what was wrong.)
- *
- * The real bug was the missing FALLBACK: whichever backend was chosen, a failure
- * threw straight out even when working credentials for the other one were sitting
- * right there, so a Groq rate-limit took voice input down completely for a user who
- * also had a Vertex service account.
+ * Groq Whisper Large v3 is tried first. If it fails and Vertex credentials are
+ * configured, the same audio is sent to Google Cloud Speech-to-Text v2. This is
+ * a provider fallback, not an offline mode; actual performance is not established here.
  */
 export async function transcribe(
   blob: Blob,
