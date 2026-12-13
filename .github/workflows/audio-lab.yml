@@ -181,6 +181,34 @@ jobs:
           path: audio-lab/real-test-output/
           if-no-files-found: warn
 
+  emulator-runner-probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Check emulator version and actual KVM access
+        shell: bash
+        run: |
+          set -uo pipefail
+          if [ -e /dev/kvm ]; then sudo chmod a+rw /dev/kvm; fi
+          { date -u; uname -a; lscpu; free -m; ls -l /dev/kvm || true; timeout 20 "$ANDROID_HOME/emulator/emulator" -version || true; timeout 20 "$ANDROID_HOME/emulator/emulator" -accel-check || true;
+            python3 - <<'PY'
+          import fcntl,os
+          try:
+              fd=os.open('/dev/kvm',os.O_RDWR)
+              version=fcntl.ioctl(fd,0xAE00,0)
+              vm=fcntl.ioctl(fd,0xAE01,0)
+              os.close(vm); os.close(fd)
+              print(f'KVM_GET_API_VERSION={version}; KVM_CREATE_VM=success')
+          except OSError as e: print(f'KVM ioctl failed: {e!r}')
+          PY
+          } > runner-probe.txt 2>&1
+          while IFS= read -r line; do case "$line" in *KVM*|*kvm*|*accel*|*emulator*|*Mem:*) echo "::notice::RUNNER PROBE ${line//%/%25}";; esac; done < runner-probe.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: audio-lab-runner-probe
+          path: runner-probe.txt
+
   android-emulator:
     strategy:
       fail-fast: false
