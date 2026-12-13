@@ -14,6 +14,11 @@ public final class NativeWhisperDeviceTest extends InstrumentationTestCase {
     private byte[] fixture(String name) throws Exception {
         try(InputStream in=getInstrumentation().getContext().getAssets().open(name)) { return Wav.read(in); }
     }
+    private void assertReleased(NativeWhisper engine) throws Exception {
+        java.lang.reflect.Field ptr=NativeWhisper.class.getDeclaredField("pointer");
+        ptr.setAccessible(true);
+        assertEquals("Native handle retained after request",0L,ptr.getLong(engine));
+    }
     private void decode(String file,String language) throws Exception {
         byte[] pcm=fixture(file); long started=SystemClock.elapsedRealtime();
         Debug.MemoryInfo before=new Debug.MemoryInfo(); Debug.getMemoryInfo(before);
@@ -47,7 +52,9 @@ public final class NativeWhisperDeviceTest extends InstrumentationTestCase {
         Debug.MemoryInfo initial=new Debug.MemoryInfo(); Debug.getMemoryInfo(initial);
         for(int i=0;i<count;i++) {
             long start=SystemClock.elapsedRealtime();
-            assertNotNull(new NativeWhisper().decode(target(),pcm,"en"));
+            NativeWhisper request=new NativeWhisper();
+            assertNotNull(request.decode(target(),pcm,"en"));
+            assertReleased(request);
             Debug.MemoryInfo now=new Debug.MemoryInfo(); Debug.getMemoryInfo(now);
             Log.i("ARVO_DEVICE_TEST", "sequential_completed="+(i+1)+" ms="+(SystemClock.elapsedRealtime()-start)+" pss_kib="+now.getTotalPss());
         }
@@ -68,7 +75,13 @@ public final class NativeWhisperDeviceTest extends InstrumentationTestCase {
         assertTrue("Never reached native decoder callback",checks>0);
         assertTrue("Expected CancellationException, got "+failure.get(),failure.get() instanceof CancellationException);
         assertTrue("Native callback did not observe cancellation",engine.abortHitsForTest()>0);
-        Log.i("ARVO_DEVICE_TEST", "cancel_latency_ms="+elapsed+" checks_before="+checks+" callback_hits="+engine.abortHitsForTest());
+        assertReleased(engine);
+        // Cancellation is per-request; a fresh engine must still perform JNI inference.
+        NativeWhisper next=new NativeWhisper();
+        long retryStart=SystemClock.elapsedRealtime();
+        assertNotNull(next.decode(target(),java.util.Arrays.copyOf(pcm,32000),"en"));
+        assertReleased(next);
+        Log.i("ARVO_DEVICE_TEST", "cancel_latency_ms="+elapsed+" checks_before="+checks+" callback_hits="+engine.abortHitsForTest()+" post_cancel_new_request_ms="+(SystemClock.elapsedRealtime()-retryStart)+" post_cancel_release=passed");
     }
     public void test09InstalledModelAndNativeInitialization() throws Exception {
         java.lang.reflect.Method prepare=NativeWhisper.class.getDeclaredMethod("prepareModel",Context.class);
@@ -88,13 +101,15 @@ public final class NativeWhisperDeviceTest extends InstrumentationTestCase {
         String maps; try(InputStream in=new java.io.FileInputStream("/proc/self/maps")) { java.io.ByteArrayOutputStream out=new java.io.ByteArrayOutputStream(); byte[] buf=new byte[8192]; int n; while((n=in.read(buf))!=-1) out.write(buf,0,n); maps=out.toString("UTF-8"); }
         // With extractNativeLibs=false, Android can map the ELF from base.apk,
         // so /proc/self/maps need not contain the library entry's filename.
-        String abi=android.os.Build.SUPPORTED_ABIS[0];
         String apk=target().getApplicationInfo().sourceDir;
         java.util.zip.ZipFile zip=new java.util.zip.ZipFile(apk);
+        // An ARM64-only APK can run under native-bridge translation on an x86
+        // system image. Report the packaged ABI separately from the system ABI.
+        String abi=zip.getEntry("lib/arm64-v8a/libarvo_whisper.so")!=null ? "arm64-v8a" : "x86_64";
         java.util.zip.ZipEntry entry=zip.getEntry("lib/"+abi+"/libarvo_whisper.so");
         assertNotNull("JNI library is absent from installed APK",entry);
         long nativeBytes=entry.getSize(); zip.close();
-        Log.i("ARVO_DEVICE_TEST", "model_copy_verify_ms="+copyMs+" native_model_load_ms="+loadMs+" model_bytes="+model.length()+" model_sha256="+actual+" apk="+apk+" abi="+abi+" native_bytes="+nativeBytes+" maps_named_library="+maps.contains("libarvo_whisper.so"));
+        Log.i("ARVO_DEVICE_TEST", "model_copy_verify_ms="+copyMs+" native_model_load_ms="+loadMs+" model_bytes="+model.length()+" model_sha256="+actual+" apk="+apk+" packaged_abi="+abi+" system_abi="+android.os.Build.SUPPORTED_ABIS[0]+" native_bytes="+nativeBytes+" maps_named_library="+maps.contains("libarvo_whisper.so"));
     }
 
 }

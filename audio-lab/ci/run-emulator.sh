@@ -12,6 +12,8 @@ cleanup() {
   rc=$?
   if [ -n "${pid:-}" ]; then kill "$pid" 2>/dev/null || true; fi
   timeout 10 adb logcat -d > "$out/logcat-full.txt" 2>/dev/null || true
+  timeout 10 adb logcat -b crash -d > "$out/logcat-crash.txt" 2>/dev/null || true
+  timeout 10 adb shell dumpsys activity exit-info org.arvo.audiolab > "$out/exit-info.txt" 2>/dev/null || true
   if [ "$rc" -ne 0 ] && [ -f "$out/emulator.log" ]; then
     echo "::notice::EMULATOR_LOG_BASE64_$(echo "$mode" | tr '[:lower:]' '[:upper:]')=$(grep -Ev "^DEBUG" "$out/emulator.log" | tail -25 | head -c 4000 | base64 -w0)"
   fi
@@ -37,7 +39,8 @@ except OSError as e: print('KVM ioctl error:',repr(e))
 PY
 } > "$out/environment.txt" 2>&1
 while IFS= read -r line; do case "$line" in *KVM*|*kvm*|*accel*) echo "::notice::EMULATOR $mode ${line//%/%25}";; esac; done < "$out/environment.txt"
-if ! timeout 120 avdmanager create avd --force -n arvo-ci -k 'system-images;android-29;default;x86_64' > "$out/avdmanager.log" 2>&1 <<< 'no'; then
+image="${LAB_SYSTEM_IMAGE:-system-images;android-29;default;x86_64}"
+if ! timeout 120 avdmanager create avd --force -n arvo-ci -k "$image" > "$out/avdmanager.log" 2>&1 <<< 'no'; then
   echo "::error::AVD creation failed; exact log base64=$(base64 -w0 "$out/avdmanager.log")"
   exit 1
 fi
@@ -66,11 +69,18 @@ done
 if [ "$ready" != true ]; then echo "::error::EMULATOR $mode timed out before Android boot"; exit 1; fi
 echo "::notice::EMULATOR $mode boot_seconds=$(($(date +%s)-start))"
 timeout 20 adb -s emulator-5554 shell getprop > "$out/android-properties.txt"
-timeout 120 adb -s emulator-5554 install -r audio-lab/app/build/outputs/apk/debug/app-debug.apk
-timeout 120 adb -s emulator-5554 install -r audio-lab/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+timeout 20 adb -s emulator-5554 shell getprop ro.product.cpu.abilist > "$out/system-abilist.txt"
+timeout 120 adb -s emulator-5554 install -r "${LAB_APP_APK:-audio-lab/app/build/outputs/apk/debug/app-debug.apk}"
+timeout 120 adb -s emulator-5554 install -r "${LAB_TEST_APK:-audio-lab/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk}"
+timeout 20 adb -s emulator-5554 shell dumpsys package org.arvo.audiolab > "$out/installed-package.txt"
 timeout 15 adb -s emulator-5554 logcat -c
 pkg=org.arvo.audiolab.NativeWhisperDeviceTest
 classes="${pkg}#test01Persian,${pkg}#test02English,${pkg}#test05CancelledBeforeDecode,${pkg}#test07MissingModelIsReported,${pkg}#test08CancelDuringNativeDecode,${pkg}#test09InstalledModelAndNativeInitialization"
+expected=6
+if [ "${LAB_SMOKE_ONLY:-0}" = 1 ]; then
+  classes="${pkg}#test01Persian,${pkg}#test02English,${pkg}#test09InstalledModelAndNativeInitialization"
+  expected=3
+fi
 set +e
 timeout 900 adb -s emulator-5554 shell am instrument -w -e class "$classes" org.arvo.audiolab.test/android.test.InstrumentationTestRunner > "$out/instrumentation-smoke.txt" 2>&1
 smoke=$?
@@ -80,7 +90,8 @@ echo "::notice::SMOKE_INSTRUMENTATION_BASE64=$(head -c 5000 "$out/instrumentatio
 echo "::notice::SMOKE_DEVICE_LOG_BASE64=$(head -c 5000 "$out/smoke-logcat.txt" | base64 -w0)"
 while IFS= read -r line; do echo "::notice::ANDROID $mode ${line//%/%25}"; done < "$out/instrumentation-smoke.txt"
 while IFS= read -r line; do echo "::notice::ANDROID $mode ${line//%/%25}"; done < "$out/smoke-logcat.txt"
-if [ "$smoke" -ne 0 ] || ! grep -q '^OK (6 tests)' "$out/instrumentation-smoke.txt"; then echo "::error::ANDROID $mode smoke tests failed or timed out ($smoke)"; exit 1; fi
+if [ "$smoke" -ne 0 ] || ! grep -q "^OK ($expected tests)" "$out/instrumentation-smoke.txt"; then echo "::error::ANDROID $mode smoke tests failed or timed out ($smoke)"; exit 1; fi
+if [ "${LAB_SMOKE_ONLY:-0}" = 1 ]; then exit 0; fi
 timeout 15 adb -s emulator-5554 logcat -c
 set +e
 timeout 6000 adb -s emulator-5554 shell am instrument -w -e class "${pkg}#test06Sequential" org.arvo.audiolab.test/android.test.InstrumentationTestRunner > "$out/instrumentation-stress.txt" 2>&1

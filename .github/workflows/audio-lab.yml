@@ -6,6 +6,7 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+  actions: read
 jobs:
   offline-whisper:
     runs-on: ubuntu-latest
@@ -58,7 +59,7 @@ jobs:
           unzip -Z1 "$APK" | tee apk-entries.txt | grep -Fx 'lib/arm64-v8a/libarvo_whisper.so'
           if unzip -Z1 "$APK" | grep -E '^lib/(x86|x86_64|armeabi-v7a)/|libsherpa-onnx'; then exit 1; fi
           unzip -p "$APK" lib/arm64-v8a/libarvo_whisper.so > "$RUNNER_TEMP/libarvo_whisper.so"
-          { sha256sum "$RUNNER_TEMP/libarvo_whisper.so"; wc -c "$RUNNER_TEMP/libarvo_whisper.so"; readelf -d "$RUNNER_TEMP/libarvo_whisper.so" | grep NEEDED || true; } > native-info.txt
+          { sha256sum "$RUNNER_TEMP/libarvo_whisper.so"; wc -c "$RUNNER_TEMP/libarvo_whisper.so"; readelf -h "$RUNNER_TEMP/libarvo_whisper.so" | grep -E 'Class:|Machine:'; readelf -d "$RUNNER_TEMP/libarvo_whisper.so" | grep NEEDED || true; } > native-info.txt
           echo "::notice::APK native library $(tr '\n' '|' < native-info.txt)"
           test -f "$ANDROID_HOME/ndk/27.0.12077973/source.properties"
           echo "::notice::NDK: $(grep Pkg.Revision "$ANDROID_HOME/ndk/27.0.12077973/source.properties")"
@@ -181,6 +182,37 @@ jobs:
           path: audio-lab/real-test-output/
           if-no-files-found: warn
 
+  analyze-previous-evidence:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download exact previous KVM artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: audio-lab-android-kvm-diagnostics
+          path: previous/kvm
+          run-id: 49059467897
+          github-token: ${{ github.token }}
+      - name: Download exact previous Persian pilot artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: audio-lab-neyshekar-host
+          path: previous/persian
+          run-id: 49059467897
+          github-token: ${{ github.token }}
+      - name: Analyze retained logs and pilot without re-running inference
+        run: |
+          set -euo pipefail
+          python3 audio-lab/ci/analyze_previous.py previous audio-lab/artifacts-analysis | tee analysis-summary.txt
+          while IFS= read -r line; do echo "::notice::$line"; done < analysis-summary.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: audio-lab-previous-evidence-analysis
+          path: audio-lab/artifacts-analysis/
+          if-no-files-found: warn
+
   emulator-runner-probe:
     runs-on: ubuntu-latest
     timeout-minutes: 3
@@ -208,6 +240,46 @@ jobs:
         with:
           name: audio-lab-runner-probe
           path: runner-probe.txt
+
+  arm64-binary-on-x86-translation:
+    # This checks the ARM64-only APK under Android's native bridge, not an ARM CPU.
+    needs: offline-whisper
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download ARM64 app and test APK from this run
+        uses: actions/download-artifact@v4
+        with:
+          name: audio-lab-offline-whisper-experimental
+          path: downloaded-arm64
+      - name: Set up API 30 native-bridge emulator
+        run: |
+          set -euo pipefail
+          df -h "$RUNNER_TEMP"
+          sudo rm -rf /usr/share/dotnet /opt/ghc
+          df -h "$RUNNER_TEMP"
+          if [ -e /dev/kvm ]; then sudo chmod a+rw /dev/kvm; fi
+          timeout 600 "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install emulator 'system-images;android-30;google_apis;x86_64'
+      - name: Install ARM64-only APK and execute JNI via native bridge
+        shell: bash
+        run: |
+          set -euo pipefail
+          app=$(find downloaded-arm64 -name app-debug.apk -print -quit)
+          testapk=$(find downloaded-arm64 -name app-debug-androidTest.apk -print -quit)
+          test -n "$app" && test -n "$testapk"
+          unzip -Z1 "$app" | grep -Fx lib/arm64-v8a/libarvo_whisper.so
+          if unzip -Z1 "$app" | grep -Eq '^lib/(x86|x86_64|armeabi-v7a)/'; then exit 1; fi
+          export LAB_SYSTEM_IMAGE='system-images;android-30;google_apis;x86_64'
+          export LAB_APP_APK="$app" LAB_TEST_APK="$testapk" LAB_SMOKE_ONLY=1
+          bash audio-lab/ci/run-emulator.sh arm64-translated
+      - name: Upload ARM64 translation diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: audio-lab-arm64-translated-diagnostics
+          path: audio-lab/artifacts/
+          if-no-files-found: warn
 
   android-emulator:
     strategy:
@@ -273,6 +345,10 @@ jobs:
       - name: Boot, diagnose and run Android JNI
         shell: bash
         run: bash audio-lab/ci/run-emulator.sh '${{ matrix.mode }}'
+      - name: Summarize stress records and observed crash indicators
+        if: always()
+        run: |
+          python3 audio-lab/ci/stress_summary.py audio-lab/artifacts
       - name: Upload Android diagnostics
         if: always()
         uses: actions/upload-artifact@v4
