@@ -156,6 +156,14 @@ pub struct WakeStateResponse {
 pub struct SpeakingStateResponse {
     #[serde(default)]
     pub speaking: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tts_language: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tts_language_status: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tts_engine: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tts_error: Option<String>,
 }
 
 /// Polled tap count for the cross-app floating STOP overlay. `seq` is a monotonic
@@ -687,6 +695,13 @@ pub struct SystemSettingsRequest {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SpeakRequest {
     pub text: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub language: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TtsLanguageRequest {
+    pub language: String,
 }
 
 /// Live HUD telemetry from the native Android layer.

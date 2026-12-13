@@ -1,4 +1,6 @@
 import { defineConfig } from "vite";
+import { existsSync, statSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import react from "@vitejs/plugin-react";
 import { jarvisCorePlugin } from "./core/build.mjs";
 
@@ -20,9 +22,22 @@ function katexWoff2Only() {
   };
 }
 
+function requireOfflineModel() {
+  return {
+    name: "require-offline-vosk-model",
+    buildStart() {
+      if (process.env.VITE_VOSK_OFFLINE !== "1") return;
+      const model = fileURLToPath(new URL("./public/vosk/fa-model.tar.gz", import.meta.url));
+      if (!existsSync(model) || !statSync(model).isFile() || statSync(model).size === 0) {
+        throw new Error("Offline Vosk model missing. Run scripts/prepare-vosk-browser-model.py before this build.");
+      }
+    },
+  };
+}
+
 export default defineConfig({
-  // jarvisCorePlugin builds the Rust core (core/) to WebAssembly first.
-  plugins: [jarvisCorePlugin(), katexWoff2Only(), react()],
+  // Fail before compiling the Rust core if the requested trial cannot bundle its model.
+  plugins: [requireOfflineModel(), jarvisCorePlugin(), katexWoff2Only(), react()],
   clearScreen: false,
   server: {
     port: 1420,

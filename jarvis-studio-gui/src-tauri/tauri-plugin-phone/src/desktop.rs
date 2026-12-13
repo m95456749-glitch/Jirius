@@ -94,10 +94,15 @@ impl<R: Runtime> Phone<R> {
     unavailable_command!(open_system_settings(SystemSettingsRequest));
     unavailable_command!(open_accessibility_settings());
     unavailable_command!(speak(SpeakRequest));
+    unavailable_command!(set_tts_language(TtsLanguageRequest));
     unavailable_command!(stop_speaking());
     pub fn poll_speaking(&self) -> crate::Result<crate::models::SpeakingStateResponse> {
-        Ok(crate::models::SpeakingStateResponse { speaking: false })
+        Ok(crate::models::SpeakingStateResponse {
+            speaking: false, tts_language: None, tts_language_status: None,
+            tts_engine: None, tts_error: None,
+        })
     }
+    unavailable_command!(ensure_microphone_permission());
     unavailable_command!(start_wake_word());
     unavailable_command!(stop_wake_word());
     pub fn poll_wake_word(&self) -> crate::Result<crate::models::WakeStateResponse> {

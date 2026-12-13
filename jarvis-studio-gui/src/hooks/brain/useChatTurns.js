@@ -143,7 +143,12 @@ export function useChatTurns({
         } catch {
           /* Timing is diagnostics only. */
         }
-        await speech;
+        try {
+          await speech;
+        } catch (error) {
+          if (voice) throw error; // foreground voice session must stop rather than re-open silently
+          pushWarning("Speech playback failed: " + (error?.message || error));
+        }
       } finally {
         busyRef.current = false;
         setStatus("idle");
@@ -161,6 +166,7 @@ export function useChatTurns({
       setStatus,
       storedRef,
       mutedRef,
+      pushWarning,
     ],
   );
 

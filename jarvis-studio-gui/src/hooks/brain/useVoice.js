@@ -7,7 +7,7 @@
  *             it the wanted config and never tears it down (CLAUDE.md rule 6). */
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { closeAssist, pollAssist } from "../../brain/platform";
+import { closeAssist, ensureMicrophonePermission, pollAssist } from "../../brain/platform";
 import { stopTtsForCapture, webSpeechTTS } from "../../brain/platform/webspeech";
 import {
   MicRecorder,
@@ -33,7 +33,7 @@ const CHAIN_NO_SPEECH_MS = 4_000;
 const MAX_SILENT_CAPTURES = 3;
 const BUSY_WARNING = "Still working on your last request — STOP cancels it.";
 
-export function useSpeech({ setStatus, busyRef, listeningRef, listenStartingRef }) {
+export function useSpeech({ setStatus, busyRef, listeningRef, listenStartingRef, pushWarning }) {
   const [muted, setMutedState] = useState(false);
   const mutedRef = useRef(false); // read inside async sendMessage (state would be stale)
 
@@ -57,11 +57,13 @@ export function useSpeech({ setStatus, busyRef, listeningRef, listenStartingRef 
       try {
         setStatus("speaking");
         await webSpeechTTS.speak(text);
+      } catch (error) {
+        pushWarning?.("Speech playback failed: " + (error?.message || error));
       } finally {
         if (!busyRef.current && !listeningRef.current) setStatus("idle");
       }
     },
-    [setStatus, busyRef, listeningRef, listenStartingRef],
+    [setStatus, busyRef, listeningRef, listenStartingRef, pushWarning],
   );
 
   return { muted, mutedRef, setMute, stopSpeech, speak };
@@ -94,6 +96,7 @@ export function useVoice({
   const continuousRef = useRef(false);
   const voiceTurnRef = useRef(false);
   const transcriptionAbortRef = useRef(null);
+  const voskReleaseRef = useRef(null);
   const silentCapturesRef = useRef(0);
 
   // ── Voice input (push-to-talk → mic → Groq Whisper → brain) ────────────────
@@ -115,6 +118,11 @@ export function useVoice({
       const generation = ++listenGenerationRef.current;
       listenStartingRef.current = true;
       try {
+        if (localConversation) {
+          const permission = await ensureMicrophonePermission();
+          if (generation !== listenGenerationRef.current) return false;
+          if (!permission.ok) throw new Error(permission.summary || "Microphone permission is required.");
+        }
         // Wait for a confirmed native stop; never open a microphone on a failed bridge.
         if (!(await stopTtsForCapture())) throw new Error("Couldn't stop audio playback.");
         if (generation !== listenGenerationRef.current) return false;
@@ -243,7 +251,9 @@ export function useVoice({
         transcriptionAbortRef.current = abort;
         try {
           if (localConversation) {
-            const { transcribeVoskOffline } = await import("../../brain/platform/voskOffline");
+            const { transcribeVoskOffline, releaseVoskOffline } = await import("../../brain/platform/voskOffline");
+            if (abort.signal.aborted || generation !== listenGenerationRef.current) return;
+            voskReleaseRef.current = releaseVoskOffline;
             text = await transcribeVoskOffline(blob, abort.signal);
           } else {
             text = await transcribe(blob, {
@@ -327,6 +337,14 @@ export function useVoice({
     ],
   );
 
+  // Error/silence exits also end the session; release the local model on every exit.
+  useEffect(() => {
+    if (!continuousVoice) {
+      voskReleaseRef.current?.();
+      voskReleaseRef.current = null;
+    }
+  }, [continuousVoice]);
+
   // startListen's auto-send timer needs finishListen, which is defined after it.
   useEffect(() => {
     finishListenRef.current = finishListen;
@@ -337,6 +355,8 @@ export function useVoice({
     continuousRef.current = false;
     setContinuousVoice(false);
     transcriptionAbortRef.current?.abort();
+    voskReleaseRef.current?.();
+    voskReleaseRef.current = null;
     if (voiceTurnRef.current) turnAbortRef?.current?.abort();
     void cancelListen();
     webSpeechTTS.stop();
@@ -365,6 +385,8 @@ export function useVoice({
       document.removeEventListener("visibilitychange", visibility);
       continuousRef.current = false;
       transcriptionAbortRef.current?.abort();
+      voskReleaseRef.current?.();
+      voskReleaseRef.current = null;
       if (voiceTurnRef.current) turnAbortRef?.current?.abort();
       listenGenerationRef.current++;
       clearTimeout(listenTimerRef.current);

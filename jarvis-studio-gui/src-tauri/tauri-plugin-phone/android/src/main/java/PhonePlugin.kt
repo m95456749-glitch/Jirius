@@ -608,6 +608,9 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
     // detections are (pollSpeaking below) rather than the flaky Tauri event bridge.
     @Volatile
     private var speaking = false
+    // Persist until the next speak request so the JS poll cannot miss a fast failure.
+    @Volatile
+    private var speechError: String? = null
 
     // ── Built-in Persian voice (optional — see scripts/fetch-tts-fa.mjs) ──────────────
     // The engine is compiled into the plugin only when the voice was fetched, so it is reached
@@ -673,11 +676,11 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
 
             @Deprecated("Deprecated in Java", ReplaceWith(""))
             override fun onError(utteranceId: String?) {
-                activity.runOnUiThread { advanceSystemSpeech(utteranceId) }
+                activity.runOnUiThread { failSystemSpeech(utteranceId, "Android text-to-speech playback failed.") }
             }
 
             override fun onError(utteranceId: String?, errorCode: Int) {
-                activity.runOnUiThread { advanceSystemSpeech(utteranceId) }
+                activity.runOnUiThread { failSystemSpeech(utteranceId, "Android text-to-speech playback failed ($errorCode).") }
             }
         })
     }
@@ -698,7 +701,20 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
 
     private fun embeddedReady(): Boolean = embedded?.ok() == true
 
-    /** A system-engine run finished (or failed): carry on with the rest of the reply. */
+    private fun failSpeech(message: String) {
+        speechError = message
+        speakGeneration++
+        pendingSpeak = null
+        speaking = false
+        stopCurrentSpeech()
+        speechAudioSession?.end()
+    }
+
+    private fun failSystemSpeech(utteranceId: String?, message: String) {
+        if (utteranceId != null && utteranceId == systemUtteranceId) failSpeech(message)
+    }
+
+    /** A system-engine run finished: carry on with the rest of the reply. */
     private fun advanceSystemSpeech(utteranceId: String?) {
         if (utteranceId == null || utteranceId != systemUtteranceId) return
         val advance = systemAdvance
@@ -771,15 +787,15 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
         stopCurrentSpeech()
         val session = speechAudioSession ?: try {
             SpeechAudioSession(AndroidSpeechAudioBackend(activity)) {
-                // Callbacks are on main. Never auto-resume after a call or headphone removal.
-                cancelSpeech()
+                // Callbacks are on main. An interrupted reply is not a completed reply.
+                failSpeech("Audio playback was interrupted.")
             }.also { speechAudioSession = it }
         } catch (_: Exception) {
-            speaking = false
+            failSpeech("Could not initialize Android audio playback.")
             return
         }
         if (!session.begin()) {
-            speaking = false
+            failSpeech("Android audio focus was not granted.")
             return
         }
         speaking = true
@@ -805,6 +821,7 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
                             playParts(generation, parts, index + 1)
                         }
                         finished -> playParts(generation, parts, index + 1)
+                        else -> failSpeech("Persian voice playback stopped before completion.")
                     }
                 }
             }
@@ -817,12 +834,16 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
     private fun systemSpeak(text: String, persian: Boolean, next: () -> Unit) {
         val engine = tts
         if (!ttsReady || engine == null) {
-            next()
+            failSpeech("Android text-to-speech engine is unavailable.")
             return
         }
         // A Latin segment must use an English system voice even when the app language is Persian.
-        // Persian reaches here only as fallback when the embedded model is unavailable or fails.
+        // Never pretend an English fallback can speak an unsupported Persian segment.
         configureTtsVoice(if (persian) "fa" else "en")
+        if (persian && try { engine.isLanguageAvailable(Locale("fa", "IR")) < 0 } catch (_: Exception) { true }) {
+            failSpeech("No Persian text-to-speech voice is available on this device.")
+            return
+        }
         val utteranceId = "jarvis-${++systemUtteranceCounter}"
         systemUtteranceId = utteranceId
         systemAdvance = next
@@ -831,7 +852,7 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
         } catch (_: Exception) {
             TextToSpeech.ERROR
         }
-        if (result == TextToSpeech.ERROR) advanceSystemSpeech(utteranceId)
+        if (result == TextToSpeech.ERROR) failSystemSpeech(utteranceId, "Android text-to-speech rejected the utterance.")
     }
 
     /** Silence whatever is playing and invalidate the current sequence. */
@@ -863,6 +884,7 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
             return
         }
         activity.runOnUiThread {
+            speechError = null
             if (args.language == "fa" || args.language == "en") ttsLanguage = args.language
             ensureTts()
             if (ttsReady || ttsInitializationFinished) {
@@ -912,6 +934,7 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
                 put("tts_language", ttsLanguage)
                 put("tts_language_status", ttsLanguageStatus)
                 put("tts_engine", if (embeddedReady()) "embedded" else if (tts != null) "system" else "none")
+                speechError?.let { put("tts_error", it) }
             },
         )
     }
@@ -990,6 +1013,20 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
     @Command
     fun takeGesturePhoto(invoke: Invoke) {
         GestureCameraService.takePhoto { ok, summary -> invoke.resolve(result(ok, summary)) }
+    }
+
+    /** Explicit foreground permission gate for local conversation capture. */
+    @Command
+    fun ensureMicrophonePermission(invoke: Invoke) {
+        activity.runOnUiThread {
+            if (ContextCompat.checkSelfPermission(activity, android.Manifest.permission.RECORD_AUDIO)
+                == PackageManager.PERMISSION_GRANTED) {
+                invoke.resolve(result(true, "Microphone permission granted."))
+            } else {
+                ActivityCompat.requestPermissions(activity, arrayOf(android.Manifest.permission.RECORD_AUDIO), 104)
+                invoke.resolve(result(false, "Grant microphone permission, then start voice conversation again."))
+            }
+        }
     }
 
     @Command

@@ -55,7 +55,7 @@ describe("native speech command ordering", () => {
     await replacement;
   });
 
-  it("finishes when focus is denied or speech completes before the first poll", async () => {
+  it("finishes when speech completes before the first poll", async () => {
     native.invoke.mockImplementation(async (name: string) =>
       name === "plugin:phone|poll_speaking" ? { speaking: false } : undefined);
     let finished = false;
@@ -64,6 +64,38 @@ describe("native speech command ordering", () => {
     await vi.advanceTimersByTimeAsync(150);
     await result;
     expect(finished).toBe(true);
+  });
+
+  it("reports a native playback error even after an accepted request", async () => {
+    native.invoke.mockImplementation(async (name: string) =>
+      name === "plugin:phone|poll_speaking"
+        ? { speaking: false, tts_error: "No Persian text-to-speech voice is available on this device." }
+        : { ok: true });
+    const result = webSpeechTTS.speak("سلام");
+    const error = expect(result).rejects.toThrow("No Persian text-to-speech voice");
+    await flush();
+    expect(native.invoke.mock.calls[0]).toEqual(["plugin:phone|speak", { text: "سلام", language: "fa" }]);
+    await vi.advanceTimersByTimeAsync(150);
+    await error;
+  });
+
+  it("stops and reports a timeout, allowing cold initialization for a short utterance", async () => {
+    native.invoke.mockImplementation(async (name: string) =>
+      name === "plugin:phone|poll_speaking" ? { speaking: true } : { ok: true });
+    const result = webSpeechTTS.speak("سلام");
+    const error = expect(result).rejects.toThrow("playback timed out");
+    await flush();
+    await vi.advanceTimersByTimeAsync(29999);
+    expect(native.invoke.mock.calls.some(([name]) => name === "plugin:phone|stop_speaking")).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    await error;
+    await flush();
+    expect(native.invoke.mock.calls.some(([name]) => name === "plugin:phone|stop_speaking")).toBe(true);
+  });
+
+  it("reports a rejected native command", async () => {
+    native.invoke.mockResolvedValueOnce({ ok: false, summary: "engine unavailable" });
+    await expect(webSpeechTTS.speak("سلام")).rejects.toThrow("engine unavailable");
   });
 
   it("does not confuse a failed polling request with completed speech", async () => {

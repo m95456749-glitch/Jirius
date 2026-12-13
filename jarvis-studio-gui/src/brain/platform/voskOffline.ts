@@ -6,6 +6,15 @@ const MODEL_URL = new URL("vosk/fa-model.tar.gz", document.baseURI).href;
 const SAMPLE_RATE = 16_000;
 const TIMEOUT_MS = 120_000;
 let modelPromise: Promise<Model> | undefined;
+let cancelModelLoad: (() => void) | undefined;
+
+/** End the current worker, including an initialization which has not yet completed. */
+export function releaseVoskOffline(): void {
+  const old = modelPromise;
+  modelPromise = undefined;
+  cancelModelLoad?.();
+  if (old) void old.then((model) => { try { model.terminate(); } catch { /* already gone */ } }, () => {});
+}
 
 function abortError(): DOMException { return new DOMException("Cancelled", "AbortError"); }
 function waitFor<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T> {
@@ -24,14 +33,21 @@ function loadModel(): Promise<Model> {
     let model: Model;
     try { model = new Model(MODEL_URL, -1); } catch (error) { reject(error); return; }
     let done = false;
+    const cancel = () => finish("Offline Vosk model loading cancelled.");
     const finish = (error?: string) => {
       if (done) return;
       done = true;
       clearTimeout(timer);
-      if (error) { try { model.terminate(); } catch { /* worker may not have initialized */ } reject(new Error(error)); }
-      else resolve(model);
+      if (cancelModelLoad === cancel) cancelModelLoad = undefined;
+      if (error) {
+        // vosk-browser 0.0.8's terminate message dereferences a missing model during
+        // failed initialization; terminate its pinned Worker directly in that case.
+        try { (model as unknown as { worker: Worker }).worker.terminate(); } catch { /* already gone */ }
+        reject(new Error(error));
+      } else resolve(model);
     };
     const timer = setTimeout(() => finish("Offline Vosk model loading timed out."), TIMEOUT_MS);
+    cancelModelLoad = cancel;
     model.on("load", (message) => finish(message.event === "load" && message.result ? undefined : "Offline Vosk model could not be loaded."));
     model.on("error", (message) => finish(message.event === "error" && message.error ? message.error : "Offline Vosk model initialization failed."));
   });

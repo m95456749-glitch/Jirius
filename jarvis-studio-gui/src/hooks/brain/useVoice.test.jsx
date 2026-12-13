@@ -11,6 +11,7 @@ let wake = null; // the options useVoice hands the wake singleton
 let heard = ""; // what the recogniser writes for the next recording
 
 vi.mock("../../brain/platform", () => ({
+  ensureMicrophonePermission: vi.fn(async () => ({ ok: true })),
   closeAssist: vi.fn(async () => false),
   pollAssist: vi.fn(async () => ({ pressed: false, compact: false })),
 }));
@@ -26,6 +27,7 @@ vi.mock("../../brain/platform/wakeword", () => ({
 vi.mock("./storage", () => ({ saveStored: vi.fn() }));
 vi.mock("../../brain/platform/voskOffline", () => ({
   transcribeVoskOffline: vi.fn(async () => "سلام"),
+  releaseVoskOffline: vi.fn(),
 }));
 vi.mock("../../brain/platform/stt", async (actual) => ({
   ...(await actual()),
@@ -44,8 +46,9 @@ vi.mock("../../brain/platform/stt", async (actual) => ({
   },
 }));
 
+const { ensureMicrophonePermission } = await import("../../brain/platform");
 const { transcribe } = await import("../../brain/platform/stt");
-const { transcribeVoskOffline } = await import("../../brain/platform/voskOffline");
+const { transcribeVoskOffline, releaseVoskOffline } = await import("../../brain/platform/voskOffline");
 const { webSpeechTTS, stopTtsForCapture } = await import("../../brain/platform/webspeech");
 const { useVoice } = await import("./useVoice");
 
@@ -96,6 +99,8 @@ afterEach(async () => {
   vi.unstubAllEnvs();
   vi.mocked(transcribe).mockClear();
   vi.mocked(transcribeVoskOffline).mockClear();
+  vi.mocked(releaseVoskOffline).mockClear();
+  vi.mocked(ensureMicrophonePermission).mockClear();
 });
 
 /** "Hey Jarvis, <text>" as the wake listener hands it over. */
@@ -199,6 +204,14 @@ describe("Hey Jarvis", () => {
 
 
 describe("explicit foreground voice conversation (mocked engines)", () => {
+  it("does not open the microphone while Android permission is pending or denied", async () => {
+    vi.stubEnv("VITE_VOSK_OFFLINE", "1");
+    vi.mocked(ensureMicrophonePermission).mockResolvedValueOnce({ ok: false, summary: "Grant permission and retry." });
+    await act(async () => voice.startContinuousVoice());
+    expect(mic.starts).toBe(0);
+    expect(voice.continuousVoice).toBe(false);
+    expect(props.pushWarning).toHaveBeenCalledWith(expect.stringContaining("Grant permission"));
+  });
   it("uses local Vosk for successive trial turns without a cloud STT key", async () => {
     vi.stubEnv("VITE_VOSK_OFFLINE", "1");
     props.stored = { geminiKey: "chat-key", language: "fa" };
@@ -223,6 +236,7 @@ describe("explicit foreground voice conversation (mocked engines)", () => {
     await speakerStops();
     await act(async () => voice.stopContinuousVoice());
     expect(captured.aborted).toBe(true);
+    expect(releaseVoskOffline).toHaveBeenCalledTimes(1);
     await act(async () => complete("نباید ارسال شود"));
     expect(props.sendMessage).not.toHaveBeenCalled();
     expect(transcribe).not.toHaveBeenCalled();

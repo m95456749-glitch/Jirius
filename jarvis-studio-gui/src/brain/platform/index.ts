@@ -32,6 +32,10 @@ export const exportDiagnostics = (diagnosticsJson: string) =>
  *  saves PDFs. `name`: the title over the page or of the print job, or the file's name. */
 export const artifactAction = (action: "open" | "share" | "print", name: string, content: string) =>
   phoneInvoke("artifact_action", { action, name, content });
+/** Request Android's runtime permission before a local conversation microphone capture. */
+export const ensureMicrophonePermission = () => inTauri()
+  ? phoneInvoke("ensure_microphone_permission")
+  : Promise.resolve({ ok: true, summary: "Browser permission is handled by getUserMedia." });
 
 export interface TextToSpeech {
   speak(text: string): Promise<void>;

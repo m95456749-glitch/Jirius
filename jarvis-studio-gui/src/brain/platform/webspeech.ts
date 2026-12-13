@@ -31,17 +31,11 @@ function synth(): SpeechSynthesis | null {
     : null;
 }
 
-// Native Android TextToSpeech (via tauri-plugin-phone). Android System WebView does
-// NOT implement window.speechSynthesis, so on-device this is the ONLY way to actually
-// produce audio. Returns false if the plugin call fails (then we fall back to synth).
-async function nativeSpeak(text: string): Promise<boolean> {
-  try {
-    // ARVO: tell the engine which language to read in (fa-IR or en-GB).
-    await invoke("plugin:phone|speak", { text, language: getLanguage() });
-    return true;
-  } catch {
-    return false;
-  }
+// A successful command means accepted, not spoken: poll completion/error separately.
+async function nativeSpeak(text: string): Promise<void> {
+  const result = await invoke("plugin:phone|speak", { text, language: getLanguage() }) as
+    { ok?: boolean; summary?: string } | undefined;
+  if (result?.ok === false) throw new Error(result.summary || "Android speech request was rejected.");
 }
 
 // Real completion, polled the same reliable way wake-word detections are (the Tauri
@@ -79,12 +73,13 @@ function queueNative<T>(command: () => Promise<T>): Promise<T> {
  * any plausible reply.
  */
 function estimateMs(text: string): number {
-  return Math.min(180000, 1500 + text.length * 80);
+  // Leave time for cold engine initialization even for a short greeting.
+  return Math.min(180000, Math.max(30000, 10000 + text.length * 160));
 }
-async function pollNativeSpeaking(): Promise<boolean | null> {
+async function pollNativeSpeaking(): Promise<{ speaking: boolean; error?: string } | null> {
   try {
-    const st = await invoke("plugin:phone|poll_speaking") as { speaking?: boolean };
-    return typeof st?.speaking === "boolean" ? st.speaking : null;
+    const st = await invoke("plugin:phone|poll_speaking") as { speaking?: boolean; tts_error?: string };
+    return typeof st?.speaking === "boolean" ? { speaking: st.speaking, error: st.tts_error } : null;
   } catch {
     return null; // A bridge failure is not proof that speech finished.
   }
@@ -173,35 +168,34 @@ export const webSpeechTTS: TextToSpeech = {
     if (inTauri()) {
       const mine = ++generation;
       if (stopCurrent) stopCurrent();
-      const ok = await queueNative(() => mine === generation ? nativeSpeak(clean) : Promise.resolve(false));
+      await queueNative(() => mine === generation ? nativeSpeak(clean) : Promise.resolve());
       if (mine !== generation) return;
-      if (ok) {
-        await new Promise<void>((resolve) => {
-          let settled = false;
-          const finish = () => {
-            if (settled) return;
-            settled = true;
-            clearTimeout(safetyTimer);
-            clearInterval(poller);
-            if (stopCurrent === finish) stopCurrent = null;
-            resolve();
-          };
-          // Ceiling only — real completion (below) resolves first in the normal
-          // case. Guards against an OEM engine that never fires onDone/onError.
-          const safetyTimer = setTimeout(finish, estimateMs(clean));
-          // Native marks pending initialization as speaking before acknowledging the
-          // command. False therefore includes rejection or completion before first poll.
-          const poller = setInterval(() => {
-            void pollNativeSpeaking().then((isSpeaking) => {
-              if (settled) return;
-              if (isSpeaking === false) finish();
-            });
-          }, SPEAK_POLL_MS);
-          stopCurrent = finish;
-        });
-        return;
-      }
-      // Native call failed — fall through to the synth path (unlikely on Android).
+      await new Promise<void>((resolve, reject) => {
+        let settled = false;
+        const stop = () => finish();
+        const finish = (error?: Error) => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(safetyTimer);
+          clearInterval(poller);
+          if (stopCurrent === stop) stopCurrent = null;
+          if (error) reject(error); else resolve();
+        };
+        // A timeout is not evidence that playback completed: stop and report it.
+        const safetyTimer = setTimeout(() => {
+          void queueNative(() => invoke("plugin:phone|stop_speaking").catch(() => {}));
+          finish(new Error("Android speech playback timed out."));
+        }, estimateMs(clean));
+        const poller = setInterval(() => {
+          void pollNativeSpeaking().then((state) => {
+            if (settled || !state) return;
+            if (state.error) finish(new Error(state.error));
+            else if (!state.speaking) finish();
+          });
+        }, SPEAK_POLL_MS);
+        stopCurrent = stop;
+      });
+      return;
     }
 
     // Browser-preview path: the Web Speech synthesis API (works in real browsers).

@@ -125,6 +125,7 @@ export function useBrain() {
     busyRef,
     listeningRef,
     listenStartingRef,
+    pushWarning,
   });
   const { stopPhoneTask, stopTask, stopAllTasks } = useTaskStops({
     journaledPhone: tasks.journaledPhone,

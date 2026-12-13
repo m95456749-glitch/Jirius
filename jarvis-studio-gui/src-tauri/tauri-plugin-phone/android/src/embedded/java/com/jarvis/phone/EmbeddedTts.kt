@@ -206,6 +206,8 @@ class EmbeddedTts(context: Context) : EmbeddedSpeaker {
             .build()
         this.track = track
         val frames = longArrayOf(0)
+        var completed = false
+        var playbackError: String? = null
         try {
             track.play()
             // Each sentence is played as soon as it is made; returning 0 stops the engine when a
@@ -244,10 +246,13 @@ class EmbeddedTts(context: Context) : EmbeddedSpeaker {
                 ) {
                     Thread.sleep(30)
                 }
+                if (turn.get() == mine && track.playbackHeadPosition.toLong() < frames[0]) {
+                    throw IllegalStateException("AudioTrack did not finish playback before its deadline")
+                }
             }
-            onDone(turn.get() == mine, null)
+            completed = turn.get() == mine
         } catch (t: Throwable) {
-            onDone(false, t.javaClass.simpleName + ": " + t.message)
+            playbackError = t.javaClass.simpleName + ": " + t.message
         } finally {
             this.track = null
             try {
@@ -261,6 +266,8 @@ class EmbeddedTts(context: Context) : EmbeddedSpeaker {
                 // already released
             }
         }
+        // Release the AudioTrack before the conversation loop can reopen the microphone.
+        onDone(completed && turn.get() == mine, playbackError)
     }
 
     private companion object {

@@ -57,6 +57,7 @@ def main():
                         path = model / name
                         info = archive.gettarinfo(str(path), arcname='model/' + name)
                         info.uid = info.gid = info.mtime = 0
+                        info.mode = 0o644
                         info.uname = info.gname = ''
                         with path.open('rb') as source:
                             archive.addfile(info, source)
