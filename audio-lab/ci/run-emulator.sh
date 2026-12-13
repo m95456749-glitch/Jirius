@@ -28,8 +28,8 @@ except OSError as e: print('KVM ioctl error:',repr(e))
 PY
 } > "$out/environment.txt" 2>&1
 while IFS= read -r line; do case "$line" in *KVM*|*kvm*|*accel*) echo "::notice::EMULATOR $mode ${line//%/%25}";; esac; done < "$out/environment.txt"
-sdkmanager --install 'system-images;android-29;default;x86_64' > "$out/sdkmanager.log" 2>&1
-printf 'no\n' | avdmanager create avd --force -n arvo-ci -k 'system-images;android-29;default;x86_64' > "$out/avdmanager.log" 2>&1
+timeout 240 sdkmanager --install 'system-images;android-29;default;x86_64' > "$out/sdkmanager.log" 2>&1
+printf 'no\n' | timeout 60 avdmanager create avd --force -n arvo-ci -k 'system-images;android-29;default;x86_64' > "$out/avdmanager.log" 2>&1
 cat "$HOME/.android/avd/arvo-ci.avd/config.ini" > "$out/avd-config.txt"
 accel=on
 if [ "$mode" = tcg ]; then export ANDROID_I_WANT_MY_TCG=yes; accel=off; fi
@@ -37,7 +37,8 @@ start=$(date +%s)
 "$emu" -avd arvo-ci -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect -memory 2048 -cores 2 -accel "$accel" > "$out/emulator.log" 2>&1 &
 pid=$!
 ready=false
-for n in $(seq 1 120); do
+deadline=$((start+480))
+while [ "$(date +%s)" -lt "$deadline" ]; do
   if ! kill -0 "$pid" 2>/dev/null; then echo "::error::EMULATOR $mode process exited before boot"; exit 1; fi
   state=$(timeout 4 adb -s emulator-5554 shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)
   if [ "$state" = 1 ]; then ready=true; break; fi

@@ -81,6 +81,18 @@ jobs:
             sha256sum "$RUNNER_TEMP/$lang.wav" >> audio-lab/real-test-output/inputs.txt
             wc -c "$RUNNER_TEMP/$lang.pcm" >> audio-lab/real-test-output/inputs.txt
           done
+      - name: Build ARM64 Android instrumentation APK for a real device
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p audio-lab/app/src/androidTest/assets
+          curl -fLsS --retry 3 -H 'Accept: application/vnd.github.raw+json' https://api.github.com/repos/MahtaFetrat/ManaTTS-Persian-Speech-Dataset/git/blobs/15ff8f08b433698c13b79aa2c88fbb77ec94487b -o "$RUNNER_TEMP/mana-device.zip"
+          echo '1c3bedc0c65fd20d0d1c885293beba2d7ab5dcd4281e50d6e81698fa7f0a6c7b  '"$RUNNER_TEMP/mana-device.zip" | sha256sum -c
+          unzip -p "$RUNNER_TEMP/mana-device.zip" 106-10.wav > "$RUNNER_TEMP/device-fa.wav"
+          ffmpeg -v error -y -i "$RUNNER_TEMP/device-fa.wav" -ac 1 -ar 16000 -c:a pcm_s16le audio-lab/app/src/androidTest/assets/fa.wav
+          ffmpeg -v error -y -i audio-lab/vendor/whisper.cpp/samples/jfk.wav -ac 1 -ar 16000 -c:a pcm_s16le audio-lab/app/src/androidTest/assets/en.wav
+          cd audio-lab
+          ./gradlew --no-daemon :app:assembleDebugAndroidTest
       - name: Build real x86_64 native test harness
         run: cmake -S audio-lab/app/src/main/cpp -B "$RUNNER_TEMP/audio-host-build" -DCMAKE_BUILD_TYPE=Release && cmake --build "$RUNNER_TEMP/audio-host-build" --parallel 2
       - name: Run real Whisper Persian, English, cancellation and 100 inferences on host
@@ -122,6 +134,7 @@ jobs:
           path: |
             audio-lab/build.log
             audio-lab/app/build/outputs/apk/debug/app-debug.apk
+            audio-lab/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
             audio-lab/app/build/reports/tests/
             audio-lab/app/build/test-results/
             audio-lab/real-test-output/
@@ -199,6 +212,23 @@ jobs:
           unzip -p "$RUNNER_TEMP/mana.zip" 106-10.wav > "$RUNNER_TEMP/fa.wav"
           ffmpeg -v error -y -i "$RUNNER_TEMP/fa.wav" -ac 1 -ar 16000 -c:a pcm_s16le audio-lab/app/src/androidTest/assets/fa.wav
           ffmpeg -v error -y -i audio-lab/vendor/whisper.cpp/samples/jfk.wav -ac 1 -ar 16000 -c:a pcm_s16le audio-lab/app/src/androidTest/assets/en.wav
+      - name: Diagnose acceleration before launch
+        run: |
+          set -uo pipefail
+          echo "::notice::EMULATOR ${{ matrix.mode }} runner $(uname -m), $(free -m | grep Mem:)"
+          ls -l /dev/kvm || true
+          timeout 20 "$ANDROID_HOME/emulator/emulator" -version 2>&1 | while IFS= read -r line; do echo "::notice::EMULATOR version $line"; done || true
+          timeout 20 "$ANDROID_HOME/emulator/emulator" -accel-check 2>&1 | while IFS= read -r line; do echo "::notice::EMULATOR accel-check $line"; done || true
+          python3 - <<'PY'
+          import fcntl,os
+          try:
+              fd=os.open('/dev/kvm',os.O_RDWR)
+              version=fcntl.ioctl(fd,0xAE00,0)
+              vm=fcntl.ioctl(fd,0xAE01,0)
+              os.close(vm); os.close(fd)
+              print(f'::notice::KVM_GET_API_VERSION={version}; KVM_CREATE_VM=success')
+          except OSError as e: print(f'::warning::KVM ioctl failed: {e!r}')
+          PY
       - name: Build emulator-only APK and instrumentation
         working-directory: audio-lab
         run: ./gradlew --no-daemon -PlabTestAbi=x86_64 :app:assembleDebug :app:assembleDebugAndroidTest

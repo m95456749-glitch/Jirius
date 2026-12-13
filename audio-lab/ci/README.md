@@ -10,3 +10,17 @@ The comparison step runs the same 12 clips in manually correct language with bea
 
 ## Multi-speaker Persian pilot
 `neyshekar.py` evaluates 22 pinned Neyshekar v6 test-shard clips selected before inference from its public preview, including multiple speakers, colloquial text, names and numerals. The full pinned shard is CC0-1.0, [version and license](https://huggingface.co/datasets/shekar-ai/Neyshekar/tree/781130530b8e229699122d4eba89721d1e5e521a), SHA-256 `17e367fb26aee6ab676abff20e28d9d449173e31ea4625eb45c371729c040945`. Cite Ahmad Amirivojdan et al., Neyshekar: An Open Persian Read-Speech Corpus for Automatic Speech Recognition (arXiv:2609.14542). Do not attempt to identify the volunteer speakers. Audio is read speech, not spontaneous conversation. The subset is small and intentionally selected, not a representative benchmark. Dataset transcripts are reference labels, not independently checked against the audio by this project. The report includes original reference strings, sample IDs, anonymous speaker IDs, converted WAV hashes, hypotheses, detected language IDs, errors and durations. Greedy/beam5 are compared in both manual Persian and auto on the same clips; no production setting is changed. Host timings and RAM do not represent Android.
+
+## Real ARM64 phone: explicit fallback
+The CI artifact supplies the ARM64 app-debug.apk and its separately signed-with-the-same-debug-key app-debug-androidTest.apk, including the two test WAVs. Neither adds INTERNET to the app. On a trusted Android ARM64 device with Developer Options and USB debugging enabled, after backing up any existing lab data, check `adb devices -l` and `adb shell getprop ro.product.cpu.abi`. From the downloaded artifact directory run:
+
+```sh
+adb install -r app-debug.apk
+adb install -r app-debug-androidTest.apk
+adb logcat -c
+adb shell am instrument -w org.arvo.audiolab.test/android.test.InstrumentationTestRunner
+adb logcat -d -s ARVO_DEVICE_TEST:I '*:S' > device-test.txt
+adb shell dumpsys meminfo org.arvo.audiolab > device-meminfo.txt
+```
+
+The complete instrumentation suite includes the 100-request test and may take a long time. If installation reports incompatible signing, **do not uninstall or clear data automatically**; use another test device or make a verified backup first. Debug signing is ephemeral across CI runs. Preserve the exact artifact, device model/Android version and full logs; do not infer a passing result merely from installation. The device test exercises the installed app's JNI library, verifies the installed model SHA, records decoding text, PSS, real callback cancellation and actual completed stress requests. Microphone capture/permission is a separate manual test, not covered by the WAV-import instrumentation.
