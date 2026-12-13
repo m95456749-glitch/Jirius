@@ -29,6 +29,7 @@ def main():
     ap.add_argument('feature_dir', type=pathlib.Path)
     ap.add_argument('js_report', type=pathlib.Path)
     ap.add_argument('output', type=pathlib.Path)
+    ap.add_argument('--disable-optimization', action='store_true', help='Disable ORT graph optimizations for an additional control')
     args = ap.parse_args()
     for name, digest in EXPECTED.items():
         if sha(args.model / 'onnx' / name) != digest:
@@ -44,6 +45,8 @@ def main():
     opts.intra_op_num_threads = 1
     opts.inter_op_num_threads = 1
     opts.log_severity_level = 3
+    if args.disable_optimization:
+        opts.graph_optimization_level = ort.GraphOptimizationLevel.ORT_DISABLE_ALL
     enc = ort.InferenceSession(str(args.model / 'onnx' / 'encoder_model_quantized.onnx'), opts, providers=['CPUExecutionProvider'])
     dec = ort.InferenceSession(str(args.model / 'onnx' / 'decoder_model_merged_quantized.onnx'), opts, providers=['CPUExecutionProvider'])
     cache_names = [f'present.{i}.{kind}.{kv}' for i in range(4) for kind in ('decoder', 'encoder') for kv in ('key', 'value')]
@@ -96,7 +99,8 @@ def main():
                         'seconds': time.perf_counter() - started, 'token_ids': ids})
         print(f"{ident}: tokens={len(ids)}, eos={ids[-1] == 50257}, identical={ids == other}", flush=True)
     args.output.write_text(json.dumps({'scope': 'same ONNX graphs and supplied local features; independent Python greedy loop',
-        'ort_version': ort.__version__, 'threads': 1, 'results': results}, indent=2) + '\n', encoding='utf-8')
+        'ort_version': ort.__version__, 'threads': 1, 'optimization_disabled': args.disable_optimization,
+        'results': results}, indent=2) + '\n', encoding='utf-8')
 
 
 if __name__ == '__main__':
