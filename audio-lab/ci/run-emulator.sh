@@ -42,7 +42,7 @@ cat "$ANDROID_AVD_HOME/arvo-ci.avd/config.ini" > "$out/avd-config.txt"
 accel=on
 if [ "$mode" = tcg ]; then export ANDROID_I_WANT_MY_TCG=yes; accel=off; fi
 start=$(date +%s)
-"$emu" -avd arvo-ci -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect -memory 2048 -cores 2 -accel "$accel" > "$out/emulator.log" 2>&1 &
+"$emu" -verbose -no-metrics -avd arvo-ci -no-window -noaudio -no-snapshot -no-boot-anim -gpu swiftshader_indirect -memory 2048 -cores 2 -accel "$accel" > "$out/emulator.log" 2>&1 &
 pid=$!
 ready=false
 deadline=$((start+480))
