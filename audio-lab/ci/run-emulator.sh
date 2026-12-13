@@ -9,7 +9,7 @@ export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/cmdline-tools/latest/bin
 cleanup() {
   rc=$?
   if [ -n "${pid:-}" ]; then kill "$pid" 2>/dev/null || true; fi
-  adb logcat -d > "$out/logcat-full.txt" 2>/dev/null || true
+  timeout 10 adb logcat -d > "$out/logcat-full.txt" 2>/dev/null || true
   echo "::notice::EMULATOR $mode final_status=$rc"
   if [ "$rc" -ne 0 ]; then tail -60 "$out/emulator.log" 2>/dev/null | while IFS= read -r line; do echo "::warning::EMULATOR $mode ${line//%/%25}"; done; fi
   exit "$rc"
@@ -46,26 +46,26 @@ while [ "$(date +%s)" -lt "$deadline" ]; do
 done
 if [ "$ready" != true ]; then echo "::error::EMULATOR $mode timed out before Android boot"; exit 1; fi
 echo "::notice::EMULATOR $mode boot_seconds=$(($(date +%s)-start))"
-adb -s emulator-5554 shell getprop > "$out/android-properties.txt"
-adb -s emulator-5554 install -r audio-lab/app/build/outputs/apk/debug/app-debug.apk
-adb -s emulator-5554 install -r audio-lab/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
-adb -s emulator-5554 logcat -c
+timeout 20 adb -s emulator-5554 shell getprop > "$out/android-properties.txt"
+timeout 120 adb -s emulator-5554 install -r audio-lab/app/build/outputs/apk/debug/app-debug.apk
+timeout 120 adb -s emulator-5554 install -r audio-lab/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+timeout 15 adb -s emulator-5554 logcat -c
 pkg=org.arvo.audiolab.NativeWhisperDeviceTest
 classes="${pkg}#test01Persian,${pkg}#test02English,${pkg}#test03AutoPersian,${pkg}#test04AutoEnglish,${pkg}#test05CancelledBeforeDecode,${pkg}#test07MissingModelIsReported,${pkg}#test08CancelDuringNativeDecode,${pkg}#test09InstalledModelAndNativeInitialization"
 set +e
 timeout 900 adb -s emulator-5554 shell am instrument -w -e class "$classes" org.arvo.audiolab.test/android.test.InstrumentationTestRunner > "$out/instrumentation-smoke.txt" 2>&1
 smoke=$?
 set -e
-adb -s emulator-5554 logcat -d -s ARVO_DEVICE_TEST:I '*:S' > "$out/smoke-logcat.txt" || true
+timeout 15 adb -s emulator-5554 logcat -d -s ARVO_DEVICE_TEST:I '*:S' > "$out/smoke-logcat.txt" || true
 while IFS= read -r line; do echo "::notice::ANDROID $mode ${line//%/%25}"; done < "$out/instrumentation-smoke.txt"
 while IFS= read -r line; do echo "::notice::ANDROID $mode ${line//%/%25}"; done < "$out/smoke-logcat.txt"
 if [ "$smoke" -ne 0 ] || ! grep -q '^OK (8 tests)' "$out/instrumentation-smoke.txt"; then echo "::error::ANDROID $mode smoke tests failed or timed out ($smoke)"; exit 1; fi
-adb -s emulator-5554 logcat -c
+timeout 15 adb -s emulator-5554 logcat -c
 set +e
 timeout 1500 adb -s emulator-5554 shell am instrument -w -e class "${pkg}#test06Sequential" org.arvo.audiolab.test/android.test.InstrumentationTestRunner > "$out/instrumentation-stress.txt" 2>&1
 stress=$?
 set -e
-adb -s emulator-5554 logcat -d -s ARVO_DEVICE_TEST:I '*:S' > "$out/stress-logcat.txt" || true
+timeout 15 adb -s emulator-5554 logcat -d -s ARVO_DEVICE_TEST:I '*:S' > "$out/stress-logcat.txt" || true
 while IFS= read -r line; do echo "::notice::ANDROID $mode ${line//%/%25}"; done < "$out/instrumentation-stress.txt"
 while IFS= read -r line; do echo "::notice::ANDROID $mode ${line//%/%25}"; done < "$out/stress-logcat.txt"
 if [ "$stress" -ne 0 ] || ! grep -q '^OK (1 test)' "$out/instrumentation-stress.txt"; then echo "::error::ANDROID $mode 100-request test failed or timed out ($stress); completed count is in logcat"; exit 1; fi
