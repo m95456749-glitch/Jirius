@@ -26,7 +26,7 @@ jobs:
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           echo "Building $GITHUB_SHA"
-      - name: Require exact preinstalled Android SDK packages (no installs)
+      - name: Verify Android SDK packages and install pinned NDK if missing
         shell: bash
         run: |
           set -euo pipefail
@@ -48,10 +48,20 @@ jobs:
             test -x "$tools/$tool" || { echo "::error::Required Build Tools 35.0.0 binary missing: $tool"; exit 1; }
           done
 
-          ndk="$ANDROID_HOME/ndk/27.0.12077973"
-          test -f "$ndk/source.properties" || { echo '::error::NDK 27.0.12077973 is missing; refusing an implicit SDK install.'; exit 1; }
+          ndk_revision_required='27.0.12077973'
+          ndk="$ANDROID_HOME/ndk/$ndk_revision_required"
+          if [[ ! -f "$ndk/source.properties" ]]; then
+            sdkmanager=$(find "$ANDROID_HOME/cmdline-tools" -path '*/bin/sdkmanager' -type f -print 2>/dev/null | sort -V | tail -n 1 || true)
+            test -n "$sdkmanager" && test -x "$sdkmanager" || { echo '::error::Android SDK Command-line Tools (sdkmanager) are missing; cannot install the required NDK.'; exit 1; }
+            echo "::notice::NDK $ndk_revision_required is not preinstalled; installing it with sdkmanager."
+            set +o pipefail
+            yes | "$sdkmanager" --sdk_root="$ANDROID_HOME" --licenses >/dev/null
+            set -o pipefail
+            "$sdkmanager" --sdk_root="$ANDROID_HOME" "ndk;$ndk_revision_required"
+          fi
+          test -f "$ndk/source.properties" || { echo "::error::NDK $ndk_revision_required is still missing after sdkmanager."; exit 1; }
           ndk_revision=$(sed -n 's/^[[:space:]]*Pkg\.Revision[[:space:]]*=[[:space:]]*//p' "$ndk/source.properties" | head -n 1 | tr -d '[:space:]')
-          test "$ndk_revision" = '27.0.12077973' || { echo "::error::Expected NDK r27 27.0.12077973; found '$ndk_revision'."; exit 1; }
+          test "$ndk_revision" = "$ndk_revision_required" || { echo "::error::Expected NDK r27 $ndk_revision_required; found '$ndk_revision'."; exit 1; }
           apkanalyzer=$(find "$ANDROID_HOME/cmdline-tools" -path '*/bin/apkanalyzer' -type f -print -quit 2>/dev/null || true)
           test -n "$apkanalyzer" && test -x "$apkanalyzer" || { echo '::error::Android SDK Command-line Tools (apkanalyzer) are missing.'; exit 1; }
 
@@ -66,7 +76,7 @@ jobs:
             echo "ARVO_BUILD_TOOLS_REVISION=$tools_revision"
             echo "ARVO_NDK_REVISION=$ndk_revision"
           } >> "$GITHUB_ENV"
-          echo 'Android SDK packages and apkanalyzer are preinstalled and verified; no SDK/NDK package installer has run.'
+          echo 'Android SDK packages are verified; the required NDK is present (preinstalled or installed by sdkmanager).'
       - uses: actions/setup-node@v4
         with:
           node-version: 20
