@@ -1,5 +1,24 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { endsOnJoiner, isNoiseTranscript, joinChain, normalizePersianTranscript, speechEnd, transcribe, transcribeWithVertex } from "./stt";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { invoke } from "@tauri-apps/api/core";
+import { endsOnJoiner, isNoiseTranscript, joinChain, normalizePersianTranscript, speechEnd, transcribe, transcribeWithGroq, transcribeWithVertex } from "./stt";
+
+// In-memory stand-in for the encrypted Android bridge; no real providers are contacted.
+const secure = vi.hoisted(() => new Map<string, string>());
+vi.mock("@tauri-apps/api/core", () => ({
+  invoke: vi.fn(async (command: string, args: { name: string; value?: string }) => {
+    if (command.endsWith("config_secret_get")) return { ok: true, present: secure.has(args.name), value: secure.get(args.name) };
+    if (command.endsWith("config_secret_set")) secure.set(args.name, args.value!);
+    if (command.endsWith("config_secret_delete")) secure.delete(args.name);
+    return { ok: true };
+  }),
+}));
+vi.mock("../tools/httpClient", async (original) => ({ ...(await original<typeof import("../tools/httpClient")>()), inTauri: () => true }));
+const { setCloudAudioProvider, setCloudAudioConsent, hasCloudAudioConsent } = await import("./cloudAudioConsent");
+beforeEach(() => {
+  secure.clear();
+  secure.set("cloudAudioProvider", "groq");
+  secure.set("cloudAudioConsentGroq", "audio-transcription-v1");
+});
 
 // Never load real credentials or call a cloud endpoint in these contract tests.
 vi.mock("../providers/vertexAuth", () => ({
@@ -159,6 +178,8 @@ it("builds the Speech v2 implicit-recognizer request for Persian", async () => {
     new Response(JSON.stringify({ results: [{ alternatives: [{ transcript: "سلام" }] }] })),
   );
   vi.stubGlobal("fetch", fetchMock);
+  secure.set("cloudAudioProvider", "google");
+  secure.set("cloudAudioConsentGoogle", "audio-transcription-v1");
   const controller = new AbortController();
   expect(await transcribeWithVertex(new Blob(["abc"]), "test-credential", "us-central1", "fa", controller.signal)).toBe("سلام");
   expect(fetchMock).toHaveBeenCalledTimes(1);
@@ -173,19 +194,123 @@ it("builds the Speech v2 implicit-recognizer request for Persian", async () => {
   });
 });
 
-it("falls back from a Groq error to the configured Speech v2 recognizer", async () => {
-  const fetchMock = vi.fn(async (url: string) => url.includes("api.groq.com")
-    ? new Response("unavailable", { status: 503 })
-    : new Response(JSON.stringify({ results: [{ alternatives: [{ transcript: "سلام" }] }] })));
+it("never falls back from Groq failure to Google even when both are authorized", async () => {
+  secure.set("cloudAudioConsentGoogle", "audio-transcription-v1");
+  const fetchMock = vi.fn(async (_url: string) => new Response("unavailable", { status: 503 }));
   vi.stubGlobal("fetch", fetchMock);
-  const warning = vi.spyOn(console, "warn").mockImplementation(() => {});
-  try {
-    expect(await transcribe(new Blob(["abc"]), { groqKey: "test-key", vertexSaJson: "test-credential", language: "fa" })).toBe("سلام");
-    expect(fetchMock).toHaveBeenCalledTimes(2);
-    expect(fetchMock.mock.calls[1][0]).toBe("https://us-central1-speech.googleapis.com/v2/projects/test-project/locations/us-central1/recognizers/_:recognize");
-  } finally {
-    warning.mockRestore();
-  }
+  await expect(transcribe(new Blob(["abc"]), { groqKey: "test-key", vertexSaJson: "test-credential", language: "fa" })).rejects.toThrow();
+  expect(fetchMock).toHaveBeenCalled();
+  expect(fetchMock.mock.calls.every(([url]) => url.includes("api.groq.com"))).toBe(true);
+});
+
+it("requires selection and independent consent, including direct provider exports", async () => {
+  const fetchMock = vi.fn(); vi.stubGlobal("fetch", fetchMock);
+  secure.clear();
+  await expect(transcribe(new Blob(["x"]), { groqKey: "key" })).rejects.toThrow();
+  secure.set("cloudAudioProvider", "groq");
+  await expect(transcribeWithGroq(new Blob(["x"]), "key", "")).rejects.toThrow();
+  secure.set("cloudAudioConsentGroq", "audio-transcription-v1");
+  secure.set("cloudAudioProvider", "google");
+  await expect(transcribeWithVertex(new Blob(["x"]), "credential")).rejects.toThrow();
+  expect(fetchMock).not.toHaveBeenCalled();
+  expect(await hasCloudAudioConsent("groq")).toBe(true);
+  expect(await hasCloudAudioConsent("google")).toBe(false);
+});
+
+it("fails closed when secure storage cannot be read", async () => {
+  const fetchMock = vi.fn(); vi.stubGlobal("fetch", fetchMock);
+  vi.mocked(invoke).mockRejectedValueOnce(new Error("keystore unavailable"));
+  await expect(transcribe(new Blob(["x"]), { groqKey: "key" })).rejects.toThrow();
+  expect(fetchMock).not.toHaveBeenCalled();
+});
+
+it("blocks uploads after a failed consent revocation until the same write succeeds", async () => {
+  const fetchMock = vi.fn(async (_url: string) => new Response(JSON.stringify({ text: "سلام" })));
+  vi.stubGlobal("fetch", fetchMock);
+  vi.mocked(invoke).mockRejectedValueOnce(new Error("write failed"));
+  await expect(setCloudAudioConsent("groq", false)).rejects.toThrow("write failed");
+  expect(await hasCloudAudioConsent("groq")).toBe(true); // old on-disk value, not authorization
+  await expect(transcribe(new Blob(["x"]), { groqKey: "key" })).rejects.toThrow();
+  expect(fetchMock).not.toHaveBeenCalled();
+  await setCloudAudioConsent("groq", false);
+  await expect(transcribe(new Blob(["x"]), { groqKey: "key" })).rejects.toThrow();
+  await setCloudAudioConsent("groq", true); // explicit new consent
+  expect(await transcribe(new Blob(["x"]), { groqKey: "key" })).toBe("سلام");
+});
+
+it("drops an old clip if consent is revoked and regranted while selection is loading", async () => {
+  let resolveRead!: (value: unknown) => void;
+  vi.mocked(invoke).mockImplementationOnce(() => new Promise(resolve => { resolveRead = resolve; }));
+  const fetchMock = vi.fn(); vi.stubGlobal("fetch", fetchMock);
+  const pending = transcribe(new Blob(["old audio"]), { groqKey: "key" });
+  const rejected = expect(pending).rejects.toThrow();
+  await setCloudAudioConsent("groq", false);
+  await setCloudAudioConsent("groq", true);
+  resolveRead({ ok: true, present: true, value: "groq" });
+  await rejected;
+  expect(fetchMock).not.toHaveBeenCalled();
+});
+
+it("drops a late provider response even when the transport ignores abort", async () => {
+  let complete!: (response: Response) => void;
+  let started!: () => void;
+  const ready = new Promise<void>(resolve => { started = resolve; });
+  vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>(resolve => { complete = resolve; started(); })));
+  const pending = transcribe(new Blob(["old audio"]), { groqKey: "key" });
+  const rejected = expect(pending).rejects.toThrow();
+  await ready;
+  await setCloudAudioConsent("groq", false);
+  complete(new Response(JSON.stringify({ text: "late" })));
+  await rejected;
+});
+
+it("selects Google explicitly even when a Groq key exists", async () => {
+  await setCloudAudioProvider("google");
+  await setCloudAudioConsent("google", true);
+  const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) => new Response(JSON.stringify({ results: [{ alternatives: [{ transcript: "سلام" }] }] })));
+  vi.stubGlobal("fetch", fetchMock);
+  expect(await transcribe(new Blob(["x"]), { groqKey: "key", vertexSaJson: "credential", language: "fa" })).toBe("سلام");
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+  expect(String(fetchMock.mock.calls[0][0])).toContain("speech.googleapis.com");
+});
+
+it("keeps independent settings and aborts an in-flight upload on revocation", async () => {
+  let uploadSignal: AbortSignal | undefined;
+  let started!: () => void;
+  const ready = new Promise<void>(resolve => { started = resolve; });
+  vi.stubGlobal("fetch", vi.fn((_url: string, init: RequestInit) => new Promise((_resolve, reject) => {
+    uploadSignal = init.signal as AbortSignal;
+    uploadSignal.addEventListener("abort", () => reject(new DOMException("Cancelled", "AbortError")));
+    started();
+  })));
+  await setCloudAudioConsent("google", true);
+  expect(await hasCloudAudioConsent("groq")).toBe(true);
+  expect(await hasCloudAudioConsent("google")).toBe(true);
+  const upload = transcribe(new Blob(["x"]), { groqKey: "key" });
+  const failed = expect(upload).rejects.toThrow();
+  await ready;
+  await setCloudAudioConsent("groq", false);
+  await failed;
+  expect(uploadSignal?.aborted).toBe(true);
+  expect(await hasCloudAudioConsent("groq")).toBe(false);
+  expect(await hasCloudAudioConsent("google")).toBe(true);
+  await setCloudAudioProvider(null);
+});
+
+it("does not start MediaRecorder after cancellation while getUserMedia is pending", async () => {
+  let complete!: (stream: unknown) => void;
+  let allowed = true;
+  const stopped = vi.fn();
+  const recorder = vi.fn();
+  vi.stubGlobal("navigator", { mediaDevices: { getUserMedia: () => new Promise(resolve => { complete = resolve; }) } });
+  vi.stubGlobal("MediaRecorder", recorder);
+  const { MicRecorder } = await import("./stt");
+  const pending = new MicRecorder().start({ shouldContinue: () => allowed });
+  allowed = false;
+  complete({ getTracks: () => [{ stop: stopped }] });
+  await expect(pending).rejects.toMatchObject({ name: "AbortError" });
+  expect(stopped).toHaveBeenCalledTimes(1);
+  expect(recorder).not.toHaveBeenCalled();
 });
 
 it("releases microphone tracks if MediaRecorder fails to initialize", async () => {
@@ -226,13 +351,16 @@ it("requests ideal echo/noise processing for conversation without requiring supp
 });
 
 it("aborts Groq STT without retrying or falling back to Vertex", async () => {
+  let started!: () => void;
+  const ready = new Promise<void>(resolve => { started = resolve; });
   const fetchMock = vi.fn((_url: string, init?: RequestInit) => new Promise<Response>((_resolve, reject) => {
     init?.signal?.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError")), { once: true });
+    started();
   }));
   vi.stubGlobal("fetch", fetchMock);
   const controller = new AbortController();
   const pending = transcribe(new Blob(["fake-audio"]), { groqKey: "test", vertexSaJson: "unused", signal: controller.signal });
-  await Promise.resolve();
+  await ready;
   controller.abort();
   await expect(pending).rejects.toThrow();
   expect(fetchMock).toHaveBeenCalledTimes(1);

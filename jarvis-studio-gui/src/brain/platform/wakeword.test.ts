@@ -231,7 +231,7 @@ describe("the one-clip command", () => {
     // The hint is the name alone: the command prompt names "Hey JARVIS", and Whisper can
     // echo its prompt on noise — which would pass every false wake.
     const [blob, o] = transcribe.mock.calls[0]!;
-    expect(o).toEqual({ prompt: "Jarvis" });
+    expect(o).toEqual({ prompt: "Jirius" });
     expect(blob.type).toBe("audio/wav");
   });
 

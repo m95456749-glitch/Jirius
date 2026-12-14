@@ -17,6 +17,7 @@ import {
   normalizePersianTranscript,
   transcribe,
 } from "../../brain/platform/stt";
+import { requireCloudAudioReady, CLOUD_AUDIO_SETTINGS_CHANGED } from "../../brain/platform/cloudAudioConsent";
 import { syncWakeWord } from "../../brain/platform/wakeword";
 import { saveStored } from "./storage";
 
@@ -84,6 +85,7 @@ export function useVoice({
   pushWarning,
   warmUp,
 }) {
+  const [privacyRevision, setPrivacyRevision] = useState(0);
   const micRef = useRef(null); // MicRecorder (push-to-talk)
   const listenGenerationRef = useRef(0);
   // Hard ceiling on one push-to-talk recording (see startListen).
@@ -118,16 +120,31 @@ export function useVoice({
       const generation = ++listenGenerationRef.current;
       listenStartingRef.current = true;
       try {
-        if (localConversation) {
-          const permission = await ensureMicrophonePermission();
-          if (generation !== listenGenerationRef.current) return false;
-          if (!permission.ok) throw new Error(permission.summary || "Microphone permission is required.");
-        }
+        if (!localConversation) await requireCloudAudioReady(stored);
+        if (generation !== listenGenerationRef.current) return false;
+        const permission = await ensureMicrophonePermission();
+        if (generation !== listenGenerationRef.current) return false;
+        if (!permission.ok) throw new Error(permission.summary || "Microphone permission is required.");
         // Wait for a confirmed native stop; never open a microphone on a failed bridge.
         if (!(await stopTtsForCapture())) throw new Error("Couldn't stop audio playback.");
         if (generation !== listenGenerationRef.current) return false;
         if (!micRef.current) micRef.current = new MicRecorder();
-        await micRef.current.start({ voiceProcessing: continuousRef.current });
+        await micRef.current.start({
+          voiceProcessing: continuousRef.current,
+          shouldContinue: () => generation === listenGenerationRef.current,
+          onInterrupted: () => {
+            if (generation !== listenGenerationRef.current) return;
+            listenGenerationRef.current++;
+            clearTimeout(listenTimerRef.current);
+            listeningRef.current = false;
+            micRef.current?.cancel();
+            transcriptionAbortRef.current?.abort();
+            continuousRef.current = false;
+            setContinuousVoice(false);
+            setStatus("idle");
+            pushWarning("دسترسی میکروفن قطع شد؛ مجوز میکروفن را در تنظیمات Android بررسی کنید. Microphone access stopped. Check Android microphone permissions and try again.");
+          },
+        });
         if (generation !== listenGenerationRef.current) {
           await micRef.current.stop();
           return false;
@@ -154,6 +171,7 @@ export function useVoice({
         }, MAX_LISTEN_MS);
         return true;
       } catch (e) {
+        if (generation !== listenGenerationRef.current) return false;
         pushWarning("Couldn't access the microphone: " + (e?.message || e));
         listeningRef.current = false;
         setStatus("idle");
@@ -375,10 +393,30 @@ export function useVoice({
     }
   }, [busyRef, listeningRef, listenStartingRef, startListen]);
 
+  // Privacy changes invalidate recording and any upload, even while a dialog is open.
+  useEffect(() => {
+    const changed = () => {
+      transcriptionAbortRef.current?.abort();
+      if (continuousRef.current) stopContinuousVoice();
+      else void cancelListen();
+      syncWakeWord(null);
+      setPrivacyRevision((n) => n + 1);
+    };
+    if (typeof window === "undefined") return undefined;
+    window.addEventListener(CLOUD_AUDIO_SETTINGS_CHANGED, changed);
+    return () => window.removeEventListener(CLOUD_AUDIO_SETTINGS_CHANGED, changed);
+  }, [cancelListen, stopContinuousVoice]);
+
   // Never continue recording when the app is backgrounded or the hook unmounts.
   useEffect(() => {
     const visibility = () => {
-      if (document.visibilityState === "hidden" && continuousRef.current) stopContinuousVoice();
+      if (document.visibilityState !== "hidden") return;
+      if (continuousRef.current) stopContinuousVoice();
+      else if (listeningRef.current || listenStartingRef.current || transcriptionAbortRef.current) {
+        transcriptionAbortRef.current?.abort();
+        void cancelListen();
+        if (!busyRef.current) setStatus("idle");
+      }
     };
     document.addEventListener("visibilitychange", visibility);
     return () => {
@@ -395,7 +433,7 @@ export function useVoice({
         micRef.current?.cancel?.();
       }
     };
-  }, [listeningRef, listenStartingRef, stopContinuousVoice, turnAbortRef]);
+  }, [listeningRef, listenStartingRef, stopContinuousVoice, turnAbortRef, cancelListen, busyRef, setStatus]);
 
   // Tap-to-talk: tap to start; it sends when you stop talking, or on a second tap.
   const triggerListen = useCallback(() => {
@@ -508,9 +546,25 @@ export function useVoice({
             onFatal: (msg) => pushWarning(`“Hey Jarvis” stopped: ${msg}`),
           }
         : null;
-    syncWakeWord(wanted);
-    return undefined; // singleton owns lifecycle across re-renders — no teardown here
+    let current = true;
+    if (!wanted) syncWakeWord(null);
+    else void (async () => {
+      try {
+        await requireCloudAudioReady({ groqKey, vertexSaJson: saJson });
+        if (!current) return;
+        const permission = await ensureMicrophonePermission();
+        if (!current) return;
+        if (!permission.ok) {
+          syncWakeWord(null);
+          pushWarning(permission.summary || "Microphone permission is required.");
+          return;
+        }
+        syncWakeWord(wanted);
+      } catch { if (current) syncWakeWord(null); }
+    })();
+    return () => { current = false; }; // singleton owns native lifecycle
   }, [
+    privacyRevision,
     alwaysOn,
     stored.groqKey,
     stored.vertexSaJson,

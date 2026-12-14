@@ -32,10 +32,15 @@ export const exportDiagnostics = (diagnosticsJson: string) =>
  *  saves PDFs. `name`: the title over the page or of the print job, or the file's name. */
 export const artifactAction = (action: "open" | "share" | "print", name: string, content: string) =>
   phoneInvoke("artifact_action", { action, name, content });
-/** Request Android's runtime permission before a local conversation microphone capture. */
-export const ensureMicrophonePermission = () => inTauri()
-  ? phoneInvoke("ensure_microphone_permission")
-  : Promise.resolve({ ok: true, summary: "Browser permission is handled by getUserMedia." });
+/** Share one native permission dialog between wake and foreground capture. */
+let pendingMicrophonePermission: ReturnType<typeof phoneInvoke> | null = null;
+export const ensureMicrophonePermission = () => {
+  if (!inTauri()) return Promise.resolve({ ok: true, summary: "Browser permission is handled by getUserMedia." });
+  if (!pendingMicrophonePermission) {
+    pendingMicrophonePermission = phoneInvoke("ensure_microphone_permission").finally(() => { pendingMicrophonePermission = null; });
+  }
+  return pendingMicrophonePermission;
+};
 
 export interface TextToSpeech {
   speak(text: string): Promise<void>;
@@ -170,6 +175,7 @@ export interface Platform {
  *  permission screen), so they must not be bounded by the watchdog below. */
 const UNBOUNDED_COMMANDS = new Set([
   "pick_folder",
+  "ensure_microphone_permission",
   "request_overlay_permission",
   "open_accessibility_settings",
 ]);

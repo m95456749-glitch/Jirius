@@ -7,6 +7,7 @@
 
 import { platformFetch, withRetry } from "../tools/httpClient";
 import { bytesToBase64 } from "../tools/base64";
+import { requireCloudAudioConsent, requireCloudAudioReady, withCloudAudioAuthorization, withCloudAudioRequest } from "./cloudAudioConsent";
 import { splitKeys } from "../resolveConfig";
 import {
   DEFAULT_LANGUAGE,
@@ -110,7 +111,7 @@ export class MicRecorder {
   }
 
   /** Begin capturing. Throws if mic permission is denied / unavailable. */
-  async start(options: { voiceProcessing?: boolean } = {}): Promise<void> {
+  async start(options: { voiceProcessing?: boolean; onInterrupted?: () => void; shouldContinue?: () => boolean } = {}): Promise<void> {
     if (this.recording) return;
     // Preferences only: hardware/WebView may ignore them; this is not proof of AEC.
     const audio = options.voiceProcessing
@@ -118,6 +119,10 @@ export class MicRecorder {
       : true;
     this.stream = await navigator.mediaDevices.getUserMedia({ audio });
     try {
+      // getUserMedia cannot be cancelled while its prompt is pending. Do not start
+      // MediaRecorder if consent or the user's request changed while awaiting it.
+      if (options.shouldContinue && !options.shouldContinue()) throw new DOMException("Cancelled", "AbortError");
+      this.stream.getTracks().forEach((track) => track.addEventListener?.("ended", () => options.onInterrupted?.(), { once: true }));
       this.chunks = [];
       const mime = pickRecordMime();
       this.recorder = mime
@@ -216,30 +221,35 @@ export async function transcribeWithGroq(
   language: AppLanguage = DEFAULT_LANGUAGE,
   signal?: AbortSignal,
 ): Promise<string> {
-  const type = blob.type || "";
-  const ext = type.includes("wav") ? "wav" : type.includes("mp4") ? "m4a" : "webm";
-  const form = new FormData();
-  form.append("file", blob, `speech.${ext}`);
-  form.append("model", WHISPER_MODEL);
-  form.append("response_format", "json");
-  form.append("language", whisperLanguageCode(language));
-  form.append("temperature", "0");
-  if (prompt) form.append("prompt", prompt);
+  return withCloudAudioAuthorization("groq", signal, async (uploadSignal) => {
+    const type = blob.type || "";
+    const ext = type.includes("wav") ? "wav" : type.includes("mp4") ? "m4a" : "webm";
+    const form = new FormData();
+    form.append("file", blob, `speech.${ext}`);
+    form.append("model", WHISPER_MODEL);
+    form.append("response_format", "json");
+    form.append("language", whisperLanguageCode(language));
+    form.append("temperature", "0");
+    if (prompt) form.append("prompt", prompt);
 
-  const res = await withRetry(() =>
-    platformFetch()(GROQ_STT_URL, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${groqKey}` },
-      body: form,
-      signal,
-    }),
-    1200, signal,
-  );
-  if (!res.ok) {
-    throw new Error(`Groq STT ${res.status}: ${await res.text()}`);
-  }
-  const json = (await res.json()) as { text?: string } | null;
-  return (json?.text || "").trim();
+    const res = await withRetry(async () => {
+      await requireCloudAudioConsent("groq");
+      if (uploadSignal.aborted) throw new DOMException("Cancelled", "AbortError");
+      return platformFetch()(GROQ_STT_URL, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${groqKey}` },
+        body: form,
+        signal: uploadSignal,
+      });
+    },
+      1200, uploadSignal,
+    );
+    if (!res.ok) {
+      throw new Error(`Groq STT ${res.status}: ${await res.text()}`);
+    }
+    const json = (await res.json()) as { text?: string } | null;
+    return (json?.text || "").trim();
+  });
 }
 
 /** Transcribe via Google Cloud Speech-to-Text v2 (Chirp model) using Vertex AI credentials. */
@@ -250,66 +260,65 @@ export async function transcribeWithVertex(
   language: AppLanguage = DEFAULT_LANGUAGE,
   signal?: AbortSignal,
 ): Promise<string> {
-  // Import dynamically to avoid circular deps at module load time
-  const { getAccessToken, extractProjectId } = await import("../providers/vertexAuth");
-  const project = extractProjectId(saJson);
-  const token = await getAccessToken(saJson);
-  if (signal?.aborted) throw new DOMException("Cancelled", "AbortError");
+  return withCloudAudioAuthorization("google", signal, async (uploadSignal) => {
+    // Import dynamically to avoid circular deps at module load time
+    const { getAccessToken, extractProjectId } = await import("../providers/vertexAuth");
+    const project = extractProjectId(saJson);
+    const token = await getAccessToken(saJson);
+    if (uploadSignal.aborted) throw new DOMException("Cancelled", "AbortError");
 
-  // Convert blob to base64
-  const buf = await blob.arrayBuffer();
-  const audioBase64 = bytesToBase64(new Uint8Array(buf));
+    // Convert blob to base64
+    const buf = await blob.arrayBuffer();
+    const audioBase64 = bytesToBase64(new Uint8Array(buf));
 
-  const body = JSON.stringify({
-    config: {
-      autoDecodingConfig: {},
-      model: "chirp_2",
-      languageCodes: [speechLanguageTag(language)],
-      features: { enableAutomaticPunctuation: true },
-    },
-    content: audioBase64,
-  });
-
-  // Speech-to-Text v2 requires a recognizer resource. `_` is Google's implicit
-  // recognizer, so no separately provisioned recognizer is needed.
-  const url = `https://${region}-speech.googleapis.com/v2/projects/${encodeURIComponent(project)}/locations/${encodeURIComponent(region)}/recognizers/_:recognize`;
-
-  const res = await withRetry(() =>
-    platformFetch()(url, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${token}`,
+    const body = JSON.stringify({
+      config: {
+        autoDecodingConfig: {},
+        model: "chirp_2",
+        languageCodes: [speechLanguageTag(language)],
+        features: { enableAutomaticPunctuation: true },
       },
-      body,
-      signal,
-    }),
-    1200, signal,
-  );
+      content: audioBase64,
+    });
 
-  if (!res.ok) {
-    const detail = await res.text();
-    throw new Error(`Cloud STT ${res.status}: ${detail.slice(0, 200)}`);
-  }
+    // Speech-to-Text v2 requires a recognizer resource. `_` is Google's implicit
+    // recognizer, so no separately provisioned recognizer is needed.
+    const url = `https://${region}-speech.googleapis.com/v2/projects/${encodeURIComponent(project)}/locations/${encodeURIComponent(region)}/recognizers/_:recognize`;
 
-  const json = (await res.json()) as {
-    results?: Array<{ alternatives?: Array<{ transcript?: string }> }>;
-  } | null;
-  const results = json?.results ?? [];
-  const transcript = results
-    .map((r) => r?.alternatives?.[0]?.transcript ?? "")
-    .join(" ")
-    .trim();
-  return transcript;
+    const res = await withRetry(async () => {
+      await requireCloudAudioConsent("google");
+      if (uploadSignal.aborted) throw new DOMException("Cancelled", "AbortError");
+      return platformFetch()(url, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body,
+        signal: uploadSignal,
+      });
+    },
+      1200, uploadSignal,
+    );
+
+    if (!res.ok) {
+      const detail = await res.text();
+      throw new Error(`Cloud STT ${res.status}: ${detail.slice(0, 200)}`);
+    }
+
+    const json = (await res.json()) as {
+      results?: Array<{ alternatives?: Array<{ transcript?: string }> }>;
+    } | null;
+    const results = json?.results ?? [];
+    const transcript = results
+      .map((r) => r?.alternatives?.[0]?.transcript ?? "")
+      .join(" ")
+      .trim();
+    return transcript;
+  });
 }
 
-/**
- * Transcribe via the best available backend, falling back to the other one.
- *
- * Groq Whisper Large v3 is tried first. If it fails and Vertex credentials are
- * configured, the same audio is sent to Google Cloud Speech-to-Text v2. This is
- * a provider fallback, not an offline mode; actual performance is not established here.
- */
+/** Transcribe only with the explicitly selected and authorized provider. */
 export async function transcribe(
   blob: Blob,
   keys: { groqKey?: string; vertexSaJson?: string; prompt?: string; language?: AppLanguage; signal?: AbortSignal },
@@ -322,21 +331,12 @@ export async function transcribe(
   // The wake check sends `prompt: ""` (an unbiased ear); everything else gets the
   // language's own vocabulary nudge.
   const prompt = keys.prompt ?? (language === "en" ? WHISPER_PROMPT : WHISPER_PROMPT_FA);
-  if (!groqKey && !saJson) {
-    throw new Error(
-      "Voice needs either a Vertex AI service account (recommended) or a Groq API key. Add one in Settings.",
-    );
-  }
-  if (keys.signal?.aborted) throw new DOMException("Cancelled", "AbortError");
-  if (groqKey) {
-    try {
-      return await transcribeWithGroq(blob, groqKey, prompt, language, keys.signal);
-    } catch (err) {
-      if (!saJson || keys.signal?.aborted) throw err;
-      console.warn("Groq STT failed, falling back to Vertex Chirp:", err);
-    }
-  }
-  return transcribeWithVertex(blob, saJson, "us-central1", language, keys.signal);
+  return withCloudAudioRequest(keys.signal, async (requestSignal) => {
+    const provider = await requireCloudAudioReady(keys);
+    if (requestSignal.aborted) throw new DOMException("Cancelled", "AbortError");
+    if (provider === "groq") return transcribeWithGroq(blob, groqKey, prompt, language, requestSignal);
+    return transcribeWithVertex(blob, saJson, "us-central1", language, requestSignal);
+  });
 }
 
 /** Conservative Persian character unification: preserve ZWNJ, digits, English and punctuation. */

@@ -17,6 +17,7 @@ import {
   MAX_SKILLS,
   MAX_SKILL_FILE_CHARS,
 } from "../brain/skillStore";
+import { loadCloudAudioPrivacy, setCloudAudioConsent, setCloudAudioProvider } from "../brain/platform/cloudAudioConsent";
 import Icon from "./Icon";
 import EcosystemHealth from "./EcosystemHealth";
 import UpdateSettings from "./UpdateSettings";
@@ -308,6 +309,56 @@ function RoutingSection({ routing, onRerank }) {
       </div>
     </Group>
   );
+}
+
+/** Privacy controls save immediately, independently of the settings form. */
+function CloudAudioPrivacy({ language }) {
+  const fa = language === "fa";
+  const [provider, setProvider] = useState("");
+  const [consents, setConsents] = useState({ groq: false, google: false });
+  const [busy, setBusy] = useState(true);
+  const [available, setAvailable] = useState(false);
+  const [error, setError] = useState("");
+  const refresh = async () => {
+    const result = await loadCloudAudioPrivacy();
+    setProvider(result.provider || "");
+    setConsents({ groq: result.groq, google: result.google });
+    setAvailable(true);
+  };
+  useEffect(() => { void refresh().catch(() => {
+    setAvailable(false);
+    setError(fa ? "خواندن تنظیمات امن ممکن نیست؛ وضعیت رضایت نامعلوم است و ارسال صوت مسدود می‌شود." : "Secure settings cannot be read; consent status is unknown and audio upload is blocked.");
+  }).finally(() => setBusy(false)); }, []);
+  const update = async (operation) => {
+    setBusy(true); setError("");
+    try { await operation(); await refresh(); }
+    catch (e) {
+      // A failed write blocks cloud audio for this session; keep readable controls
+      // available so the same change can be retried rather than implying success.
+      try { await refresh(); } catch { setAvailable(false); }
+      setError((fa ? "تغییر تأیید نشد و ارسال صوت در این نشست مسدود است؛ دوباره تلاش کنید. تنظیم قبلی ممکن است پس از راه‌اندازی مجدد باقی بماند: " : "Change not confirmed; audio upload is blocked this session. Retry; the previous setting may remain after restart: ") + (e?.message || e));
+    }
+    finally { setBusy(false); }
+  };
+  return <Group title={fa ? "حریم خصوصی صوت آنلاین" : "Online audio privacy"}>
+    <p className="sp-desc">{fa
+      ? "برای تبدیل گفتار، فایل صوتی به شرکت انتخاب‌شده فرستاده و مطابق سیاست آن شرکت پردازش می‌شود. انتخاب مقصد و اجازهٔ هر شرکت جداست. تغییر یا لغو اجازه ضبط و درخواست جاری را متوقف می‌کند؛ داده‌ای که قبلاً ارسال شده قابل بازپس‌گیری نیست."
+      : "Speech audio is sent to the selected company and processed under its policies. Selection and each company's consent are separate. Changing or revoking permission stops the current recording and request; audio already sent cannot be recalled."}</p>
+    <Field label={fa ? "مقصد تبدیل گفتار" : "Speech transcription destination"}>
+      <select aria-label={fa ? "مقصد تبدیل گفتار" : "Speech transcription destination"} value={provider} disabled={busy || !available}
+        onChange={(e) => { const v = e.target.value; void update(() => setCloudAudioProvider(v || null)); }}>
+        <option value="">{fa ? "هیچ‌کدام" : "None"}</option>
+        <option value="groq">Groq Whisper</option><option value="google">Google Cloud Speech-to-Text</option>
+      </select>
+    </Field>
+    {[["groq", "Groq"], ["google", "Google"]].map(([id, name]) => <label className="sp-field" key={id}>
+      <input type="checkbox" checked={consents[id]} disabled={busy || !available} onChange={(e) => {
+        const checked = e.target.checked; void update(() => setCloudAudioConsent(id, checked));
+      }} /> {fa ? `اجازهٔ ارسال صوت به ${name}` : `Allow sending audio to ${name}`}
+    </label>)}
+    <p className="sp-desc">{fa ? "بدون اجازهٔ جداگانه ارسال انجام نمی‌شود؛ انتقال خودکار به شرکت دیگر وجود ندارد. این تنظیم‌ها فوراً ذخیره می‌شوند." : "Audio is never sent without separate consent or automatically switched to another provider. Changes save immediately."}</p>
+    {error && <p role="alert">{error}</p>}
+  </Group>;
 }
 
 /* ── Settings ──────────────────────────────────────────────────────────────── */
@@ -1049,6 +1100,7 @@ export default function Settings({
 
   const voicePage = (
     <>
+      <CloudAudioPrivacy language={language} />
       <Group>
         {IS_MOBILE ? (
           <>

@@ -32,6 +32,8 @@ internal class SecureSecretStore(
         private val ALLOWED_NAMES = setOf(
             "geminiKey", "groqKey", "vertexSaJson", "openrouterKey", "mistralKey", "nvidiaKey",
             "tavilyKey", "keenableKey",
+            // Explicit speech-upload choices are encrypted separately from credentials.
+            "cloudAudioConsentGroq", "cloudAudioConsentGoogle", "cloudAudioProvider",
         )
     }
 

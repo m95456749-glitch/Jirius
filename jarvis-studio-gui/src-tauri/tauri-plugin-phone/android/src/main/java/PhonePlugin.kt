@@ -36,9 +36,12 @@ import androidx.activity.result.ActivityResult
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.documentfile.provider.DocumentFile
+import app.tauri.PermissionState
 import app.tauri.annotation.ActivityCallback
 import app.tauri.annotation.Command
 import app.tauri.annotation.InvokeArg
+import app.tauri.annotation.Permission
+import app.tauri.annotation.PermissionCallback
 import app.tauri.annotation.TauriPlugin
 import app.tauri.plugin.Invoke
 import app.tauri.plugin.JSArray
@@ -498,7 +501,7 @@ class GestureStartArgs {
     var confidence: Float = 0.8f
 }
 
-@TauriPlugin
+@TauriPlugin(permissions = [Permission(alias = "microphone", strings = [android.Manifest.permission.RECORD_AUDIO])])
 class PhonePlugin(private val activity: Activity) : Plugin(activity) {
 
     companion object {
@@ -1015,7 +1018,7 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
         GestureCameraService.takePhoto { ok, summary -> invoke.resolve(result(ok, summary)) }
     }
 
-    /** Explicit foreground permission gate for local conversation capture. */
+    /** Wait for Android's actual runtime permission result before recording. */
     @Command
     fun ensureMicrophonePermission(invoke: Invoke) {
         activity.runOnUiThread {
@@ -1023,17 +1026,24 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
                 == PackageManager.PERMISSION_GRANTED) {
                 invoke.resolve(result(true, "Microphone permission granted."))
             } else {
-                ActivityCompat.requestPermissions(activity, arrayOf(android.Manifest.permission.RECORD_AUDIO), 104)
-                invoke.resolve(result(false, "Grant microphone permission, then start voice conversation again."))
+                requestPermissionForAlias("microphone", invoke, "microphonePermissionResult")
             }
         }
+    }
+
+    @PermissionCallback
+    fun microphonePermissionResult(invoke: Invoke) {
+        val granted = ContextCompat.checkSelfPermission(activity, android.Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        // Tauri caches DENIED when Android reports no rationale. That can also
+        // follow a dismissed dialog, so do not claim permanent denial as a fact.
+        val mayBeBlocked = !granted && getPermissionState("microphone") == PermissionState.DENIED
+        invoke.resolve(result(granted, microphonePermissionSummary(granted, mayBeBlocked)))
     }
 
     @Command
     fun startWakeWord(invoke: Invoke) {
         if (androidx.core.content.ContextCompat.checkSelfPermission(activity, android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
-            androidx.core.app.ActivityCompat.requestPermissions(activity, arrayOf(android.Manifest.permission.RECORD_AUDIO), 101)
-            invoke.resolve(result(false, "Microphone permission required. Please grant it and try again."))
+            invoke.resolve(result(false, "اجازهٔ میکروفن لازم است؛ تنظیمات Android را بررسی کنید. Microphone permission is required; check Android settings."))
             return
         }
 

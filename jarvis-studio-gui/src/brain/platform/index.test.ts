@@ -6,7 +6,7 @@ const invokeMock = vi.hoisted(() => vi.fn());
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: invokeMock }));
 
-import { androidPlatform, formatNotifications, redactCodes } from "./index";
+import { androidPlatform, ensureMicrophonePermission, formatNotifications, redactCodes } from "./index";
 
 describe("Android durable cancellation polling", () => {
   beforeEach(() => {
@@ -32,6 +32,28 @@ describe("Android durable cancellation polling", () => {
       expected: { streamIndex: 6 }, observed: { streamIndex: 6 } };
     invokeMock.mockResolvedValueOnce({ ok: true, summary: "Volume is 40%.", verification });
     expect(await androidPlatform.system.setVolume(40)).toMatchObject({ ok: true, verification });
+  });
+});
+
+describe("microphone permission dialog (mock Android bridge)", () => {
+  beforeEach(() => {
+    invokeMock.mockReset();
+    Object.defineProperty(globalThis, "window", { configurable: true, value: { __TAURI_INTERNALS__: {} } });
+  });
+  afterEach(() => { vi.useRealTimers(); Reflect.deleteProperty(globalThis, "window"); });
+  it("shares one dialog and waits beyond the normal native-read timeout", async () => {
+    vi.useFakeTimers();
+    let complete!: (value: unknown) => void;
+    invokeMock.mockImplementation(() => new Promise(resolve => { complete = resolve; }));
+    const one = ensureMicrophonePermission();
+    const two = ensureMicrophonePermission();
+    expect(invokeMock).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(20_000);
+    complete({ ok: true, summary: "granted" });
+    await expect(one).resolves.toMatchObject({ ok: true });
+    await expect(two).resolves.toMatchObject({ ok: true });
+    invokeMock.mockResolvedValueOnce({ ok: false, summary: "denied" });
+    await expect(ensureMicrophonePermission()).resolves.toMatchObject({ ok: false, summary: "denied" });
   });
 });
 

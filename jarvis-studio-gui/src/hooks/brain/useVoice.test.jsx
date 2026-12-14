@@ -10,6 +10,10 @@ const mic = { done: null, noSpeechMs: undefined, starts: 0 };
 let wake = null; // the options useVoice hands the wake singleton
 let heard = ""; // what the recogniser writes for the next recording
 
+vi.mock("../../brain/platform/cloudAudioConsent", () => ({
+  requireCloudAudioReady: vi.fn(async () => "groq"),
+  CLOUD_AUDIO_SETTINGS_CHANGED: "arvo-cloud-audio-settings-changed",
+}));
 vi.mock("../../brain/platform", () => ({
   ensureMicrophonePermission: vi.fn(async () => ({ ok: true })),
   closeAssist: vi.fn(async () => false),
@@ -33,7 +37,8 @@ vi.mock("../../brain/platform/stt", async (actual) => ({
   ...(await actual()),
   transcribe: vi.fn(async () => heard),
   MicRecorder: class {
-    async start() {
+    async start(options) {
+      mic.onInterrupted = options?.onInterrupted;
       mic.starts += 1;
     }
     onSpeechEnd(done, noSpeechMs) {
@@ -41,8 +46,10 @@ vi.mock("../../brain/platform/stt", async (actual) => ({
       mic.noSpeechMs = noSpeechMs;
     }
     async stop() {
+      mic.stops = (mic.stops || 0) + 1;
       return new Blob(["audio"]);
     }
+    cancel() { mic.cancelled = true; }
   },
 }));
 
@@ -65,8 +72,9 @@ function App(input) {
 }
 
 beforeEach(async () => {
+  vi.stubGlobal("window", new EventTarget());
   vi.stubGlobal("document", new EventTarget()); // never "visible": no assistant polling
-  Object.assign(mic, { done: null, noSpeechMs: undefined, starts: 0 });
+  Object.assign(mic, { done: null, noSpeechMs: undefined, starts: 0, stops: 0, cancelled: false, onInterrupted: null });
   heard = "";
   sent = [];
   const voiceMarksRef = { current: null };
@@ -211,6 +219,52 @@ describe("explicit foreground voice conversation (mocked engines)", () => {
     expect(mic.starts).toBe(0);
     expect(voice.continuousVoice).toBe(false);
     expect(props.pushWarning).toHaveBeenCalledWith(expect.stringContaining("Grant permission"));
+  });
+  it("gates online recording on Android permission and handles denial", async () => {
+    vi.mocked(ensureMicrophonePermission).mockResolvedValueOnce({ ok: false, summary: "Denied; check app settings." });
+    await act(async () => voice.startContinuousVoice());
+    expect(mic.starts).toBe(0);
+    expect(props.pushWarning).toHaveBeenCalledWith(expect.stringContaining("check app settings"));
+  });
+  it("does not start after cancellation while the permission dialog is pending", async () => {
+    let resolve;
+    vi.mocked(ensureMicrophonePermission).mockImplementationOnce(() => new Promise((r) => { resolve = r; }));
+    let start;
+    await act(async () => { start = voice.startContinuousVoice(); });
+    expect(mic.starts).toBe(0);
+    await act(async () => voice.stopContinuousVoice());
+    await act(async () => { resolve({ ok: true }); await start; });
+    expect(mic.starts).toBe(0);
+    expect(props.sendMessage).not.toHaveBeenCalled();
+  });
+  it("opens online recording after permission is granted", async () => {
+    await act(async () => voice.startContinuousVoice());
+    expect(ensureMicrophonePermission).toHaveBeenCalled();
+    expect(mic.starts).toBe(1);
+  });
+  it("discards an active recording when cloud consent changes", async () => {
+    await act(async () => voice.startContinuousVoice());
+    await act(async () => window.dispatchEvent(new Event("arvo-cloud-audio-settings-changed")));
+    expect(mic.stops).toBe(1);
+    expect(props.sendMessage).not.toHaveBeenCalled();
+    expect(transcribe).not.toHaveBeenCalled();
+    expect(voice.continuousVoice).toBe(false);
+  });
+  it("stops without upload if the microphone track is interrupted", async () => {
+    await act(async () => voice.startContinuousVoice());
+    await act(async () => mic.onInterrupted());
+    expect(mic.cancelled).toBe(true);
+    expect(transcribe).not.toHaveBeenCalled();
+    expect(props.pushWarning).toHaveBeenCalledWith(expect.stringContaining("Microphone access stopped"));
+    expect(voice.continuousVoice).toBe(false);
+  });
+  it("discards tap-to-talk audio when the app is backgrounded", async () => {
+    await act(async () => voice.triggerListen());
+    Object.defineProperty(document, "visibilityState", { value: "hidden", configurable: true });
+    await act(async () => document.dispatchEvent(new Event("visibilitychange")));
+    expect(mic.stops).toBe(1);
+    expect(transcribe).not.toHaveBeenCalled();
+    expect(props.sendMessage).not.toHaveBeenCalled();
   });
   it("uses local Vosk for successive trial turns without a cloud STT key", async () => {
     vi.stubEnv("VITE_VOSK_OFFLINE", "1");
