@@ -181,6 +181,29 @@ jobs:
             exit 1
           fi
           tail -n 30 "$RUNNER_TEMP/arvo-debug-report/build.log"
+      - name: Stage ARM64 debug APK for early artifact upload
+        if: success()
+        shell: bash
+        run: |
+          set -euo pipefail
+          artifact_dir="$RUNNER_TEMP/arvo-debug-apk"
+          mkdir -p "$artifact_dir"
+          mapfile -t apks < <(find jarvis-studio-gui/src-tauri/gen/android/app/build/outputs/apk -type f -path '*/debug/*.apk' | sort)
+          if [[ "${#apks[@]}" -ne 1 ]]; then
+            echo "::warning::Expected one debug APK to stage, found ${#apks[@]}."
+            printf '%s\n' "${apks[@]}"
+            exit 0
+          fi
+          cp "${apks[0]}" "$artifact_dir/ARVO-experimental-system-tts-arm64.apk"
+          echo '::notice::Debug APK staged before post-build verification.'
+      - name: Upload signed debug APK
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ARVO-experimental-system-tts-arm64
+          path: ${{ runner.temp }}/arvo-debug-apk/ARVO-experimental-system-tts-arm64.apk
+          if-no-files-found: ignore
+          retention-days: 14
       - name: Verify launcher resources after the Tauri build
         run: |
           set -euo pipefail
@@ -201,6 +224,7 @@ jobs:
       - name: Verify debug signature, application ID and absence of optional voice in APK
         run: |
           set -euo pipefail
+          trap 'status=$?; printf "::error::Verification stopped at shell line %s (exit %s): %s\n" "$LINENO" "$status" "$BASH_COMMAND"; exit "$status"' ERR
           mapfile -t apks < <(find jarvis-studio-gui/src-tauri/gen/android/app/build/outputs/apk -type f -path '*/debug/*.apk' | sort)
           if [ "${#apks[@]}" -ne 1 ]; then
             echo "::error::Expected one debug APK, found ${#apks[@]}."
@@ -209,13 +233,19 @@ jobs:
           fi
           apk="${apks[0]}"
           analyzer=$(find "$ANDROID_HOME/cmdline-tools" -path '*/bin/apkanalyzer' | sort -V | tail -n 1)
-          test -x "$analyzer"
-          app_id=$("$analyzer" manifest application-id "$apk")
+          test -n "$analyzer" && test -x "$analyzer" || { echo '::error::Android SDK apkanalyzer is missing or not executable.'; exit 1; }
+          if ! app_id=$("$analyzer" manifest application-id "$apk"); then
+            echo '::error::apkanalyzer failed to read the APK application ID.'
+            exit 1
+          fi
           if [[ "$app_id" != 'com.arvo.app' ]]; then
             echo "::error::Expected application ID com.arvo.app, got '$app_id'."
             exit 1
           fi
-          debuggable=$("$analyzer" manifest debuggable "$apk")
+          if ! debuggable=$("$analyzer" manifest debuggable "$apk"); then
+            echo '::error::apkanalyzer failed to read the APK debuggable flag.'
+            exit 1
+          fi
           if [[ "$debuggable" != 'true' ]]; then
             echo "::error::Expected a debuggable APK, got '$debuggable'."
             exit 1
@@ -223,13 +253,29 @@ jobs:
           build_tools="$ANDROID_HOME/build-tools/35.0.0"
           python3 scripts/verify-arvo-apk-icons.py "$apk" "$build_tools/aapt" "$RUNNER_TEMP/arvo-debug-report/icon-verification"
           echo '::notice::Compiled manifest, adaptive layers and all 20 APK icon PNGs verified against the original artwork.'
-          unzip -Z1 "$apk" > "$RUNNER_TEMP/arvo-debug-report/apk-contents.txt"
+          if ! unzip -Z1 "$apk" > "$RUNNER_TEMP/arvo-debug-report/apk-contents.txt"; then
+            echo '::error::Could not list APK contents with unzip.'
+            exit 1
+          fi
           if grep -E '^(assets/tts-fa/|lib/[^/]+/libsherpa-onnx-jni\.so)' "$RUNNER_TEMP/arvo-debug-report/apk-contents.txt"; then
             echo '::error::Optional Persian voice unexpectedly present.'
             exit 1
           fi
-          python3 scripts/verify_arvo_android_apk.py "$apk" --source-assets jarvis-studio-gui/src-tauri/tauri-plugin-phone/android/src/main/assets --tauri-config jarvis-studio-gui/src-tauri/tauri.conf.json 2>&1 | tee "$RUNNER_TEMP/arvo-debug-report/apk-content-verification.txt"
-          grep -q '^lib/arm64-v8a/.*\.so$' "$RUNNER_TEMP/arvo-debug-report/apk-contents.txt"
+          verifier_log="$RUNNER_TEMP/arvo-debug-report/apk-content-verification.txt"
+          if ! python3 scripts/verify_arvo_android_apk.py "$apk" --source-assets jarvis-studio-gui/src-tauri/tauri-plugin-phone/android/src/main/assets --tauri-config jarvis-studio-gui/src-tauri/tauri.conf.json > "$verifier_log" 2>&1; then
+            cat "$verifier_log"
+            while IFS= read -r line; do
+              line=${line//%/%25}
+              line=${line//$'\r'/%0D}
+              printf '::error::%s\n' "$line"
+            done < "$verifier_log"
+            exit 1
+          fi
+          cat "$verifier_log"
+          if ! grep -q '^lib/arm64-v8a/.*\.so$' "$RUNNER_TEMP/arvo-debug-report/apk-contents.txt"; then
+            echo '::error::No ARM64 native library entry found in the APK file list.'
+            exit 1
+          fi
           if grep -E '^lib/(armeabi-v7a|x86|x86_64)/' "$RUNNER_TEMP/arvo-debug-report/apk-contents.txt"; then
             echo '::error::Unexpected non-ARM64 native library in the APK.'
             exit 1
@@ -245,19 +291,10 @@ jobs:
             exit 1
           fi
           grep -F 'Signer #1 certificate DN:' "$RUNNER_TEMP/arvo-debug-report/signature.txt"
-          mkdir -p "$RUNNER_TEMP/arvo-debug-apk"
-          cp "$apk" "$RUNNER_TEMP/arvo-debug-apk/ARVO-experimental-system-tts-arm64.apk"
           bytes=$(wc -c < "$apk" | tr -d '[:space:]')
           sha=$(sha256sum "$apk" | cut -d ' ' -f 1)
           printf 'Application ID: %s\nDebuggable: true\nABI: arm64-v8a\nAPK bytes: %s\nAPK SHA-256: %s\nBuilt-in Persian voice: absent; Android system TTS required\n' "$app_id" "$bytes" "$sha" | tee "$RUNNER_TEMP/arvo-debug-report/verification.txt"
           echo "::notice::Debug APK verified: app=$app_id ABI=arm64-v8a bytes=$bytes SHA-256=$sha"
-      - name: Upload signed debug APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: ARVO-experimental-system-tts-arm64
-          path: ${{ runner.temp }}/arvo-debug-apk/ARVO-experimental-system-tts-arm64.apk
-          if-no-files-found: error
-          retention-days: 14
       - name: Upload test and verification reports
         if: always()
         uses: actions/upload-artifact@v4
