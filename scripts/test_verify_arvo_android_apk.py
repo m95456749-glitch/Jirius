@@ -157,10 +157,38 @@ class VerifyArvoApkTests(unittest.TestCase):
         with open_fixture(entries) as apk, self.assertRaisesRegex(ApkVerificationError, "Sherpa/embedded-TTS"):
             verify_apk_zip(apk)
 
-    def test_rejects_sherpa_content_under_an_unrelated_library_name(self) -> None:
-        entries = {**BASE_ENTRIES, "lib/arm64-v8a/libplugin.so": arm64_elf() + b"sherpa fixture"}
-        with open_fixture(entries) as apk, self.assertRaisesRegex(ApkVerificationError, "Sherpa code marker"):
-            verify_apk_zip(apk)
+    def test_allows_frontend_markers_embedded_in_the_main_native_library(self) -> None:
+        entries = {
+            path: contents
+            for path, contents in BASE_ENTRIES.items()
+            if not path.startswith("assets/web/")
+        }
+        entries["lib/arm64-v8a/libjirius_studio_gui_lib.so"] = (
+            arm64_elf() + b"frontend references to sherpa and vosk are not native payloads"
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            dist = Path(directory) / "dist"
+            (dist / "assets").mkdir(parents=True)
+            (dist / "index.html").write_bytes(BASE_ENTRIES["assets/web/index.html"])
+            (dist / "assets" / "index-test.js").write_bytes(BASE_ENTRIES["assets/web/app.js"])
+            with open_fixture(entries) as apk:
+                verify_apk_zip(apk, web_assets=dist)
+
+    def test_rejects_missing_provider_route_in_tauri_frontend_dist(self) -> None:
+        entries = {
+            path: contents
+            for path, contents in BASE_ENTRIES.items()
+            if not path.startswith("assets/web/")
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            dist = Path(directory) / "dist"
+            dist.mkdir()
+            (dist / "index.html").write_bytes(b"<html></html>")
+            (dist / "app.js").write_bytes(b"Gemini only")
+            with open_fixture(entries) as apk, self.assertRaisesRegex(
+                ApkVerificationError, "required online provider route missing"
+            ):
+                verify_apk_zip(apk, web_assets=dist)
 
     def test_rejects_sherpa_classes_in_dex(self) -> None:
         entries = {**BASE_ENTRIES, "classes.dex": b"Lcom/k2fsa/sherpa/onnx/OfflineTts;"}

@@ -179,7 +179,11 @@ def _member_contains_embedded_secret(apk: zipfile.ZipFile, member_info: zipfile.
     return False
 
 
-def verify_apk_zip(apk: zipfile.ZipFile, source_assets: Path | None = None) -> None:
+def verify_apk_zip(
+    apk: zipfile.ZipFile,
+    source_assets: Path | None = None,
+    web_assets: Path | None = None,
+) -> None:
     """Raise unless an open ZIP meets the content contract; optionally byte-compare models."""
     try:
         corrupt_member = apk.testzip()
@@ -235,12 +239,6 @@ def verify_apk_zip(apk: zipfile.ZipFile, source_assets: Path | None = None) -> N
         issue = _arm64_elf_issue(body)
         if issue:
             errors.append(f"ARM64 library content is invalid at {path!r}: {issue}")
-        lowered = body.lower()
-        if b"sherpa" in lowered:
-            errors.append(f"Sherpa code marker found in native library content: {path!r}")
-        if b"vosk" in lowered:
-            errors.append(f"Vosk code marker found in native library content: {path!r}")
-
     has_onnx_runtime = any(
         abi == "arm64-v8a" and "onnxruntime" in PurePosixPath(path).name.casefold()
         for path, abi in native_members
@@ -286,12 +284,37 @@ def verify_apk_zip(apk: zipfile.ZipFile, source_assets: Path | None = None) -> N
         path for path in names
         if PurePosixPath(path).suffix.casefold() in WEB_ASSET_SUFFIXES
     )
-    if not web_paths:
-        errors.append("no bundled HTML/JavaScript assets found to verify online voice routes")
-    web_bodies = {path: _read_member(apk, path) for path in web_paths}
+    if web_paths:
+        # Some Tauri Android builds keep frontend files as ordinary APK members.
+        web_bodies = {path: _read_member(apk, path) for path in web_paths}
+    elif web_assets is not None:
+        # Other Tauri Android builds compile the frontend into the Rust library,
+        # so the APK ZIP has no standalone .html/.js members. Verify the exact
+        # frontendDist consumed by `tauri android build` instead of treating that
+        # packaging layout as a missing-asset failure.
+        if not web_assets.is_dir():
+            errors.append(f"Tauri frontend distribution is missing: {web_assets}")
+            web_bodies = {}
+        else:
+            dist_paths = sorted(
+                path for path in web_assets.rglob("*")
+                if path.is_file() and path.suffix.casefold() in WEB_ASSET_SUFFIXES
+            )
+            if not dist_paths:
+                errors.append(f"no HTML/JavaScript assets found in Tauri frontend distribution: {web_assets}")
+            web_bodies = {}
+            for path in dist_paths:
+                try:
+                    web_bodies[path.as_posix()] = path.read_bytes()
+                except OSError as exc:
+                    errors.append(f"could not read Tauri frontend asset {path}: {exc}")
+    else:
+        errors.append("no standalone APK HTML/JavaScript assets; pass --web-assets for Tauri's frontendDist")
+        web_bodies = {}
+
     for label, marker in REQUIRED_WEB_MARKERS.items():
         if not any(marker.lower() in body.lower() for body in web_bodies.values()):
-            errors.append(f"required online provider route missing from bundled web assets: {label}")
+            errors.append(f"required online provider route missing from verified frontend assets: {label}")
 
     for member_info in apk.infolist():
         if not member_info.is_dir() and _member_contains_embedded_secret(apk, member_info):
@@ -328,12 +351,16 @@ def verify_tauri_config(path: Path) -> None:
         )
 
 
-def verify_apk_file(path: Path, source_assets: Path | None = None) -> None:
+def verify_apk_file(
+    path: Path,
+    source_assets: Path | None = None,
+    web_assets: Path | None = None,
+) -> None:
     if not path.is_file():
         raise ApkVerificationError(f"APK file does not exist: {path}")
     try:
         with zipfile.ZipFile(path, "r") as apk:
-            verify_apk_zip(apk, source_assets)
+            verify_apk_zip(apk, source_assets, web_assets)
     except zipfile.BadZipFile as exc:
         raise ApkVerificationError(f"not a valid APK ZIP: {exc}") from exc
 
@@ -346,6 +373,10 @@ def main(argv: list[str] | None = None) -> int:
         help="compare packaged wake/gesture assets byte-for-byte with this source assets directory",
     )
     parser.add_argument(
+        "--web-assets", type=Path,
+        help="verify provider routes in this Tauri frontendDist when the APK embeds it in native code",
+    )
+    parser.add_argument(
         "--tauri-config", type=Path,
         help="verify the source Tauri connect-src host allowlist (can be used without an APK)",
     )
@@ -355,7 +386,7 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         if args.apk is not None:
-            verify_apk_file(args.apk, args.source_assets)
+            verify_apk_file(args.apk, args.source_assets, args.web_assets)
         if args.tauri_config is not None:
             verify_tauri_config(args.tauri_config)
     except (ApkVerificationError, OSError) as exc:
@@ -365,11 +396,14 @@ def main(argv: list[str] | None = None) -> int:
     if args.apk is not None:
         print(
             "PASS: APK content has ARM64 ELF libraries, ONNX Runtime and required "
-            "wake/gesture assets; Android System TTS and Groq/Google routes are present; "
-            "no Vosk/Sherpa payload or recognized embedded credential was found."
+            "wake/gesture assets; Android System TTS and required Groq/Google routes "
+            "were verified; no Vosk model, Sherpa file payload, optional-engine DEX class "
+            "or recognized embedded credential was found."
         )
         if args.source_assets is not None:
             print("PASS: packaged wake/gesture asset bytes match the repository source files.")
+        if args.web_assets is not None:
+            print("NOTE: if Tauri embeds frontend files in the Android native library, route markers were verified against the supplied frontendDist.")
         print("NOTE: package ID, debuggable flag and APK signature must still be checked with Android SDK tools.")
     if args.tauri_config is not None:
         print("PASS: Tauri connect-src includes Groq, Google Speech and Gemini API hosts.")
