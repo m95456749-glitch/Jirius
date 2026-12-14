@@ -285,12 +285,12 @@ jobs:
             echo '::error::apksigner rejected the APK signature.'
             exit 1
           fi
-          if ! grep -Eq '^Signer #1 certificate DN: CN=Android Debug(,|$)' "$RUNNER_TEMP/arvo-debug-report/signature.txt"; then
+          if ! grep -Eq '^(Signer #1 certificate DN:|V[123] Signer: certificate DN:).*CN=Android Debug(,|$)' "$RUNNER_TEMP/arvo-debug-report/signature.txt"; then
             echo '::error::The APK is not signed with the Android debug certificate.'
             cat "$RUNNER_TEMP/arvo-debug-report/signature.txt"
             exit 1
           fi
-          grep -F 'Signer #1 certificate DN:' "$RUNNER_TEMP/arvo-debug-report/signature.txt"
+          grep -E '^(Signer #1 certificate DN:|V[123] Signer: certificate DN:).*CN=Android Debug(,|$)' "$RUNNER_TEMP/arvo-debug-report/signature.txt"
           bytes=$(wc -c < "$apk" | tr -d '[:space:]')
           sha=$(sha256sum "$apk" | cut -d ' ' -f 1)
           printf 'Application ID: %s\nDebuggable: true\nABI: arm64-v8a\nAPK bytes: %s\nAPK SHA-256: %s\nBuilt-in Persian voice: absent; Android system TTS required\n' "$app_id" "$bytes" "$sha" | tee "$RUNNER_TEMP/arvo-debug-report/verification.txt"
