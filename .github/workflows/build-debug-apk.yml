@@ -99,7 +99,8 @@ jobs:
           tail -n 30 "$RUNNER_TEMP/arvo-debug-report/kotlin-tests.log"
       - name: Verify debug signature, application ID and voice in APK
         run: |
-          set -euo pipefail
+          set -Eeuo pipefail
+          trap 'printf "::error::Debug APK verification failed at line %s: %s\n" "$LINENO" "$BASH_COMMAND"' ERR
           mapfile -t apks < <(find jarvis-studio-gui/src-tauri/gen/android/app/build/outputs/apk -type f -path '*/debug/*.apk' | sort)
           if [ "${#apks[@]}" -ne 1 ]; then
             echo "::error::Expected one debug APK, found ${#apks[@]}."
@@ -117,7 +118,7 @@ jobs:
           echo '::notice::Compiled manifest, adaptive layers and all 20 APK icon PNGs verified against the original artwork.'
           unzip -Z1 "$apk" > "$RUNNER_TEMP/arvo-debug-report/apk-contents.txt"
           for entry in assets/tts-fa/model.onnx assets/tts-fa/tokens.txt assets/tts-fa/VERSION assets/tts-fa/espeak-ng-data/phondata assets/tts-fa/espeak-ng-data/phonindex assets/tts-fa/espeak-ng-data/phontab assets/tts-fa/espeak-ng-data/intonations assets/tts-fa/espeak-ng-data/fa_dict assets/tts-fa/espeak-ng-data/en_dict assets/tts-fa/espeak-ng-data/lang/ira/fa assets/tts-fa/espeak-ng-data/lang/gmw/en lib/arm64-v8a/libsherpa-onnx-jni.so; do
-            grep -Fx "$entry" "$RUNNER_TEMP/arvo-debug-report/apk-contents.txt"
+            grep -Fx "$entry" "$RUNNER_TEMP/arvo-debug-report/apk-contents.txt" || { echo "::error::Required packaged voice asset missing: $entry"; exit 1; }
           done
           if grep -E '^lib/(armeabi-v7a|x86|x86_64)/' "$RUNNER_TEMP/arvo-debug-report/apk-contents.txt"; then
             echo '::error::Unexpected non-ARM64 native library in the APK.'
