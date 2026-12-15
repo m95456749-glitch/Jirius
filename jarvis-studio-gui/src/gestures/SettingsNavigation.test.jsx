@@ -85,9 +85,10 @@ it("finds the Activities entry using camera, practice and motion", async () => {
   await act(async () => view.unmount());
 });
 
-it("shows five everyday pages on the phone and folds the rest under Advanced", async () => {
+it("shows six everyday pages on the phone and folds the rest under Advanced", async () => {
   const view = await render("voice");
   expect(navButtons(view).map(titleOf)).toEqual([
+    "Language",
     "Voice",
     "API Keys",
     "Intelligence",

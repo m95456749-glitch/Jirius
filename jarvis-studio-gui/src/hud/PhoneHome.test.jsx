@@ -1,5 +1,5 @@
 import { act, create } from "react-test-renderer";
-import { expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 vi.mock("../hooks/useAssistant", () => ({ IS_MOBILE: true }));
 vi.mock("../components/ResponseRenderer", () => ({ default: ({ text }) => <span>{text}</span> }));
 vi.mock("../components/Sheet", () => ({
@@ -7,6 +7,11 @@ vi.mock("../components/Sheet", () => ({
 }));
 import PhoneHome, { Composer } from "./PhoneHome";
 import { weatherLine } from "./homeData";
+
+import { getLanguage, setLanguage } from "../i18n";
+let previousLanguage;
+beforeEach(() => { previousLanguage = getLanguage(); setLanguage("en"); });
+afterEach(() => setLanguage(previousLanguage));
 
 const text = (view) => JSON.stringify(view.toJSON());
 function FakeOrb({ onClick, label }) {
