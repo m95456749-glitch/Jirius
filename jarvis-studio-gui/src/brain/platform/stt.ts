@@ -313,7 +313,10 @@ export async function transcribeWithGroq(
       void res.body?.cancel().catch(() => {});
       throw new Error(res.status === 403 ? connectionMessage : `خطای تبدیل صوت Groq: HTTP ${res.status}`);
     }
-    const json = (await res.json()) as { text?: string } | null;
+    const json = (await res.json().catch((error: unknown) => {
+      if (uploadSignal.aborted) throw new DOMException("Cancelled", "AbortError");
+      throw new Error(connectionMessage, { cause: error });
+    })) as { text?: string } | null;
     if (settled || uploadSignal.aborted) throw new DOMException("Cancelled", "AbortError");
     return typeof json?.text === "string" ? json.text.trim() : "";
   });

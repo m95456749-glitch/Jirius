@@ -411,3 +411,20 @@ describe("bounded Groq audio upload", () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 });
+
+
+it("reports Persian connection guidance when the response body is cut off", async () => {
+  vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, json: async () => { throw new TypeError("connection terminated"); } })));
+  await expect(transcribeWithGroq(new Blob(["voice"]), "key", "", "fa")).rejects.toThrow("اتصال فیلترشکن به سرور Groq");
+});
+
+it("uses a real multipart boundary rather than a bare Content-Type", async () => {
+  const request = vi.fn(async (url: string, init: RequestInit) => {
+    const encoded = new Request(url, init);
+    expect(encoded.headers.get("Content-Type")).toMatch(/^multipart\/form-data; boundary=.+/);
+    expect(encoded.headers.get("Accept")).toBe("application/json");
+    return new Response(JSON.stringify({ text: "سلام" }));
+  });
+  vi.stubGlobal("fetch", request);
+  expect(await transcribeWithGroq(new Blob(["voice"]), "key", "", "fa")).toBe("سلام");
+});
