@@ -29,3 +29,6 @@
 # JNA binds Vosk native symbols by interface and field name.
 -keep class org.vosk.** { *; }
 -keep class com.sun.jna.** { *; }
+# JNA's optional desktop AWT helpers are unreachable on Android. Same exclusion
+# as the upstream vosk-android-demo; do not suppress missing Vosk/JNA classes.
+-dontwarn java.awt.**
