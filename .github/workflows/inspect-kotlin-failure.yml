@@ -29,6 +29,12 @@ jobs:
           import sys
           from pathlib import Path
           root = Path(sys.argv[1])
+          for file in root.rglob('apk-contents.txt'):
+              lines = file.read_text().splitlines()
+              matches = [line for line in lines if 'janam' in line or line.endswith('.wav') or line.startswith('res/raw')]
+              print('::notice::RAW_RESOURCE_DIAGNOSTIC=' + ' | '.join(matches)[:3000])
+          for file in root.rglob('janam-sha256.txt'):
+              print('::notice::JANAM_HASH=' + file.read_text().strip())
           for file in root.rglob('kotlin-tests.log'):
               lines = file.read_text().splitlines()
               for i, line in enumerate(lines):
