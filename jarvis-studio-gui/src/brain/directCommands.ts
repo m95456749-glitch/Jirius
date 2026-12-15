@@ -7,7 +7,7 @@
  */
 
 import { coreCall } from "./core";
-import { persianToEnglishCommand } from "./persianCommands";
+import { persianDeviceCommand, persianToEnglishCommand } from "./persianCommands";
 import type { Phrasing } from "./learnedPhrasings";
 import type { ResultStatus } from "./results";
 import type { ToolCall, ToolResult } from "./types";
@@ -30,6 +30,8 @@ export function directCommand(
   text: string,
   { tv = false, learned = [] }: DirectOptions = {},
 ): ToolCall | undefined {
+  const relativeDevice = persianDeviceCommand(text);
+  if (relativeDevice) return relativeDevice;
   const direct = coreCall<ToolCall | null>("language.direct_command", text, tv, learned);
   if (direct) return direct;
   // NEX: a Persian request gets one more chance, translated to the English command it

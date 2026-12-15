@@ -164,6 +164,8 @@ internal object DirectActions {
                     else res(false, "Android did not change the microphone mute state.")
                 }
                 "brightness" -> brightness(act, a.value)
+                "brightness_up" -> stepBrightness(act, true, a.value)
+                "brightness_down" -> stepBrightness(act, false, a.value)
                 "auto_rotate_on" -> autoRotate(act, true)
                 "auto_rotate_off" -> autoRotate(act, false)
                 "lock_screen" -> lockScreen()
@@ -372,6 +374,12 @@ internal object DirectActions {
 
     // ponytail: linear 0-100 → 0-255. Phones map that number through their own
     // brightness curve, so "50%" won't look like half on every device.
+    private fun stepBrightness(act: Activity, increase: Boolean, value: Int): JSObject {
+        if (!Settings.System.canWrite(act)) return needsWriteSettings(act)
+        val current = Settings.System.getInt(act.contentResolver, Settings.System.SCREEN_BRIGHTNESS, 128)
+        return brightness(act, DeviceBrightness.step(current, increase, value))
+    }
+
     private fun brightness(ctx: Context, value: Int): JSObject {
         if (!Settings.System.canWrite(ctx)) return needsWriteSettings(ctx)
         val cr = ctx.contentResolver

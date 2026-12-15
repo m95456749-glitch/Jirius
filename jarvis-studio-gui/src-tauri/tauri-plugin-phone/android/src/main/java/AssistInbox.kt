@@ -8,7 +8,6 @@ import android.content.Intent
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
 import android.os.Build
-import android.os.PowerManager
 import android.os.SystemClock
 import android.view.View
 import android.view.ViewGroup
@@ -66,7 +65,7 @@ object AssistInbox {
     /**
      * "Hey Jarvis" heard while NEX is off screen: bring it up as the sheet. JS's own
      * wake handling then takes the command and answers; the WebView, paused about a
-     * minute after NEX left the screen, resumes with it. Not on a locked or dark
+     * minute after NEX left the screen, resumes with it. Never bypass a locked
      * screen, and not while a phone task drives another app: there the wake runs unseen,
      * as before. Process-local, so no other app can open NEX listening this way.
      * Android allows the start from the background while app control (the accessibility
@@ -75,7 +74,6 @@ object AssistInbox {
     fun surfaceForWake(context: Context) {
         if (shown || NativeOperator.isRunning()) return
         if (context.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked != false) return
-        if (context.getSystemService(PowerManager::class.java)?.isInteractive != true) return
         val launch = context.packageManager.getLaunchIntentForPackage(context.packageName) ?: return
         markWake(SystemClock.elapsedRealtime())
         try {

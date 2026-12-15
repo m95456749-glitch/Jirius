@@ -9,6 +9,7 @@ export default defineConfig({ test: { include: [
   'src/brain/platform/geminiTtsConsent.test.ts',
   'src/brain/providers/streaming.test.ts',
   'src/brain/providers/textStream.test.ts',
+  'src/brain/providers/brainAvailability.test.ts',
   'src/brain/tts/sentenceBuffer.test.ts',
   'src/brain/persianCommands.test.ts',
   'src/brain/formatting.test.ts',

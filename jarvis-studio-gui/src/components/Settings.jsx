@@ -963,6 +963,7 @@ export default function Settings({
 
   const mobileModelsPage = (
     <>
+      <p className="sp-hint">{t("Groq: select llama-3.3-70b-versatile when listed for your key. Google Gemini uses its own API key. DeepSeek-family models can use the existing OpenRouter API route when a free, tool-capable model is listed. Availability, speed and free quotas are not guaranteed; no paid model is enabled automatically.")}</p>
       <Group title={t("Provider")}>
         <Field
           hint={

@@ -25,6 +25,8 @@ export const DEVICE_ACTIONS = [
   "volume_down",
   "mute",
   "brightness",
+  "brightness_up",
+  "brightness_down",
   "auto_rotate_on",
   "auto_rotate_off",
   "lock_screen",
@@ -89,7 +91,7 @@ export const PHONE_TOOLS: ToolDef[] = [
     params: {
       action: str("What to do.", DEVICE_ACTIONS),
       value: int(
-        "brightness: 0-100, or -1 for auto-brightness. volume_up/volume_down: how many " +
+        "brightness: 0-100, or -1 for auto-brightness. brightness_up/brightness_down: relative percentage steps (default 10), based on the actual phone setting. volume_up/volume_down: how many " +
           "steps (default 1). Otherwise omit.",
         -1,
         100,

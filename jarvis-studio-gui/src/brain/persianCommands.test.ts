@@ -1,7 +1,17 @@
 import { describe, expect, it } from "vitest";
-import { persianToEnglishCommand } from "./persianCommands";
+import { persianDeviceCommand, persianToEnglishCommand } from "./persianCommands";
 
 describe("persianToEnglishCommand", () => {
+  it("maps colloquial light, screen brightness and lock commands conservatively", () => {
+    expect(persianToEnglishCommand("چراغ‌قوه رو بزن")).toBe("turn on the flashlight");
+    expect(persianToEnglishCommand("گوشی رو قفل کن")).toBe("lock the phone");
+    expect(persianToEnglishCommand("برنامه اینستاگرام رو باز کن")).toBe("open instagram");
+    expect(persianDeviceCommand("نور صفحه رو کم کن")).toMatchObject({ name: "device_control", args: { action: "brightness_down", value: 10 } });
+    expect(persianDeviceCommand("روشنایی صفحه رو زیاد کن")).toMatchObject({ name: "device_control", args: { action: "brightness_up" } });
+    expect(persianDeviceCommand("نور صفحه رو کم نکن")).toBeUndefined();
+    expect(persianDeviceCommand("اگه شب شد نور صفحه رو کم کن")).toBeUndefined();
+  });
+
   it("normalizes everyday spoken device and app commands without a model round", () => {
     expect(persianToEnglishCommand("چراغ‌قوه رو روشن کن")).toBe("turn on the flashlight");
     expect(persianToEnglishCommand("صدا رو کم کن")).toBe("turn the volume down");

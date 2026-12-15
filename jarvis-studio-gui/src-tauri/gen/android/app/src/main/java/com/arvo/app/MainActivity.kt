@@ -3,6 +3,8 @@ package com.arvo.app
 import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
+import android.os.Build
+import android.view.WindowManager
 import android.webkit.WebView
 import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
@@ -21,7 +23,19 @@ class MainActivity : TauriActivity() {
     super.onCreate(savedInstanceState)
     RoutineAlarms.takeTap(intent)
     ShareInbox.take(intent)
-    if (AssistInbox.take(this, intent) || AssistInbox.takeWake()) AssistInbox.setCompact(this, true)
+    if (AssistInbox.take(this, intent) || takeWakeAndLightScreen()) AssistInbox.setCompact(this, true)
+  }
+
+  // Called only for a fresh process-local wake marker. Do not dismiss the keyguard
+  // or display private conversation over it. Android may still deny background starts.
+  private fun takeWakeAndLightScreen(): Boolean {
+    if (!AssistInbox.takeWake()) return false
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) setTurnScreenOn(true)
+    else {
+      @Suppress("DEPRECATION")
+      window.addFlags(WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON)
+    }
+    return true
   }
 
   // A routine notification's tap is taken here, not in PhonePlugin: Tauri registers its
@@ -33,7 +47,7 @@ class MainActivity : TauriActivity() {
     RoutineAlarms.takeTap(intent)
     ShareInbox.take(intent)
     // The assistant gesture, or "Hey Jarvis" said over another app (WakeWordService).
-    if (AssistInbox.take(this, intent) || AssistInbox.takeWake()) AssistInbox.setCompact(this, true)
+    if (AssistInbox.take(this, intent) || takeWakeAndLightScreen()) AssistInbox.setCompact(this, true)
   }
 
   // wry paints its configured background on the WebView right after this hook: repaint
@@ -62,6 +76,11 @@ class MainActivity : TauriActivity() {
 
   override fun onStop() {
     super.onStop()
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) setTurnScreenOn(false)
+    else {
+      @Suppress("DEPRECATION")
+      window.clearFlags(WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON)
+    }
     AssistInbox.shown = false
     AssistInbox.setCompact(this, false)
   }

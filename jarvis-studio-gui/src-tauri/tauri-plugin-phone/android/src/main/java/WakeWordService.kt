@@ -214,6 +214,24 @@ class WakeWordService : Service() {
         }
     }
 
+    // A microphone FGS does not itself keep the CPU awake when the display sleeps.
+    // Timed, non-reference-counted lease: renewed only by the existing 8-minute
+    // listener watchdog, released during TTS pause and on service destruction.
+    private val listeningWakeLock by lazy {
+        (getSystemService(Context.POWER_SERVICE) as android.os.PowerManager)
+            .newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "$packageName:wake-listener")
+            .apply { setReferenceCounted(false) }
+    }
+    private fun renewListeningPower() {
+        if (manager == null || pausedForSpeech) return
+        try { listeningWakeLock.acquire(RECYCLE_INTERVAL_MS + 60_000L) }
+        catch (error: RuntimeException) { android.util.Log.w(TAG, "Listener CPU lease unavailable", error) }
+    }
+    private fun releaseListeningPower() {
+        try { if (listeningWakeLock.isHeld) listeningWakeLock.release() }
+        catch (_: RuntimeException) { }
+    }
+
     private var manager: WakeWordManager? = null
     @Volatile private var pausedForSpeech = false
     private val recycleHandler = android.os.Handler(android.os.Looper.getMainLooper())
@@ -232,6 +250,12 @@ class WakeWordService : Service() {
             pendingWakeSeq.set(seq)
             playWakeCue(applicationContext)
             AssistInbox.surfaceForWake(applicationContext)
+            // If Android/keyguard prevents automatic surfacing, keep a user-tappable
+            // pending-command notification instead of silently losing the wake.
+            try {
+                (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager)
+                    .notify(NOTIF_ID, buildNotification())
+            } catch (_: RuntimeException) { }
             onDetected?.invoke()
         },
         // Arrives once the command after its detection has ended (or the engine stops), for
@@ -248,6 +272,7 @@ class WakeWordService : Service() {
     )
 
     private fun scheduleRecycle() {
+        renewListeningPower()
         recycleHandler.removeCallbacks(recycleRunnable)
         recycleHandler.postDelayed(recycleRunnable, RECYCLE_INTERVAL_MS)
     }
@@ -255,6 +280,7 @@ class WakeWordService : Service() {
     private fun pauseForSpeechInternal() {
         if (pausedForSpeech) return
         pausedForSpeech = true
+        releaseListeningPower()
         recycleHandler.removeCallbacks(recycleRunnable)
         manager?.release()
         manager = null
@@ -290,6 +316,7 @@ class WakeWordService : Service() {
     private fun recycleEngine() {
         if (manager == null) return // already torn down (stopping) — nothing to do
         if (manager?.capturing == true) {
+            renewListeningPower()
             recycleHandler.postDelayed(recycleRunnable, 5_000L)
             return
         }
@@ -400,9 +427,11 @@ class WakeWordService : Service() {
         }
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(applicationInfo.icon)
-            .setContentTitle(if (paused) "NEX is speaking" else "NEX is listening")
+            .setContentTitle(if (paused) "NEX is speaking" else if (pendingWakeSeq.get() != 0) "NEX heard you — tap to continue" else "NEX is listening")
             .setContentText(if (paused) "Microphone paused during speech — tap Stop to turn wake word off" else "Say “Hey Jarvis” any time — tap Stop to turn this off")
             .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setSilent(true)
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .apply { if (contentPending != null) setContentIntent(contentPending) }
             .addAction(0, "Stop", stopPending)
@@ -424,6 +453,7 @@ class WakeWordService : Service() {
     override fun onDestroy() {
         android.util.Log.i(TAG, "onDestroy")
         recycleHandler.removeCallbacks(recycleRunnable)
+        releaseListeningPower()
         manager?.release()
         manager = null
         clearPendingWake() // release() can flush a final pre-roll; never replay it after shutdown

@@ -1,0 +1,45 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+const java = 'jarvis-studio-gui/src-tauri/tauri-plugin-phone/android/src/main/java/';
+const service = readFileSync(java + 'WakeWordService.kt', 'utf8');
+const manifest = readFileSync('jarvis-studio-gui/src-tauri/tauri-plugin-phone/android/src/main/AndroidManifest.xml', 'utf8');
+
+// Source contracts only: Android background-launch/OEM behavior still needs device testing.
+test('wake listener stays a visible microphone FGS across task removal, with an explicit Stop', () => {
+  assert.match(manifest, /android.permission.FOREGROUND_SERVICE_MICROPHONE/);
+  assert.match(manifest, /android.permission.WAKE_LOCK/);
+  assert.match(manifest, /android:name="com.jarvis.phone.WakeWordService"[\s\S]*?android:stopWithTask="false"/);
+  assert.match(service, /ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE/);
+  assert.match(service, /\.setOnlyAlertOnce\(true\)/);
+  assert.match(service, /\.setSilent\(true\)/);
+  assert.match(service, /\.addAction\(0, "Stop", stopPending\)/);
+  assert.doesNotMatch(service, /return START_STICKY\b/);
+});
+test('screen-off CPU lease is timed and released during speech and service destruction', () => {
+  assert.match(service, /PARTIAL_WAKE_LOCK/);
+  assert.match(service, /setReferenceCounted\(false\)/);
+  assert.match(service, /acquire\(RECYCLE_INTERVAL_MS \+ 60_000L\)/);
+  assert.match(service, /private fun pauseForSpeechInternal\(\)[\s\S]*?releaseListeningPower\(\)/);
+  assert.match(service, /override fun onDestroy\(\)[\s\S]*?releaseListeningPower\(\)/);
+  assert.match(service, /private fun scheduleRecycle\(\) \{\s*renewListeningPower\(\)/);
+});
+test('cue happens locally before UI callback and never dismisses secure keyguard', () => {
+  const detected = service.slice(service.indexOf('onDetected = { _ ->'), service.indexOf('// Arrives once the command'));
+  assert.ok(detected.indexOf('playWakeCue(') < detected.indexOf('AssistInbox.surfaceForWake('));
+  assert.ok(detected.indexOf('playWakeCue(') < detected.indexOf('onDetected?.invoke()'));
+  assert.match(service, /ToneGenerator\.TONE_PROP_BEEP/);
+  const inbox = readFileSync(java + 'AssistInbox.kt', 'utf8');
+  assert.match(inbox, /isKeyguardLocked != false\) return/);
+  const activity = readFileSync('jarvis-studio-gui/src-tauri/gen/android/app/src/main/java/com/arvo/app/MainActivity.kt', 'utf8');
+  assert.match(activity, /setTurnScreenOn\(true\)/);
+  assert.match(activity, /setTurnScreenOn\(false\)/);
+  assert.doesNotMatch(activity, /requestDismissKeyguard|setShowWhenLocked\(true\)/);
+});
+test('every advertised device action has a native branch', () => {
+  const phone = readFileSync('jarvis-studio-gui/src/brain/tools/definitions/phone.ts', 'utf8');
+  const actions = [...phone.split('export const DEVICE_ACTIONS = [')[1].split(']')[0].matchAll(/"([a-z_]+)"/g)].map(m => m[1]);
+  const native = readFileSync(java + 'DirectActions.kt', 'utf8');
+  const handled = new Set([...native.matchAll(/^\s*"([a-z_]+)" ->/gm)].map(m => m[1]));
+  assert.deepEqual(actions.filter(action => !handled.has(action)), []);
+});

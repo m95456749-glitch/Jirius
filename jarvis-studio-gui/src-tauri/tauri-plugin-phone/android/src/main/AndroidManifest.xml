@@ -52,6 +52,8 @@
          WakeWordService.playWakeCue) — a normal permission, auto-granted, but still
          requires this manifest declaration or Vibrator calls silently no-op. -->
     <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- Only held while the user-enabled microphone foreground listener runs. -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
 
     <!-- One-step actions (DirectActions.kt). Each is asked for on first use, never at
          install, and every send or call is approved by the user first (dispatch.ts).

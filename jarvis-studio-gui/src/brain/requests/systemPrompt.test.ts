@@ -28,6 +28,9 @@ describe("buildSystemPrompt", () => {
     }
     expect(prompt).toContain("نه تأیید ادعای نادرست یا موافقت خودکار");
     expect(prompt).toContain("مشاور تیزبین");
+    expect(prompt).toContain("استعاره، کنایه");
+    expect(prompt).toContain("زنجیرهٔ فکر درونی را روایت نکن");
+    expect(prompt).toContain("brightness_up/brightness_down");
     expect(prompt).toContain("فصیح، روشن و خوش‌آهنگ");
     expect(prompt).toContain("هر جمله اطلاعات یا بینش تازه بدهد");
     expect(prompt).toContain("عمق را با دقت و بینش نشان بده");

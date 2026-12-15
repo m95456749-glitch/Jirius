@@ -11,6 +11,8 @@
  * lock and app-opening. Names (contacts, free-form apps) stay with the model.
  */
 
+import type { ToolCall } from "./types";
+
 /** Persian → English units the core's timer reads. */
 const UNITS: Record<string, string> = {
   ثانیه: "second",
@@ -116,6 +118,11 @@ const RULES: Rule[] = [
     to: () => "turn off the flashlight",
   },
 
+  {
+    re: /^(?:لطفا\s+)?(?:چراغ\s*قوه|فلش)\s*(?:(?:را|رو)\s+)?بزن$/,
+    to: () => "turn on the flashlight",
+  },
+
   // ── do not disturb / silent ──
   {
     re: /^(?:لطفا\s+)?(?:مزاحمت|دی\s*ان\s*دی)\s*(?:را\s+)?روشن\s*(?:کن|کنید|شود)?$/,
@@ -136,7 +143,7 @@ const RULES: Rule[] = [
 
   // ── lock ──
   {
-    re: /^(?:لطفا\s+)?(?:گوشی|تلفن|موبایل|صفحه)\s*(?:را\s+)?قفل\s*(?:کن|کنید)?$/,
+    re: /^(?:لطفا\s+)?(?:گوشی|تلفن|موبایل|صفحه)\s*(?:(?:را|رو)\s+)?قفل\s*(?:کن|کنید)?$/,
     to: () => "lock the phone",
   },
 
@@ -202,6 +209,14 @@ function matchSingle(folded: string): string | null {
     if (m) return rule.to(m);
   }
   return null;
+}
+
+/** Exact relative-brightness requests: read/adjust the real device value, never
+ * invent an absolute percentage. Negations/conditionals and chains stay with the model. */
+export function persianDeviceCommand(text: string): ToolCall | undefined {
+  const match = fold(text).match(/^(?:لطفا\s+)?(?:نور|روشنایی)\s*(?:صفحه|نمایشگر)\s*(?:(?:را|رو)\s+)?(کم|زیاد)\s*کن$/);
+  if (!match) return undefined;
+  return { id: "persian-brightness", name: "device_control", args: { action: match[1] === "کم" ? "brightness_down" : "brightness_up", value: 10 } };
 }
 
 /** Persian joiners, so "چراغ روشن کن و زمان‌سنج ۵ دقیقه" can become one chain. */
