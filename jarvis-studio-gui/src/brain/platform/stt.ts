@@ -152,6 +152,11 @@ export class MicRecorder {
         ? new MediaRecorder(this.stream, { mimeType: mime })
         : new MediaRecorder(this.stream);
       const recording = this.recorder;
+      recording.onerror = () => {
+        if (this.recorder !== recording) return;
+        this.cleanup();
+        options.onInterrupted?.();
+      };
       this.recorder.ondataavailable = (e) => {
         if (this.recorder !== recording) return; // ignore late events from an old capture
         if (e.data && e.data.size > 0) this.chunks.push(e.data);

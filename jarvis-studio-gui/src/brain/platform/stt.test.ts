@@ -448,6 +448,17 @@ describe("WebView recorder endpoint cleanup", () => {
     });
     return { track, devices };
   }
+  it("releases a recording error immediately before endpointing", async () => {
+    const { track, devices } = hardware();
+    const { MicRecorder } = await import("./stt");
+    const recorder = new MicRecorder();
+    const interrupted = vi.fn();
+    await recorder.start({ onInterrupted: interrupted });
+    devices[0].onerror();
+    expect(track.stop).toHaveBeenCalledOnce();
+    expect(interrupted).toHaveBeenCalledOnce();
+    expect(recorder.recording).toBe(false);
+  });
   it("returns the final chunk as soon as onstop arrives without an extra timer delay", async () => {
     const { track, devices } = hardware();
     const { MicRecorder } = await import("./stt");
