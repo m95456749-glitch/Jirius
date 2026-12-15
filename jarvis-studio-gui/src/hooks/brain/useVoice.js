@@ -164,7 +164,7 @@ export function useVoice({
             } catch { /* A preview is provisional: final transcription owns errors/results. */ }
             finally { previewBusy = false; }
           } : undefined,
-          voiceProcessing: continuousRef.current,
+          voiceProcessing: true, // request AGC/NS/AEC for tap-to-talk as well as live calls
           shouldContinue: () => generation === listenGenerationRef.current,
           onInterrupted: () => {
             if (generation !== listenGenerationRef.current) return;

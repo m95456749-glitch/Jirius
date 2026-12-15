@@ -226,18 +226,33 @@ class WakeWordManager(
         )
         // Optional hardware effects: unsupported devices still record; never synthesize gain
         // by clipping PCM. Release effects together with their one AudioRecord session.
-        val effects = mutableListOf<android.media.audiofx.AudioEffect>()
+        val effects = MicrophoneEffectRack { name ->
+            android.util.Log.w(TAG, "Optional microphone effect unavailable or refused: $name")
+        }
+        fun optionalEffect(name: String, create: () -> android.media.audiofx.AudioEffect?) {
+            effects.attach(name) {
+                create()?.let { effect ->
+                    object : MicrophoneEffect {
+                        override fun enable(): Boolean =
+                            effect.setEnabled(true) == android.media.audiofx.AudioEffect.SUCCESS && effect.enabled
+                        override fun release() = effect.release()
+                    }
+                }
+            }
+        }
         try {
             check(rec.state == AudioRecord.STATE_INITIALIZED) { "Failed to initialize AudioRecord" }
-            try {
-                if (android.media.audiofx.AcousticEchoCanceler.isAvailable())
-                    android.media.audiofx.AcousticEchoCanceler.create(rec.audioSessionId)?.let { effects.add(it); it.enabled = true }
-                if (android.media.audiofx.NoiseSuppressor.isAvailable())
-                    android.media.audiofx.NoiseSuppressor.create(rec.audioSessionId)?.let { effects.add(it); it.enabled = true }
+            optionalEffect("AGC") {
                 if (android.media.audiofx.AutomaticGainControl.isAvailable())
-                    android.media.audiofx.AutomaticGainControl.create(rec.audioSessionId)?.let { effects.add(it); it.enabled = true }
-            } catch (error: RuntimeException) {
-                android.util.Log.w(TAG, "Optional microphone processing unavailable", error)
+                    android.media.audiofx.AutomaticGainControl.create(rec.audioSessionId) else null
+            }
+            optionalEffect("NS") {
+                if (android.media.audiofx.NoiseSuppressor.isAvailable())
+                    android.media.audiofx.NoiseSuppressor.create(rec.audioSessionId) else null
+            }
+            optionalEffect("AEC") {
+                if (android.media.audiofx.AcousticEchoCanceler.isAvailable())
+                    android.media.audiofx.AcousticEchoCanceler.create(rec.audioSessionId) else null
             }
             val buf = ShortArray(CHUNK)
             val progress = WakeReadProgress()
@@ -261,7 +276,7 @@ class WakeWordManager(
         } finally {
             microphoneActive = false
             try { if (rec.recordingState == AudioRecord.RECORDSTATE_RECORDING) rec.stop() } catch (_: RuntimeException) {}
-            effects.forEach { try { it.release() } catch (_: RuntimeException) {} }
+            effects.release()
             rec.release()
         }
     }.flowOn(Dispatchers.IO)

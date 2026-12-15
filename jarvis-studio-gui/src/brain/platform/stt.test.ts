@@ -496,3 +496,20 @@ describe("WebView recorder endpoint cleanup", () => {
     expect(devices[0].onerror).toBeNull();
   });
 });
+
+it("uploads colloquial Persian with fa, deterministic decoding and no command-template prompt", async () => {
+  const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) => new Response(JSON.stringify({ text: "چراغو روشن کن" })));
+  vi.stubGlobal("fetch", fetchMock);
+  expect(await transcribe(new Blob(["voice"]), { groqKey: "test-key", language: "fa" })).toBe("چراغو روشن کن");
+  const form = fetchMock.mock.calls[0][1]?.body as FormData;
+  expect(form.get("model")).toBe("whisper-large-v3");
+  expect(form.get("language")).toBe("fa");
+  expect(form.get("temperature")).toBe("0");
+  expect(form.has("prompt")).toBe(false);
+});
+
+it("does not send an empty recording to Groq", async () => {
+  const fetchMock = vi.fn(); vi.stubGlobal("fetch", fetchMock);
+  await expect(transcribeWithGroq(new Blob(), "test-key", "", "fa")).rejects.toThrow("ضبط نشد");
+  expect(fetchMock).not.toHaveBeenCalled();
+});

@@ -6,6 +6,7 @@
  */
 
 import { platformFetch, singleAttemptFetch, withRetry } from "../tools/httpClient";
+import { requireUsableWhisperAudio } from "./whisperAudioQuality";
 import { bytesToBase64 } from "../tools/base64";
 import {
   requireCloudAudioConsent,
@@ -28,8 +29,9 @@ const WHISPER_MODEL = "whisper-large-v3";
 // Biases spelling/vocabulary toward assistant commands. Whisper can echo its prompt
 // on near-silence, so isNoiseTranscript() screens an exact echo.
 const WHISPER_PROMPT = "Hey Jarvis, a voice command for a phone assistant.";
-// The same nudge in Persian, so a fa-IR request is transcribed with Persian vocabulary.
-const WHISPER_PROMPT_FA = "یک دستور به فارسی برای دستیار صوتی.";
+// Persian is explicitly selected in the multipart request. Do not bias free /
+// colloquial speech toward an invented assistant-command template on weak audio.
+const WHISPER_PROMPT_FA = "";
 
 /** The first recording container the WebView supports (Whisper accepts all). */
 function pickRecordMime(): string {
@@ -307,6 +309,7 @@ export async function transcribeWithGroq(
   });
   const work = withCloudAudioAuthorization("groq", controller.signal, async (uploadSignal) => {
     if (settled || uploadSignal.aborted) throw new DOMException("Cancelled", "AbortError");
+    await requireUsableWhisperAudio(blob, uploadSignal);
     const type = blob.type || "";
     const ext = type.includes("wav") ? "wav" : type.includes("mp4") ? "m4a" : "webm";
     form = new FormData();
