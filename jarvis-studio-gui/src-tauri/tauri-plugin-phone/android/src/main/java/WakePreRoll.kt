@@ -49,7 +49,7 @@ class CommandCapture(seed: ShortArray, private val sampleRate: Int) {
          * Pauses longer than this end a turn; no two-second resumed-speech tail. */
         const val SILENCE_MS = 700L
         const val NO_SPEECH_MS = 5_500L
-        const val MIN_LISTEN_MS = 5_500L
+        const val MIN_LISTEN_MS = 700L
         /** 10 s cut a 12 s chain (2026-12-04); the pre-roll adds up to 3 s to the clip. */
         const val MAX_MS = 15_000L
     }
@@ -65,7 +65,9 @@ class CommandCapture(seed: ShortArray, private val sampleRate: Int) {
         private set
 
     /** Add the next chunk; true once the command is over. */
-    fun add(chunk: ShortArray, loud: Boolean): Boolean {
+    fun add(chunk: ShortArray, loud: Boolean, maskPlayback: Boolean = false): Boolean {
+        // Playback never consumes the user's listen budget or enters the ASR clip.
+        if (maskPlayback) return false
         val n = minOf(chunk.size, buf.size - size)
         chunk.copyInto(buf, size, 0, n)
         size += n

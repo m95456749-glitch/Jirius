@@ -56,14 +56,40 @@ addresses include Hey Nex (acoustically هی/های نکس), Nex/Neks, نکس, �
 legacy APK-content checks; they are NOT loaded or inferred by WakeWordManager.
 Sensitivity now adjusts the number of stable partial hypotheses required (1–3).
 
-A preloaded 0.407-second local Persian «جانم؟» WAV plays immediately on detection,
-without Edge/network startup. This intentionally prerecorded acknowledgement is
-not Dilara; the launch greeting explicitly requests Edge Dilara in Persian and
-respects the existing audio-consent/mute gates. Playback frames plus a small tail
-are masked from the captured microphone to avoid transcribing the speaker echo.
-Overlapping speech during that very short acknowledgement can be masked too.
-The command capture has a 5.5-second minimum window including acknowledgement;
-700 ms silence ends speech after that minimum, with the existing 15-second cap.
+A preloaded 0.515-second **Dilara** «جانم؟» WAV plays on detection without
+network startup. The genuine fa-IR-DilaraNeural export and SHA-256 provenance are
+in assets/voice/README.md. Playback completion unmasks capture; acknowledgement
+frames do not enter ASR or consume the user's listening budget. The microphone
+stays open (no recorder handoff). Overlapping user speech during acknowledgement
+is masked too: start speaking after the cue.
+Spoken commands now end at 700 ms silence (720 ms at 80 ms chunk resolution),
+without the previous 5.5-second minimum. No-speech remains bounded at 5.5 seconds,
+and the existing 15-second command cap is unchanged. VOICE_RECOGNITION requests
+optional device NS/AGC; actual support and medium-distance accuracy require phone tests.
+Android System TTS initialization and playback are disabled, not used as fallback.
+
+A native wake may surface the Activity over keyguard with setShowWhenLocked /
+setTurnScreenOn and legacy flags, without dismissing secure keyguard. FLAG_SECURE
+prevents screenshots of that window. Android/OEM background activity restrictions
+still apply; the existing pending-wake notification is the user-tap fallback.
+The microphone foreground service must first be enabled while the app is visible;
+force-stop, revoked permission, and OEM battery restrictions cannot be bypassed.
+
+Phone home now has a one-tap pulsing live-call orb and visible provisional Persian
+transcripts. Motion uses CSS transforms, pauses under covered UI and honors reduced
+motion. Groq whisper-large-v3 uses bounded HTTP snapshots (at most 3 per turn,
+no more often than every 2 seconds, one request in flight), **not true WebSocket
+streaming STT**. Only consented Groq calls receive previews; local Vosk never uploads
+and Vertex retains final-only STT. Provisional text never triggers actions or model
+replies; endpoint transcription is authoritative. STOP/background/consent changes
+cancel previews and discard late results. Edge response streaming still uses the
+existing bounded sentence/AudioTrack pipeline and the mic reopens after playback.
+Preview requests incur extra provider use; no zero-cost/zero-latency claim is made.
+
+Adaptive launcher foregrounds are now vector resources within the 66dp safe circle,
+with a minimal N mark, monochrome Android 13 variant and 4x-rasterized legacy fallbacks
+through xxxhdpi. Geometry comes from docs/assets/nex-launcher.svg, not the old blurred
+bitmap. No new runtime GPU or background polling loop is introduced.
 
 Comma clauses now stay in one synthesis request. For Edge sentences containing
 commas, a streaming PCM16 limiter caps near-digital silence at 150 ms across

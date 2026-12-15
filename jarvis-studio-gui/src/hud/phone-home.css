@@ -513,3 +513,83 @@
     max-width: 520px;
   }
 }
+
+/* One-tap call, compositor-only motion. No JS animation loop or hidden WebGL. */
+.live-call {
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+  margin: 20px 0 28px;
+  text-align: center;
+}
+.live-call-orb {
+  position: relative;
+  isolation: isolate;
+  width: 112px;
+  height: 112px;
+  border: 1px solid #ffffff24;
+  border-radius: 50%;
+  background: #0d1521;
+  color: #e7fcff;
+  cursor: pointer;
+  box-shadow: 0 8px 30px #0005;
+}
+.live-call-core {
+  position: absolute;
+  inset: 12px;
+  z-index: -1;
+  border-radius: 50%;
+  background: radial-gradient(
+    circle at 32% 25%,
+    #c5f9ff 0%,
+    #55dce9 25%,
+    #178ba4 60%,
+    #142c42 100%
+  );
+}
+.live-call-glyph {
+  font-size: 26px;
+}
+.live-call-label {
+  margin: 0;
+  font-size: 14px;
+  color: var(--text, #e4edf4);
+}
+.live-call-transcript {
+  max-width: 32rem;
+  margin: 0;
+  line-height: 1.8;
+  color: #bdd6de;
+}
+.live-call.is-active .live-call-core {
+  animation: nex-call-breathe 1.8s ease-in-out infinite alternate;
+}
+.live-call--speaking.is-active .live-call-core {
+  animation-duration: 0.65s;
+}
+.live-call-orb:focus-visible {
+  outline: 3px solid #7cedff;
+  outline-offset: 6px;
+}
+.live-call-orb:disabled {
+  cursor: wait;
+  opacity: 0.55;
+}
+.live-call.is-paused .live-call-core {
+  animation-play-state: paused;
+}
+@keyframes nex-call-breathe {
+  from {
+    transform: scale(0.9);
+    opacity: 0.7;
+  }
+  to {
+    transform: scale(1.06);
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .live-call.is-active .live-call-core {
+    animation: none;
+  }
+}

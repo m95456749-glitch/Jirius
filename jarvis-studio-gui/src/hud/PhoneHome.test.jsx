@@ -5,12 +5,15 @@ vi.mock("../components/ResponseRenderer", () => ({ default: ({ text }) => <span>
 vi.mock("../components/Sheet", () => ({
   default: ({ open, children }) => (open ? <section>{children}</section> : null),
 }));
-import PhoneHome, { Composer } from "./PhoneHome";
+import PhoneHome, { Composer, LiveCallOrb } from "./PhoneHome";
 import { weatherLine } from "./homeData";
 
 import { getLanguage, setLanguage } from "../i18n";
 let previousLanguage;
-beforeEach(() => { previousLanguage = getLanguage(); setLanguage("en"); });
+beforeEach(() => {
+  previousLanguage = getLanguage();
+  setLanguage("en");
+});
 afterEach(() => setLanguage(previousLanguage));
 
 const text = (view) => JSON.stringify(view.toJSON());
@@ -202,5 +205,35 @@ it("the + holds a photo, a web search for the next request, and the routines on 
   );
   await act(async () => button(/Turn it off/).props.onClick());
   expect(more.onSearchNext).toHaveBeenLastCalledWith(false);
+  await act(async () => view.unmount());
+});
+
+it("starts and ends a live call with an accessible one-tap orb", async () => {
+  const start = vi.fn(),
+    stop = vi.fn();
+  let view;
+  await act(async () => {
+    view = create(<LiveCallOrb status="idle" onStart={start} onStop={stop} />);
+  });
+  const button = () => view.root.findByType("button");
+  expect(button().props["aria-pressed"]).toBe(false);
+  await act(async () => button().props.onClick());
+  expect(start).toHaveBeenCalledTimes(1);
+  await act(async () =>
+    view.update(
+      <LiveCallOrb
+        active
+        status="listening"
+        onStart={start}
+        onStop={stop}
+        transcript="سلام"
+        paused
+      />,
+    ),
+  );
+  expect(button().props["aria-pressed"]).toBe(true);
+  expect(text(view)).toContain("سلام");
+  await act(async () => button().props.onClick());
+  expect(stop).toHaveBeenCalledTimes(1);
   await act(async () => view.unmount());
 });

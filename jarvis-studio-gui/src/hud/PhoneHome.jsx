@@ -60,7 +60,50 @@ function useThread(messages) {
   return { thread, clear };
 }
 
+export function LiveCallOrb({ active, status, onStart, onStop, transcript, paused }) {
+  if (!onStart) return null;
+  const label = active ? "پایان تماس صوتی" : "شروع تماس صوتی زنده";
+  return (
+    <div
+      className={`live-call live-call--${status}${active ? " is-active" : ""}${paused ? " is-paused" : ""}`}
+    >
+      <button
+        type="button"
+        className="live-call-orb"
+        aria-label={label}
+        aria-pressed={Boolean(active)}
+        disabled={!active && status !== "idle"}
+        onClick={active ? onStop : onStart}
+      >
+        <span className="live-call-core" aria-hidden="true" />
+        <span className="live-call-glyph" aria-hidden="true">
+          {active ? "■" : "◖◗"}
+        </span>
+      </button>
+      <p className="live-call-label">
+        {active
+          ? {
+              listening: "گوش می‌دهم…",
+              thinking: "در حال پردازش…",
+              speaking: "نکس در حال صحبت است…",
+            }[status] || "تماس برقرار است"
+          : label}
+      </p>
+      {active && transcript && (
+        <p className="live-call-transcript" dir="auto" aria-live="polite">
+          {transcript}
+        </p>
+      )}
+    </div>
+  );
+}
+
 export default function PhoneHome({
+  continuousVoice,
+  liveTranscript,
+  onStartCall,
+  onStopCall,
+  paused,
   status,
   messages = [],
   weather,
@@ -74,6 +117,16 @@ export default function PhoneHome({
   agentRow,
   activeGoal,
 }) {
+  const callOrb = (
+    <LiveCallOrb
+      active={continuousVoice}
+      status={status}
+      onStart={onStartCall}
+      onStop={onStopCall}
+      transcript={liveTranscript}
+      paused={paused}
+    />
+  );
   const { thread, clear } = useThread(messages);
   const listening = status === "listening";
   const end = useRef(null);
@@ -89,6 +142,7 @@ export default function PhoneHome({
     const size = said.length <= 80 ? "short" : said.length <= 220 ? "medium" : "long";
     return (
       <section className="ph ph--answer" aria-label="NEX">
+        {callOrb}
         {thread.slice(0, -1).map(({ q, a }, i) => (
           <div key={q.id ?? i} className="ph-earlier">
             <p className="ph-q">{plain(q.text)}</p>
@@ -136,6 +190,7 @@ export default function PhoneHome({
 
   return (
     <section className={`ph${listening ? " ph--hushed" : ""}`} aria-label="NEX">
+      {callOrb}
       <h1 className="ph-hello">
         {greeting(new Date().getHours())}.
         <span className="ph-brief">{weatherLine(weather) || t("What can I do for you?")}</span>
@@ -278,7 +333,12 @@ export function Composer({
             <Icon name="arrowUp" size={22} strokeWidth={2} />
           </button>
         ) : busy ? (
-          <button type="button" className="ph-go ph-go--stop" onClick={onStop} aria-label={t("Stop")}>
+          <button
+            type="button"
+            className="ph-go ph-go--stop"
+            onClick={onStop}
+            aria-label={t("Stop")}
+          >
             <Icon name="stop" size={18} strokeWidth={2} />
           </button>
         ) : (
@@ -347,7 +407,9 @@ export function Composer({
                   <span className="mobile-tools-item__text">
                     <span>{t("Ask about a photo or file")}</span>
                     <small>
-                      {typed ? t("With “{text}”", { text: text.trim() }) : t("A photo, a PDF, or a text file")}
+                      {typed
+                        ? t("With “{text}”", { text: text.trim() })
+                        : t("A photo, a PDF, or a text file")}
                     </small>
                   </span>
                   <Icon name="chevronRight" size={15} />

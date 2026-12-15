@@ -17,7 +17,8 @@ import { base64ToBytes } from "../tools/base64";
 
 /** Nex addresses accepted by the native Persian spotter as well as cloud STT.
  * Word boundaries must be Unicode-aware: JS \b alone also matches inside Persian. */
-const WAKE_PHRASE_NEX = /(?<![\p{L}\p{N}_])(?:(?:سلام|هی|های|hey)[\s\u200C]+)?(?:نکس|نیکس|nex|neks)(?:[\s\u200C]+(?:بیدار)[\s\u200C]+شو)?(?![\p{L}\p{N}_])/iu;
+const WAKE_PHRASE_NEX =
+  /(?<![\p{L}\p{N}_])(?:(?:سلام|هی|های|hey)[\s\u200C]+)?(?:نکس|نیکس|nex|neks)(?:[\s\u200C]+(?:بیدار)[\s\u200C]+شو)?(?![\p{L}\p{N}_])/iu;
 
 /** End offset of the LAST wake phrase in `text`, or -1. */
 function lastWakeEnd(text: string): number {
@@ -84,12 +85,12 @@ export interface WakeWordOpts {
   vertexSaJson?: string; // not used to transcribe (that's in `transcribe`) — only to
   // compute the config signature so syncWakeWord() knows when to restart the engine.
   /** `prompt: ""` asks for no vocabulary prompt (the wake check needs an unbiased ear). */
-  transcribe?: (blob: Blob, o?: { prompt?: string }) => Promise<string>;
+  transcribe?: (blob: Blob, o?: { prompt?: string; signal?: AbortSignal }) => Promise<string>;
   isBusy: () => boolean;
   /** A wake heard while isBusy(): true once NEX is free to take it (a reply being read
    *  out was cut short), false to drop it, having told the user why. Never queues. */
   onBusy?: () => Promise<boolean>;
-  onStatus?: (s: "listening" | "idle") => void;
+  onStatus?: (s: "listening" | "thinking" | "idle") => void;
   /** The command, and when it was heard: the clip arrived (the native capture heard it
    *  end) and its transcript came back. For the turn timings, and it marks the request as
    *  said aloud. */
@@ -142,6 +143,7 @@ interface Clip {
 export class WakeWordListener {
   private on = false;
   private handling = false;
+  private transcriptAbort: AbortController | null = null;
   private handlingSince = 0;
   private bootTimer?: ReturnType<typeof setTimeout>;
   private pollTimer?: ReturnType<typeof setInterval>;
@@ -181,6 +183,7 @@ export class WakeWordListener {
 
   stop(): void {
     this.on = false;
+    this.transcriptAbort?.abort();
     this.handling = false;
     if (this.bootTimer) {
       clearTimeout(this.bootTimer);
@@ -306,6 +309,7 @@ export class WakeWordListener {
     // can notice (see the stuck-listener note above).
     if (this.handling) {
       if (Date.now() - this.handlingSince < HANDLING_MAX_MS) return;
+      this.transcriptAbort?.abort();
       this.handling = false;
       this.opts.onStatus?.("idle");
       this.opts.onError?.("Wake word got stuck mid-command — restarting the listener.");
@@ -383,6 +387,11 @@ export class WakeWordListener {
     if (!this.on || this.handling) return;
     this.handling = true;
     this.handlingSince = Date.now();
+    const abort = new AbortController();
+    this.transcriptAbort?.abort();
+    this.transcriptAbort = abort;
+    let dispatched = false;
+    let ownsStatus = false;
     try {
       // Native has already beeped and buzzed, so a wake heard while NEX is busy can't
       // just be dropped: that reads as "it heard me and ignored me" (2026-12-04). onBusy
@@ -391,29 +400,31 @@ export class WakeWordListener {
       if (!this.on) return;
       // Light the HUD "listening" state the INSTANT we pick up the wake — the command is
       // still being recorded natively, and silence here would feel dead.
+      ownsStatus = true;
       this.opts.onStatus?.("listening");
       const c = clip ?? (await this.fetchClip());
       const heardAt = Date.now();
-      this.opts.onStatus?.("idle");
       // No clip (a lost reply), or nothing said after the wake: don't pay the recogniser
       // to invent a phantom command.
       if (!c || !c.speech || !this.on) return;
 
+      this.opts.onStatus?.("thinking");
       let text = "";
       try {
         const wav = new Blob([base64ToBytes(c.wav)], { type: "audio/wav" });
         // The hint is the name alone, never the command prompt's "Hey Nex": Whisper can
         // echo its prompt, and an echo of "Jarvis" has no greeting, so it can't pass the
         // wake check on its own.
-        text = await this.transcribeBlob(wav, { prompt: "Jirius" });
+        text = await this.transcribeBlob(wav, { prompt: "نکس", signal: abort.signal });
       } catch (e) {
-        this.opts.onError?.((e as Error)?.message || String(e));
+        if (!abort.signal.aborted) this.opts.onError?.((e as Error)?.message || String(e));
         return;
       }
 
       // The on-device model also fires on conversation that only sounds close (live
       // 2026-09-26), and its scores can't tell them apart: genuine wakes on this phone
       // scored as low as 0.37. So a command counts only if "Hey Nex" is in the clip.
+      if (!this.on || abort.signal.aborted) return;
       const clean = commandAfterWake(text);
       if (clean === null) {
         console.info(`[wake] ignored — no "Hey Nex" in the clip: "${text.slice(0, 60)}"`);
@@ -422,25 +433,34 @@ export class WakeWordListener {
       // Drop empty commands and Whisper's stock silence hallucinations ("thank you",
       // "thanks for watching", …) so a wake with no real command doesn't fire a phantom turn.
       if (clean && !isNoiseTranscript(clean) && this.on) {
+        this.opts.onStatus?.("idle");
+        dispatched = true;
         this.opts.onCommand(clean, { heardAt, transcribedAt: Date.now() });
         await this.settle();
       }
     } finally {
-      this.handling = false;
-      // The engine keeps running through a command; this only revives one that died.
-      if (this.on) {
-        const restarted = await this.requestNativeStart(false);
-        // Android can refuse a microphone FGS start while its app is backgrounded;
-        // visibilitychange retries explicitly when NEX returns to the foreground.
-        const hidden = typeof document !== "undefined" && document.hidden;
-        if (!restarted && !hidden && this.lastStartError) {
-          this.opts.onError?.(`Couldn't restart wake-word listening: ${this.lastStartError}`);
+      if (this.transcriptAbort === abort) {
+        this.transcriptAbort = null;
+        if (this.on && ownsStatus && !dispatched) this.opts.onStatus?.("idle");
+        this.handling = false;
+        // The engine keeps running through a command; this only revives one that died.
+        if (this.on) {
+          const restarted = await this.requestNativeStart(false);
+          // Android can refuse a microphone FGS start while its app is backgrounded;
+          // visibilitychange retries explicitly when NEX returns to the foreground.
+          const hidden = typeof document !== "undefined" && document.hidden;
+          if (!restarted && !hidden && this.lastStartError) {
+            this.opts.onError?.(`Couldn't restart wake-word listening: ${this.lastStartError}`);
+          }
         }
       }
     }
   }
 
-  private transcribeBlob(blob: Blob, o?: { prompt?: string }): Promise<string> {
+  private transcribeBlob(
+    blob: Blob,
+    o?: { prompt?: string; signal?: AbortSignal },
+  ): Promise<string> {
     if (this.opts.transcribe) return this.opts.transcribe(blob, o);
     const key = (this.opts.groqKey || "").trim();
     if (!key) {

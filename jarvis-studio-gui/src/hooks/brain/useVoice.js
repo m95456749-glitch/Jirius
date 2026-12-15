@@ -93,6 +93,8 @@ export function useVoice({
   warmUp,
 }) {
   const [privacyRevision, setPrivacyRevision] = useState(0);
+  const [liveTranscript, setLiveTranscript] = useState("");
+  const previewAbortRef = useRef(null);
   const micRef = useRef(null); // MicRecorder (push-to-talk)
   const listenGenerationRef = useRef(0);
   // Hard ceiling on one push-to-talk recording (see startListen).
@@ -135,7 +137,22 @@ export function useVoice({
         if (!(await stopTtsForCapture())) throw new Error("Couldn't stop audio playback.");
         if (generation !== listenGenerationRef.current) return false;
         if (!micRef.current) micRef.current = new MicRecorder();
+        setLiveTranscript("");
+        previewAbortRef.current?.abort();
+        const previewAbort = new AbortController();
+        previewAbortRef.current = previewAbort;
+        let previewBusy = false;
         await micRef.current.start({
+          onPreview: continuousRef.current && stored.groqKey && !localConversation ? async (blob) => {
+            if (previewBusy || previewAbort.signal.aborted || generation !== listenGenerationRef.current) return;
+            previewBusy = true;
+            try {
+              const partial = await transcribe(blob, { groqKey: stored.groqKey, language: stored.language, signal: previewAbort.signal });
+              if (!previewAbort.signal.aborted && generation === listenGenerationRef.current && !isNoiseTranscript(partial))
+                setLiveTranscript(normalizePersianTranscript(partial));
+            } catch { /* A preview is provisional: final transcription owns errors/results. */ }
+            finally { previewBusy = false; }
+          } : undefined,
           voiceProcessing: continuousRef.current,
           shouldContinue: () => generation === listenGenerationRef.current,
           onInterrupted: () => {
@@ -202,6 +219,8 @@ export function useVoice({
   );
 
   const cancelListen = useCallback(async () => {
+    previewAbortRef.current?.abort();
+    setLiveTranscript("");
     listenGenerationRef.current++;
     clearTimeout(listenTimerRef.current);
     const wasListening = listeningRef.current;
@@ -252,6 +271,7 @@ export function useVoice({
     async ({ auto, end } = {}) => {
       if (!listeningRef.current || !micRef.current) return;
       const generation = listenGenerationRef.current;
+      previewAbortRef.current?.abort();
       const heardAt = Date.now();
       const chain = chainRef.current;
       chainRef.current = null;
@@ -296,6 +316,7 @@ export function useVoice({
       }
       // A stop/background event during upload invalidates the result before it reaches the brain.
       if (generation !== listenGenerationRef.current) return;
+      if (text.trim()) setLiveTranscript(text);
       // Five seconds without speech ends the call quietly, without upload or retry.
       // A chained partial phrase must still be sent exactly once below.
       if (continuousRef.current && silent && !chain) {
@@ -424,6 +445,7 @@ export function useVoice({
       document.removeEventListener("visibilitychange", visibility);
       continuousRef.current = false;
       transcriptionAbortRef.current?.abort();
+      previewAbortRef.current?.abort();
       voskReleaseRef.current?.();
       voskReleaseRef.current = null;
       if (voiceTurnRef.current) turnAbortRef?.current?.abort();
@@ -534,12 +556,13 @@ export function useVoice({
               Boolean(await wakeHandlersRef.current?.freeToListen()) &&
               !listeningRef.current,
             onStatus: (s) => {
-              if (s === "listening") setStatus("listening");
-              else setStatus((cur) => (cur === "listening" ? "idle" : cur));
+              if (s === "listening" || s === "thinking") setStatus(s);
+              else setStatus((cur) => (cur === "listening" || cur === "thinking" ? "idle" : cur));
             },
             // The wake capture always ends by itself (a pause, nothing said, its ceiling),
             // so a command that stops on a joiner listens on for the rest (sendHeard).
             onCommand: (text, heard) => {
+              setLiveTranscript(text);
               setWakeTriggered((n) => n + 1);
               void wakeHandlersRef.current?.sendHeard(text, heard, true);
             },
@@ -583,6 +606,7 @@ export function useVoice({
     finishListen,
     triggerListen,
     continuousVoice,
+    liveTranscript,
     startContinuousVoice,
     stopContinuousVoice,
     assistCompact,

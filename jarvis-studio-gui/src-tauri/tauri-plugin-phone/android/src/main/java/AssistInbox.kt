@@ -1,7 +1,6 @@
 package com.jarvis.phone
 
 import android.app.Activity
-import android.app.KeyguardManager
 import android.app.role.RoleManager
 import android.content.Context
 import android.content.Intent
@@ -65,15 +64,14 @@ object AssistInbox {
     /**
      * "Hey Nex" heard while NEX is off screen: bring it up as the sheet. JS's own
      * wake handling then takes the command and answers; the WebView, paused about a
-     * minute after NEX left the screen, resumes with it. Never bypass a locked
-     * screen, and not while a phone task drives another app: there the wake runs unseen,
+     * minute after NEX left the screen, resumes with it. The Activity may show over a
+     * locked screen but never dismisses secure keyguard. Not while a phone task drives another app: there the wake runs unseen,
      * as before. Process-local, so no other app can open NEX listening this way.
      * Android allows the start from the background while app control (the accessibility
      * service) is on; otherwise it's refused and nothing changes.
      */
     fun surfaceForWake(context: Context) {
         if (shown || NativeOperator.isRunning()) return
-        if (context.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked != false) return
         val launch = context.packageManager.getLaunchIntentForPackage(context.packageName) ?: return
         markWake(SystemClock.elapsedRealtime())
         try {
@@ -93,7 +91,7 @@ object AssistInbox {
     fun takeWake(now: Long = SystemClock.elapsedRealtime()): Boolean {
         val at = wakeAt
         wakeAt = 0L
-        return at != 0L && now - at < 3_000L
+        return at != 0L && now - at < 10_000L
     }
 
     /** True once per press. */

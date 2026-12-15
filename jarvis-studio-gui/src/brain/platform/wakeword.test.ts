@@ -35,9 +35,11 @@ function startCalls() {
   return invokeMock.mock.calls.filter(([command]) => command === "plugin:phone|start_wake_word");
 }
 function requestStartOf(l: WakeWordListener): (resetUserStop?: boolean) => Promise<boolean> {
-  return (l as unknown as {
-    requestNativeStart: (resetUserStop?: boolean) => Promise<boolean>;
-  }).requestNativeStart.bind(l);
+  return (
+    l as unknown as {
+      requestNativeStart: (resetUserStop?: boolean) => Promise<boolean>;
+    }
+  ).requestNativeStart.bind(l);
 }
 function setHandling(l: WakeWordListener, on: boolean, since: number): void {
   const priv = l as unknown as { handling: boolean; handlingSince: number };
@@ -78,10 +80,7 @@ describe("stuck-listener recovery", () => {
     await pollOf(l)();
 
     expect((l as unknown as { handling: boolean }).handling).toBe(false);
-    expect(startCalls()[0]).toEqual([
-      "plugin:phone|start_wake_word",
-      { resetUserStop: false },
-    ]);
+    expect(startCalls()[0]).toEqual(["plugin:phone|start_wake_word", { resetUserStop: false }]);
     expect(onError).toHaveBeenCalledWith(expect.stringMatching(/stuck/i));
   });
 
@@ -160,9 +159,7 @@ describe("native wake recovery", () => {
   it("single-flights native starts", async () => {
     const { l } = makeListener();
     let finish!: (result: { ok: boolean; summary: string }) => void;
-    invokeMock.mockImplementationOnce(
-      () => new Promise((resolve) => (finish = resolve)),
-    );
+    invokeMock.mockImplementationOnce(() => new Promise((resolve) => (finish = resolve)));
     const request = requestStartOf(l);
 
     const first = request(false);
@@ -171,10 +168,7 @@ describe("native wake recovery", () => {
 
     expect(second).toBe(first);
     expect(startCalls()).toHaveLength(1);
-    expect(startCalls()[0]).toEqual([
-      "plugin:phone|start_wake_word",
-      { resetUserStop: false },
-    ]);
+    expect(startCalls()[0]).toEqual(["plugin:phone|start_wake_word", { resetUserStop: false }]);
     finish({ ok: true, summary: "listening" });
     await expect(first).resolves.toBe(true);
   });
@@ -188,10 +182,7 @@ describe("native wake recovery", () => {
     await expect(request(false)).resolves.toBe(false);
     await expect(request(false)).resolves.toBe(false);
     expect(startCalls()).toHaveLength(1);
-    expect(startCalls()[0]).toEqual([
-      "plugin:phone|start_wake_word",
-      { resetUserStop: false },
-    ]);
+    expect(startCalls()[0]).toEqual(["plugin:phone|start_wake_word", { resetUserStop: false }]);
 
     await vi.advanceTimersByTimeAsync(500);
     await expect(request(false)).resolves.toBe(false);
@@ -199,10 +190,7 @@ describe("native wake recovery", () => {
 
     await expect(request(true)).resolves.toBe(false);
     expect(startCalls()).toHaveLength(3);
-    expect(startCalls()[2]).toEqual([
-      "plugin:phone|start_wake_word",
-      { resetUserStop: true },
-    ]);
+    expect(startCalls()[2]).toEqual(["plugin:phone|start_wake_word", { resetUserStop: true }]);
   });
 });
 
@@ -224,11 +212,16 @@ describe("commandAfterWake", () => {
 });
 
 describe("wake sensitivity settings", () => {
-  it.each([[undefined, 60], [NaN, 60], [Infinity, 60], [-5, 0], [110, 100], [42.6, 43]])(
-    "normalizes %s to %s", (input, expected) => {
-      expect(normalizeWakeSensitivity(input)).toBe(expected);
-    },
-  );
+  it.each([
+    [undefined, 60],
+    [NaN, 60],
+    [Infinity, 60],
+    [-5, 0],
+    [110, 100],
+    [42.6, 43],
+  ])("normalizes %s to %s", (input, expected) => {
+    expect(normalizeWakeSensitivity(input)).toBe(expected);
+  });
 
   it("waits for the native result and passes a bounded integer", async () => {
     invokeMock.mockResolvedValue({ ok: true, summary: "Saved" });
@@ -247,7 +240,14 @@ describe("wake sensitivity settings", () => {
 
 describe("heardWakePhrase", () => {
   it("accepts how Whisper writes a spoken 'Hey Nex'", () => {
-    for (const t of ["Hey Nex.", "Nex", "Neks", "نکس", "سلام نکس", "نکس بیدار شو", "so anyway. Hey NEX"
+    for (const t of [
+      "Hey Nex.",
+      "Nex",
+      "Neks",
+      "نکس",
+      "سلام نکس",
+      "نکس بیدار شو",
+      "so anyway. Hey NEX",
     ]) {
       expect(heardWakePhrase(t), t).toBe(true);
     }
@@ -333,7 +333,7 @@ describe("the one-clip command", () => {
     // The hint is the name alone: the command prompt names "Hey NEX", and Whisper can
     // echo its prompt on noise — which would pass every false wake.
     const [blob, o] = transcribe.mock.calls[0]!;
-    expect(o).toEqual({ prompt: "Jirius" });
+    expect(o).toEqual({ prompt: "نکس", signal: expect.any(AbortSignal) });
     expect(blob.type).toBe("audio/wav");
   });
 
@@ -407,7 +407,10 @@ describe("polling", () => {
   it("does not restart the microphone or consume stale detections while TTS pauses wake word", async () => {
     const { l } = makeListener();
     (l as unknown as { lastSeq: number }).lastSeq = 5;
-    const onWake = vi.spyOn(l as unknown as { onWake: (clip?: unknown) => Promise<void> }, "onWake");
+    const onWake = vi.spyOn(
+      l as unknown as { onWake: (clip?: unknown) => Promise<void> },
+      "onWake",
+    );
     invokeMock.mockResolvedValue({
       seq: 6,
       listening: false,
@@ -461,7 +464,10 @@ describe("Persian Nex acoustic transcript contract", () => {
     });
   }
   it("rejects substrings and keeps the last full address", () => {
-    for (const text of ["next", "annex", "نکست", "فونکس"]) expect(heardWakePhrase(text)).toBe(false);
-    expect(commandAfterWake("سلام نکس نه، نکس بیدار شو، نور صفحه رو کم کن")).toBe("نور صفحه رو کم کن");
+    for (const text of ["next", "annex", "نکست", "فونکس"])
+      expect(heardWakePhrase(text)).toBe(false);
+    expect(commandAfterWake("سلام نکس نه، نکس بیدار شو، نور صفحه رو کم کن")).toBe(
+      "نور صفحه رو کم کن",
+    );
   });
 });

@@ -30,11 +30,12 @@ test('cue happens locally before UI callback and never dismisses secure keyguard
   assert.ok(detected.indexOf('playWakeCue(') < detected.indexOf('onDetected?.invoke()'));
   assert.match(service, /ToneGenerator\.TONE_PROP_BEEP/);
   const inbox = readFileSync(java + 'AssistInbox.kt', 'utf8');
-  assert.match(inbox, /isKeyguardLocked != false\) return/);
+  assert.doesNotMatch(inbox, /isKeyguardLocked != false\) return/);
   const activity = readFileSync('jarvis-studio-gui/src-tauri/gen/android/app/src/main/java/com/arvo/app/MainActivity.kt', 'utf8');
   assert.match(activity, /setTurnScreenOn\(true\)/);
   assert.match(activity, /setTurnScreenOn\(false\)/);
-  assert.doesNotMatch(activity, /requestDismissKeyguard|setShowWhenLocked\(true\)/);
+  assert.match(activity, /setShowWhenLocked\(true\)/);
+  assert.doesNotMatch(activity, /requestDismissKeyguard|FLAG_DISMISS_KEYGUARD/);
 });
 test('every advertised device action has a native branch', () => {
   const phone = readFileSync('jarvis-studio-gui/src/brain/tools/definitions/phone.ts', 'utf8');
@@ -67,13 +68,13 @@ test('hardware permissions and failure guards are declared', () => {
 test('Nex acknowledgement is a small local Persian clip, with a full listening window and echo masking', () => {
   const wav = readFileSync('jarvis-studio-gui/src-tauri/tauri-plugin-phone/android/src/main/assets/voice/janam.wav');
   assert.equal(wav.toString('ascii', 0, 4), 'RIFF');
-  assert.equal(wav.readUInt32LE(24), 22050);
+  assert.equal(wav.readUInt32LE(24), 24000);
   assert.ok(wav.length > 10000 && wav.length < 40000);
   const capture = readFileSync(java + 'WakePreRoll.kt', 'utf8');
-  assert.match(capture, /MIN_LISTEN_MS = 5_500L/);
+  assert.match(capture, /MIN_LISTEN_MS = 700L/);
   assert.match(capture, /SILENCE_MS = 700L/);
   assert.match(service, /acknowledgement\?\.play\(\)/);
   const manager = readFileSync(java + 'WakeWordManager.kt', 'utf8');
-  assert.match(manager, /if \(acknowledging\(\)\) ShortArray\(chunk.size\)/);
+  assert.match(manager, /maskPlayback = acknowledging\(\)/);
   assert.doesNotMatch(manager, /OnnxModelRunner|predictWakeWord/);
 });

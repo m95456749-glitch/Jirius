@@ -200,6 +200,7 @@ export function JarvisHUD({
   onOpenRemote,
   onListen,
   continuousVoice,
+  liveTranscript,
   onStartContinuousVoice,
   onStopContinuousVoice,
   conversationMode,
@@ -417,6 +418,11 @@ export function JarvisHUD({
         {IS_MOBILE ? (
           <>
             <PhoneHome
+              continuousVoice={continuousVoice}
+              liveTranscript={liveTranscript}
+              onStartCall={onStartContinuousVoice}
+              onStopCall={onStopContinuousVoice}
+              paused={covered}
               status={shownStatus}
               messages={messages}
               weather={weather}

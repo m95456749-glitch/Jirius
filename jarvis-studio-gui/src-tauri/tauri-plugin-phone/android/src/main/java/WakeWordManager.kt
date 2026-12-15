@@ -89,9 +89,9 @@ class WakeWordManager(
 
     /** Feed the capture; the finished one once its command is over (or [force]d by stop). */
     @Synchronized
-    private fun advanceCapture(chunk: ShortArray?, loud: Boolean, force: Boolean): CommandCapture? {
+    private fun advanceCapture(chunk: ShortArray?, loud: Boolean, force: Boolean, maskPlayback: Boolean = false): CommandCapture? {
         val c = capture ?: return null
-        val done = (chunk != null && c.add(chunk, loud)) || force
+        val done = (chunk != null && c.add(chunk, loud, maskPlayback)) || force
         if (!done) return null
         capture = null
         noise.release()
@@ -143,7 +143,7 @@ class WakeWordManager(
                                 ring.write(chunk)
                                 val now = android.os.SystemClock.elapsedRealtime()
                                 val loud = noise.loud(chunk)
-                                advanceCapture(if (acknowledging()) ShortArray(chunk.size) else chunk, loud && !acknowledging(), force = false)?.let { c ->
+                                advanceCapture(chunk, loud, force = false, maskPlayback = acknowledging())?.let { c ->
                                     withContext(Dispatchers.Main) { onClip(c.audio(), c.speech) }
                                 }
                                 val decodeNow = decodeGate.active(now, loud) && !capturing && now - lastFire >= COOLDOWN_MS
@@ -205,14 +205,25 @@ class WakeWordManager(
     private fun mic(): Flow<ShortArray> = flow {
         val min = AudioRecord.getMinBufferSize(SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
         val rec = AudioRecord(
-            MediaRecorder.AudioSource.MIC,
+            MediaRecorder.AudioSource.VOICE_RECOGNITION,
             SAMPLE_RATE,
             AudioFormat.CHANNEL_IN_MONO,
             AudioFormat.ENCODING_PCM_16BIT,
             maxOf(min, CHUNK * 2),
         )
+        // Optional hardware effects: unsupported devices still record; never synthesize gain
+        // by clipping PCM. Release effects together with their one AudioRecord session.
+        val effects = mutableListOf<android.media.audiofx.AudioEffect>()
         try {
             check(rec.state == AudioRecord.STATE_INITIALIZED) { "Failed to initialize AudioRecord" }
+            try {
+                if (android.media.audiofx.NoiseSuppressor.isAvailable())
+                    android.media.audiofx.NoiseSuppressor.create(rec.audioSessionId)?.let { effects.add(it); it.enabled = true }
+                if (android.media.audiofx.AutomaticGainControl.isAvailable())
+                    android.media.audiofx.AutomaticGainControl.create(rec.audioSessionId)?.let { effects.add(it); it.enabled = true }
+            } catch (error: RuntimeException) {
+                android.util.Log.w(TAG, "Optional microphone processing unavailable", error)
+            }
             val buf = ShortArray(CHUNK)
             rec.startRecording()
             check(rec.recordingState == AudioRecord.RECORDSTATE_RECORDING) {
@@ -229,7 +240,8 @@ class WakeWordManager(
             }
         } finally {
             microphoneActive = false
-            if (rec.recordingState == AudioRecord.RECORDSTATE_RECORDING) rec.stop()
+            try { if (rec.recordingState == AudioRecord.RECORDSTATE_RECORDING) rec.stop() } catch (_: RuntimeException) {}
+            effects.forEach { try { it.release() } catch (_: RuntimeException) {} }
             rec.release()
         }
     }.flowOn(Dispatchers.IO)

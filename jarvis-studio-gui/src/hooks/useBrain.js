@@ -394,6 +394,7 @@ export function useBrain() {
     pickAgent: chat.pickAgent,
     triggerListen: voice.triggerListen,
     continuousVoice: voice.continuousVoice,
+    liveTranscript: voice.liveTranscript,
     startContinuousVoice: voice.startContinuousVoice,
     stopContinuousVoice: voice.stopContinuousVoice,
     stopSpeech,

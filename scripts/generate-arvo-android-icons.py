@@ -1,16 +1,16 @@
 #!/usr/bin/env python3
-"""Generate NEX Android launcher resources from the original artwork.
+"""Generate NEX Android launcher resources from the vector artwork.
 
-Requires Pillow 11.3.0. Extract the central mark without the baked-in outer
-frame, then fill the adaptive 66dp safe circle without stretching the artwork.
+Requires Pillow 11.3.0. Render the minimal vector mark, then fill the adaptive 66dp safe circle without stretching the artwork.
 """
 import argparse
 import math
 from pathlib import Path
 from PIL import Image, ImageDraw, ImageOps
+import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parent.parent
-SOURCE = ROOT / "docs/assets/arvo-launcher-source.webp"
+SOURCE = ROOT / "docs/assets/nex-launcher.svg"
 RES = ROOT / "jarvis-studio-gui/src-tauri/gen/android/app/src/main/res"
 DENSITIES = {
     "mdpi": (48, 108), "hdpi": (72, 162), "xhdpi": (96, 216),
@@ -52,8 +52,22 @@ def centered(canvas, image):
 
 
 def generate(source, root):
-    with Image.open(source) as opened:
-        image = central_mark(ImageOps.exif_transpose(opened).convert("RGBA"))
+    # Raster fallbacks are rendered from the same vector geometry at 4x, never
+    # enlarged from a blurred PNG. Modern Android uses the vector resource below.
+    svg = ET.parse(source).getroot()
+    ns = {"svg": "http://www.w3.org/2000/svg"}
+    circle = svg.find("svg:circle", ns)
+    line = svg.find("svg:polyline", ns)
+    side = 1056
+    image = Image.new("RGBA", (side, side), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(image)
+    draw.ellipse((0, 0, side - 1, side - 1), fill=circle.get("fill"))
+    scale = side / 66
+    points = [tuple((float(v) - 21) * scale for v in pair.split(",")) for pair in line.get("points").split()]
+    width = round(float(line.get("stroke-width")) * scale)
+    draw.line(points, fill=line.get("stroke"), width=width, joint="curve")
+    for x, y in points:
+        draw.ellipse((x-width/2, y-width/2, x+width/2, y+width/2), fill=line.get("stroke"))
     for density, (legacy, adaptive) in DENSITIES.items():
         directory = root / f"mipmap-{density}"
         directory.mkdir(parents=True, exist_ok=True)

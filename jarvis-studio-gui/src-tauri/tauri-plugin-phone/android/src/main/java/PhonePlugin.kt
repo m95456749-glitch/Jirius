@@ -25,7 +25,6 @@ import android.provider.AlarmClock
 import android.provider.CalendarContract
 import android.provider.Settings
 import android.speech.tts.TextToSpeech
-import android.speech.tts.UtteranceProgressListener
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
@@ -617,9 +616,8 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
 
     // ── Native text-to-speech ───────────────────────────────────────────────────
     // Android System WebView does NOT implement window.speechSynthesis, so the JS
-    // TTS is a no-op on-device. We speak through the platform TextToSpeech engine
-    // (Google/Samsung TTS) instead. Initialised lazily; the first utterance queues
-    // until the engine reports ready.
+    // TTS is a no-op on-device. Dilara uses native Edge PCM playback; the optional
+    // bundled engine is explicit offline playback. Android System TTS is never initialized.
     private var tts: TextToSpeech? = null
     private var ttsReady = false
     private var ttsInitializationFinished = false
@@ -687,49 +685,12 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
 
     private fun ensureTts() {
         ensureEmbedded()
-        if (tts != null) return
-        try {
-            tts = TextToSpeech(activity) { status ->
-                if (!voicePluginDestroyed) {
-                    ttsInitializationFinished = true
-                    if (status == TextToSpeech.SUCCESS) {
-                        ttsReady = true
-                        configureTtsVoice()
-                    }
-                    // An unavailable system engine must not block the embedded Persian voice.
-                    pendingSpeak?.let { startSpeech(it) }
-                    pendingSpeak = null
-                }
-            }
-        } catch (_: Throwable) {
-            // Includes initialization failures under memory pressure. Embedded TTS can still run.
-            tts = null
-            ttsInitializationFinished = true
-        }
-        tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-            override fun onStart(utteranceId: String?) {
-                activity.runOnUiThread {
-                    if (utteranceId != null && utteranceId == systemUtteranceId) speaking = true
-                }
-            }
-
-            override fun onDone(utteranceId: String?) {
-                activity.runOnUiThread { advanceSystemSpeech(utteranceId) }
-            }
-
-            @Deprecated("Deprecated in Java", ReplaceWith(""))
-            override fun onError(utteranceId: String?) {
-                activity.runOnUiThread { failSystemSpeech(utteranceId, "Android text-to-speech playback failed.") }
-            }
-
-            override fun onError(utteranceId: String?, errorCode: Int) {
-                activity.runOnUiThread { failSystemSpeech(utteranceId, "Android text-to-speech playback failed ($errorCode).") }
-            }
-        })
+        ttsInitializationFinished = true
+        pendingSpeak?.let { startSpeech(it) }
+        pendingSpeak = null
     }
 
-    /** The built-in Persian voice, or null in a build that did not fetch it (or on a phone whose
-     *  ABI the APK does not carry). Never throws: the class is simply absent. */
+    /** Optional bundled Persian engine; never initialize Android System TTS. */
     @Synchronized
     private fun ensureEmbedded() {
         if (voicePluginDestroyed || embeddedLookedUp) return
@@ -973,28 +934,9 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
     }
 
     /** One run through the phone's own engine; [next] runs on the main thread once it is done. */
+    @Suppress("UNUSED_PARAMETER")
     private fun systemSpeak(text: String, persian: Boolean, next: () -> Unit) {
-        val engine = tts
-        if (!ttsReady || engine == null) {
-            failSpeech("Android text-to-speech engine is unavailable.")
-            return
-        }
-        // A Latin segment must use an English system voice even when the app language is Persian.
-        // Never pretend an English fallback can speak an unsupported Persian segment.
-        configureTtsVoice(if (persian) "fa" else "en")
-        if (persian && try { engine.isLanguageAvailable(Locale("fa", "IR")) < 0 } catch (_: Exception) { true }) {
-            failSpeech("No Persian text-to-speech voice is available on this device.")
-            return
-        }
-        val utteranceId = "jarvis-${++systemUtteranceCounter}"
-        systemUtteranceId = utteranceId
-        systemAdvance = next
-        val result = try {
-            engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, utteranceId)
-        } catch (_: Exception) {
-            TextToSpeech.ERROR
-        }
-        if (result == TextToSpeech.ERROR) failSystemSpeech(utteranceId, "Android text-to-speech rejected the utterance.")
+        failSpeech("Android System TTS is disabled. Select Dilara (Edge) with cloud voice consent.")
     }
 
     /** Silence whatever is playing and invalidate the current sequence. */

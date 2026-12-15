@@ -7,7 +7,12 @@
 
 import { platformFetch, withRetry } from "../tools/httpClient";
 import { bytesToBase64 } from "../tools/base64";
-import { requireCloudAudioConsent, requireCloudAudioReady, withCloudAudioAuthorization, withCloudAudioRequest } from "./cloudAudioConsent";
+import {
+  requireCloudAudioConsent,
+  requireCloudAudioReady,
+  withCloudAudioAuthorization,
+  withCloudAudioRequest,
+} from "./cloudAudioConsent";
 import { splitKeys } from "../resolveConfig";
 import {
   DEFAULT_LANGUAGE,
@@ -100,31 +105,66 @@ export class MicRecorder {
   private recorder: MediaRecorder | null = null;
   private stream: MediaStream | null = null;
   private chunks: Blob[] = [];
+  private heardSpeech = false;
 
   get recording(): boolean {
     return this.recorder?.state === "recording";
   }
 
   /** Begin capturing. Throws if mic permission is denied / unavailable. */
-  async start(options: { voiceProcessing?: boolean; onInterrupted?: () => void; shouldContinue?: () => boolean } = {}): Promise<void> {
+  async start(
+    options: {
+      voiceProcessing?: boolean;
+      onPreview?: (blob: Blob) => void;
+      onInterrupted?: () => void;
+      shouldContinue?: () => boolean;
+    } = {},
+  ): Promise<void> {
     if (this.recording) return;
     // Preferences only: hardware/WebView may ignore them; this is not proof of AEC.
     const audio = options.voiceProcessing
-      ? { echoCancellation: { ideal: true }, noiseSuppression: { ideal: true }, autoGainControl: { ideal: true } }
+      ? {
+          echoCancellation: { ideal: true },
+          noiseSuppression: { ideal: true },
+          autoGainControl: { ideal: true },
+        }
       : true;
     this.stream = await navigator.mediaDevices.getUserMedia({ audio });
     try {
       // getUserMedia cannot be cancelled while its prompt is pending. Do not start
       // MediaRecorder if consent or the user's request changed while awaiting it.
-      if (options.shouldContinue && !options.shouldContinue()) throw new DOMException("Cancelled", "AbortError");
-      this.stream.getTracks().forEach((track) => track.addEventListener?.("ended", () => options.onInterrupted?.(), { once: true }));
+      if (options.shouldContinue && !options.shouldContinue())
+        throw new DOMException("Cancelled", "AbortError");
+      this.stream
+        .getTracks()
+        .forEach((track) =>
+          track.addEventListener?.("ended", () => options.onInterrupted?.(), { once: true }),
+        );
       this.chunks = [];
+      this.heardSpeech = false;
+      let previewCount = 0;
+      let lastPreviewAt = performance.now();
       const mime = pickRecordMime();
       this.recorder = mime
         ? new MediaRecorder(this.stream, { mimeType: mime })
         : new MediaRecorder(this.stream);
       this.recorder.ondataavailable = (e) => {
         if (e.data && e.data.size > 0) this.chunks.push(e.data);
+        // Groq Whisper is an HTTP file API, not a streaming recognizer. Bounded,
+        // cumulative snapshots retain the WebM header. Final STT is authoritative.
+        const now = performance.now();
+        if (
+          options.onPreview &&
+          this.heardSpeech &&
+          previewCount < 3 &&
+          now - lastPreviewAt >= 2_000
+        ) {
+          previewCount++;
+          lastPreviewAt = now;
+          options.onPreview(
+            new Blob(this.chunks, { type: this.recorder?.mimeType || mime || "audio/webm" }),
+          );
+        }
       };
       this.recorder.start(250);
     } catch (error) {
@@ -157,6 +197,11 @@ export class MicRecorder {
       if (!over) {
         analyser.getFloatTimeDomainData(samples);
         levels.push(Math.sqrt(samples.reduce((sum, v) => sum + v * v, 0) / samples.length));
+        // Two consecutive speech-energy ticks gate previews: never upload idle audio.
+        const tail = levels.slice(-2);
+        const floor = [...levels].sort((a, b) => a - b)[Math.floor(levels.length / 10)] || 0;
+        if (tail.length === 2 && tail.every((v) => v > Math.max(0.01, floor * 2)))
+          this.heardSpeech = true;
         end = speechEnd(levels, noSpeechTicks);
         if (!end) return;
       }
@@ -227,17 +272,19 @@ export async function transcribeWithGroq(
     form.append("temperature", "0");
     if (prompt) form.append("prompt", prompt);
 
-    const res = await withRetry(async () => {
-      await requireCloudAudioConsent("groq");
-      if (uploadSignal.aborted) throw new DOMException("Cancelled", "AbortError");
-      return platformFetch()(GROQ_STT_URL, {
-        method: "POST",
-        headers: { Authorization: `Bearer ${groqKey}` },
-        body: form,
-        signal: uploadSignal,
-      });
-    },
-      1200, uploadSignal,
+    const res = await withRetry(
+      async () => {
+        await requireCloudAudioConsent("groq");
+        if (uploadSignal.aborted) throw new DOMException("Cancelled", "AbortError");
+        return platformFetch()(GROQ_STT_URL, {
+          method: "POST",
+          headers: { Authorization: `Bearer ${groqKey}` },
+          body: form,
+          signal: uploadSignal,
+        });
+      },
+      1200,
+      uploadSignal,
     );
     if (!res.ok) {
       throw new Error(`Groq STT ${res.status}: ${await res.text()}`);
@@ -280,20 +327,22 @@ export async function transcribeWithVertex(
     // recognizer, so no separately provisioned recognizer is needed.
     const url = `https://${region}-speech.googleapis.com/v2/projects/${encodeURIComponent(project)}/locations/${encodeURIComponent(region)}/recognizers/_:recognize`;
 
-    const res = await withRetry(async () => {
-      await requireCloudAudioConsent("google");
-      if (uploadSignal.aborted) throw new DOMException("Cancelled", "AbortError");
-      return platformFetch()(url, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-        },
-        body,
-        signal: uploadSignal,
-      });
-    },
-      1200, uploadSignal,
+    const res = await withRetry(
+      async () => {
+        await requireCloudAudioConsent("google");
+        if (uploadSignal.aborted) throw new DOMException("Cancelled", "AbortError");
+        return platformFetch()(url, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`,
+          },
+          body,
+          signal: uploadSignal,
+        });
+      },
+      1200,
+      uploadSignal,
     );
 
     if (!res.ok) {
@@ -316,7 +365,13 @@ export async function transcribeWithVertex(
 /** Transcribe only with the explicitly selected and authorized provider. */
 export async function transcribe(
   blob: Blob,
-  keys: { groqKey?: string; vertexSaJson?: string; prompt?: string; language?: AppLanguage; signal?: AbortSignal },
+  keys: {
+    groqKey?: string;
+    vertexSaJson?: string;
+    prompt?: string;
+    language?: AppLanguage;
+    signal?: AbortSignal;
+  },
 ): Promise<string> {
   // The Groq field may hold several keys, one per line; the whole string in the
   // Bearer header broke voice for anyone who pasted more than one.
@@ -329,7 +384,8 @@ export async function transcribe(
   return withCloudAudioRequest(keys.signal, async (requestSignal) => {
     const provider = await requireCloudAudioReady(keys);
     if (requestSignal.aborted) throw new DOMException("Cancelled", "AbortError");
-    if (provider === "groq") return transcribeWithGroq(blob, groqKey, prompt, language, requestSignal);
+    if (provider === "groq")
+      return transcribeWithGroq(blob, groqKey, prompt, language, requestSignal);
     return transcribeWithVertex(blob, saJson, "us-central1", language, requestSignal);
   });
 }
@@ -413,9 +469,7 @@ export function isNoiseTranscript(text: string): boolean {
     .replace(/\s+/g, " ")
     .trim();
   if (!norm) return true;
-  return (
-    HALLUCINATION_PHRASES.has(norm) || PROMPT_ECHO.test(norm) || PROMPT_ECHO_FA.test(norm)
-  );
+  return HALLUCINATION_PHRASES.has(norm) || PROMPT_ECHO.test(norm) || PROMPT_ECHO_FA.test(norm);
 }
 
 /*

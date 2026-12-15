@@ -23,17 +23,22 @@ class MainActivity : TauriActivity() {
     super.onCreate(savedInstanceState)
     RoutineAlarms.takeTap(intent)
     ShareInbox.take(intent)
-    if (AssistInbox.take(this, intent) || takeWakeAndLightScreen()) AssistInbox.setCompact(this, true)
+    val woke = takeWakeAndLightScreen()
+    if (AssistInbox.take(this, intent) || woke) AssistInbox.setCompact(this, true)
   }
 
   // Called only for a fresh process-local wake marker. Do not dismiss the keyguard
-  // or display private conversation over it. Android may still deny background starts.
+  // or unlock secure keyguard. Android may still deny background starts.
   private fun takeWakeAndLightScreen(): Boolean {
     if (!AssistInbox.takeWake()) return false
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) setTurnScreenOn(true)
+    window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+      setShowWhenLocked(true)
+      setTurnScreenOn(true)
+    }
     else {
       @Suppress("DEPRECATION")
-      window.addFlags(WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON)
+      window.addFlags(WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON or WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED)
     }
     return true
   }
@@ -47,7 +52,8 @@ class MainActivity : TauriActivity() {
     RoutineAlarms.takeTap(intent)
     ShareInbox.take(intent)
     // The assistant gesture, or "Hey Jarvis" said over another app (WakeWordService).
-    if (AssistInbox.take(this, intent) || takeWakeAndLightScreen()) AssistInbox.setCompact(this, true)
+    val woke = takeWakeAndLightScreen()
+    if (AssistInbox.take(this, intent) || woke) AssistInbox.setCompact(this, true)
   }
 
   // wry paints its configured background on the WebView right after this hook: repaint
@@ -76,10 +82,13 @@ class MainActivity : TauriActivity() {
 
   override fun onStop() {
     super.onStop()
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) setTurnScreenOn(false)
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+      setTurnScreenOn(false)
+      setShowWhenLocked(false)
+    }
     else {
       @Suppress("DEPRECATION")
-      window.clearFlags(WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON)
+      window.clearFlags(WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON or WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED)
     }
     AssistInbox.shown = false
     AssistInbox.setCompact(this, false)

@@ -35,10 +35,10 @@ class WakePreRollTest {
         // "Hey Jarvis open YouTube": the tail of "Jarvis", then the command at once.
         val (end, c) = run("LLLLLLLLLL" + ".".repeat(100), seed = ShortArray(48_000) { 7 })
         assertTrue(c.speech)
-        assertEquals(68, end) // 720 ms (9 chunks) after the last loud one
+        assertEquals(18, end) // 720 ms (9 chunks) after the last loud one
         val audio = c.audio()
         assertEquals(7, audio[0].toInt()) // the pre-roll leads the clip
-        assertEquals(48_000 + 69 * 1280, audio.size)
+        assertEquals(48_000 + 19 * 1280, audio.size)
         assertEquals(0, audio[48_000].toInt()) // then every chunk after the wake, none lost
     }
 
@@ -48,20 +48,20 @@ class WakePreRollTest {
         // isn't speech, so the command after the pause is not a resume: 700 ms still ends it.
         val (end, c) = run("LL" + ".".repeat(18) + "LLLLLL" + ".".repeat(100))
         assertTrue(c.speech)
-        assertEquals(68, end)
+        assertEquals(34, end)
     }
 
     @Test
     fun `a 640 ms breath survives and resumed speech still ends after 720 ms`() {
         val (end, c) = run("LLLLLL" + ".".repeat(8) + "LLLLLL" + ".".repeat(100))
         assertTrue(c.speech)
-        assertEquals(68, end)
+        assertEquals(28, end)
     }
 
     @Test
-    fun `the minimum listening window allows a delayed command after an early pause`() {
+    fun `a full endpoint pause submits the first command without a 5500ms floor`() {
         val (end, _) = run("LLLLLL" + ".".repeat(9) + "LLLLLL" + ".".repeat(100))
-        assertEquals(68, end)
+        assertEquals(14, end)
     }
 
     @Test
@@ -83,6 +83,17 @@ class WakePreRollTest {
         val (end, c) = run("L".repeat(200))
         assertTrue(c.speech)
         assertEquals(187, end) // 188 chunks = 15.05500 ms (the buffer fills half-way into the last)
+    }
+
+    @Test fun acknowledgementDoesNotEnterAudioOrConsumeListeningBudget() {
+        val capture = CommandCapture(shortArrayOf(7), 16_000)
+        repeat(100) { assertFalse(capture.add(ShortArray(1280) { 99 }, true, maskPlayback = true)) }
+        assertFalse(capture.speech)
+        assertArrayEquals(shortArrayOf(7), capture.audio())
+        repeat(10) { assertFalse(capture.add(ShortArray(1280) { 8 }, true)) }
+        repeat(8) { assertFalse(capture.add(ShortArray(1280), false)) }
+        assertTrue(capture.add(ShortArray(1280), false))
+        assertTrue(capture.speech)
     }
 
     @Test fun lateCommandStillEndsAfter700msSilence() {
