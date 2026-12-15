@@ -9,6 +9,8 @@ buildscript {
     }
 }
 
+// Applies to :app and plugin modules too; no third-party Maven mirrors.
+// Android artifacts resolve from Google, Kotlin/JVM dependencies from Maven Central.
 allprojects {
     repositories {
         google()

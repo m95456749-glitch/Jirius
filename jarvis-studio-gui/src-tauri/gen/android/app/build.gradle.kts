@@ -90,6 +90,8 @@ rust {
     rootDirRel = "../../../"
 }
 
+// Repositories are inherited from root allprojects: google(), then mavenCentral().
+// Keep a single repository policy rather than adding duplicate/mirror endpoints here.
 dependencies {
     implementation("androidx.webkit:webkit:1.14.0")
     implementation("androidx.appcompat:appcompat:1.7.1")
