@@ -24,26 +24,23 @@ android {
         versionCode = tauriProperties.getProperty("tauri.android.versionCode", "1").toInt()
         versionName = tauriProperties.getProperty("tauri.android.versionName", "1.0")
     }
-    // The signing key stays out of the repo and out of synced folders: CI writes
-    // keystore.properties into gen/android, a dev machine keeps it in ~/.jarvis-signing.
-    val keystorePropertiesFile = rootProject.file("keystore.properties").takeIf { it.exists() }
-        ?: File(System.getProperty("user.home"), ".jarvis-signing/keystore.properties")
-    val releaseKeystoreProperties = Properties()
-    if (keystorePropertiesFile.exists()) {
-        keystorePropertiesFile.inputStream().use { releaseKeystoreProperties.load(it) }
-    }
+    // Intentionally PUBLIC community-build key, versioned so clean CI runners and
+    // local debug/release builds share an identity. Not a production trust boundary.
+    // Never use ~/.android/debug.keystore or machine-specific signing overrides.
+    val stableKeystore = rootProject.file("signing/nex-stable-debug.keystore")
+    require(stableKeystore.isFile) { "Versioned NEX signing key is missing; refusing a different signing identity" }
     signingConfigs {
-        if (keystorePropertiesFile.exists()) {
-            create("release") {
-                keyAlias = releaseKeystoreProperties.getProperty("keyAlias")
-                keyPassword = releaseKeystoreProperties.getProperty("password")
-                storeFile = file(releaseKeystoreProperties.getProperty("storeFile"))
-                storePassword = releaseKeystoreProperties.getProperty("password")
-            }
+        getByName("debug") {
+            storeFile = stableKeystore
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+            storeType = "JKS"
         }
     }
     buildTypes {
         getByName("debug") {
+            signingConfig = signingConfigs.getByName("debug")
             manifestPlaceholders["usesCleartextTraffic"] = "true"
             isDebuggable = true
             isJniDebuggable = true
@@ -68,14 +65,7 @@ android {
                     .plus(getDefaultProguardFile("proguard-android-optimize.txt"))
                     .toList().toTypedArray()
             )
-            // Never fall back to the debug keystore: Android makes a new one silently, and
-            // installed copies reject an update signed with it. No key -> an unsigned APK,
-            // which can't be installed at all.
-            signingConfig = if (keystorePropertiesFile.exists()) {
-                signingConfigs.getByName("release")
-            } else {
-                null
-            }
+            signingConfig = signingConfigs.getByName("debug")
         }
     }
     kotlinOptions {

@@ -6,6 +6,9 @@ on:
     paths:
       - ".github/workflows/build-apk.yml"
       - "scripts/fetch-tts-fa.mjs"
+      - "scripts/verify-stable-signing.py"
+      - "jarvis-studio-gui/src-tauri/gen/android/signing/**"
+      - "jarvis-studio-gui/src-tauri/gen/android/app/build.gradle.kts"
       - "jarvis-studio-gui/src-tauri/tauri-plugin-phone/android/src/**"
       - "jarvis-studio-gui/src-tauri/tauri-plugin-phone/android/build.gradle.kts"
       - "jarvis-studio-gui/src-tauri/gen/android/app/proguard-rules.pro"
@@ -84,23 +87,8 @@ jobs:
           npm --prefix jarvis-studio-gui run lint
           node scripts/check-contracts.mjs
           node --test scripts/*.test.mjs
-      - name: Configure the existing release signing key if available
-        working-directory: jarvis-studio-gui
-        env:
-          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-        run: |
-          set -euo pipefail
-          if [ -z "$KEYSTORE_B64" ] || [ -z "$KEY_ALIAS" ] || [ -z "$KEY_PASSWORD" ]; then
-            echo '::warning::Release signing secrets are unavailable; output will be unsigned and cannot be installed.'
-            echo 'EXPECTED_UNSIGNED=true' >> "$GITHUB_ENV"
-            exit 0
-          fi
-          umask 077
-          printf '%s' "$KEYSTORE_B64" | base64 --decode > src-tauri/gen/android/release.keystore
-          printf 'storeFile=../release.keystore\nkeyAlias=%s\npassword=%s\n' "$KEY_ALIAS" "$KEY_PASSWORD" > src-tauri/gen/android/keystore.properties
-          echo 'EXPECTED_UNSIGNED=false' >> "$GITHUB_ENV"
+      - name: Verify versioned persistent signing identity
+        run: python3 scripts/verify-stable-signing.py
       - name: Compile Android and build ARM64 release APK
         working-directory: jarvis-studio-gui
         run: |
@@ -158,22 +146,9 @@ jobs:
           "$analyzer" dex packages --defined-only "$apk" > "$RUNNER_TEMP/arvo-build-report/dex-packages.txt"
           grep -F 'com.jarvis.phone.EmbeddedTts' "$RUNNER_TEMP/arvo-build-report/dex-packages.txt"
           build_tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)
-          if "$build_tools/apksigner" verify --verbose "$apk" > "$RUNNER_TEMP/arvo-build-report/signature.txt" 2>&1; then
-            if [ "$EXPECTED_UNSIGNED" = true ]; then
-              echo '::error::Unexpected signature without configured release key.'
-              exit 1
-            fi
-            echo 'APK_SIGNATURE=signed' >> "$GITHUB_ENV"
-            echo 'Release APK signature verified; update compatibility still depends on the installed certificate.'
-          else
-            if [ "$EXPECTED_UNSIGNED" != true ]; then
-              cat "$RUNNER_TEMP/arvo-build-report/signature.txt"
-              echo '::error::Release signing was configured but signature verification failed.'
-              exit 1
-            fi
-            echo 'APK_SIGNATURE=unsigned' >> "$GITHUB_ENV"
-            echo '::warning::APK is unsigned and cannot be installed until correctly signed.'
-          fi
+          python3 scripts/verify-stable-signing.py --apk "$apk" --apksigner "$build_tools/apksigner"
+          "$build_tools/apksigner" verify --verbose --print-certs "$apk" > "$RUNNER_TEMP/arvo-build-report/signature.txt"
+          echo 'APK_SIGNATURE=signed' >> "$GITHUB_ENV"
           sha256sum "$apk" | tee "$RUNNER_TEMP/arvo-build-report/apk-sha256.txt"
           wc -c "$apk"
           echo "APK_PATH=$apk" >> "$GITHUB_ENV"

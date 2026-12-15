@@ -4,10 +4,8 @@
 # workflow") for a dry run: same checks and build, the APK as a workflow artifact, no
 # release.
 #
-# Signing: the APK must carry the key the installed app was signed with, or Android
-# refuses the update. Add repository secrets ANDROID_KEYSTORE_BASE64 (the keystore file,
-# base64), ANDROID_KEY_ALIAS and ANDROID_KEYSTORE_PASSWORD (gen/android uses one password
-# for store and key). Without them a dry run builds an unsigned APK.
+# Signing: all builds use the versioned PUBLIC community-build identity. It is
+# stable across runners, NOT a private production key. See signing/README.md.
 name: Release
 
 on:
@@ -69,24 +67,8 @@ jobs:
           npm run test:release-gate
           node --test ../scripts/build-android-update.test.mjs
 
-      - name: Signing key
-        env:
-          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-        run: |
-          if [ -z "$KEYSTORE_B64" ] || [ -z "$KEY_ALIAS" ] || [ -z "$KEY_PASSWORD" ]; then
-            if [ "$PUBLISH" = "true" ]; then
-              echo "::error::No signing secrets (ANDROID_KEYSTORE_BASE64, ANDROID_KEY_ALIAS, ANDROID_KEYSTORE_PASSWORD). An APK signed with a throwaway key can't update the installed app, so nothing is published."
-              exit 1
-            fi
-            echo "::warning::No signing secrets: this dry run builds an unsigned APK."
-            echo "APK_UNSIGNED=true" >> "$GITHUB_ENV"
-            exit 0
-          fi
-          echo "$KEYSTORE_B64" | base64 -d > src-tauri/gen/android/release.keystore
-          printf 'storeFile=../release.keystore\nkeyAlias=%s\npassword=%s\n' "$KEY_ALIAS" "$KEY_PASSWORD" \
-            > src-tauri/gen/android/keystore.properties
+      - name: Verify persistent signing identity
+        run: python3 ../scripts/verify-stable-signing.py
 
       - name: Build the APK
         env:
@@ -100,19 +82,15 @@ jobs:
       - name: Name it
         run: |
           version=$(node -p "require('./package.json').version")
-          if [ "$APK_UNSIGNED" = "true" ]; then
-            name="ARVO-v${version}-arm64-unsigned.apk"
-            source=src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-release-unsigned.apk
-          else
-            name="ARVO-v${version}-arm64.apk"
-            source=src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-release.apk
-          fi
+          name="ARVO-v${version}-arm64.apk"
+          source=src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-release.apk
           cp "$source" "$name"
           echo "APK=jarvis-studio-gui/$name" >> "$GITHUB_ENV"
 
       - name: Verify the signed APK and build updater metadata
-        if: env.APK_UNSIGNED != 'true'
         run: |
+          build_tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)
+          python3 ../scripts/verify-stable-signing.py --apk "${APK#jarvis-studio-gui/}" --apksigner "$build_tools/apksigner"
           node ../scripts/build-android-update.mjs "${APK#jarvis-studio-gui/}" android-update.json
 
       - name: Publish complete release assets
@@ -129,7 +107,7 @@ jobs:
         if: env.PUBLISH != 'true'
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ env.APK_UNSIGNED == 'true' && 'arvo-unsigned-release-apk' || 'arvo-release-apk' }}
+          name: arvo-release-apk
           path: |
             ${{ env.APK }}
             jarvis-studio-gui/android-update.json

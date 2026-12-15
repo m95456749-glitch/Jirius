@@ -28,6 +28,8 @@ __pycache__/
 
 # Secrets — never commit keys / keystores
 *.keystore
+# Intentionally public community-build identity; never put production keys here.
+!jarvis-studio-gui/src-tauri/gen/android/signing/nex-stable-debug.keystore
 *.jks
 **/app_secrets_local.*
 keystore.properties
