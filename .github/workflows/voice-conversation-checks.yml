@@ -2,7 +2,7 @@ name: Voice conversation source checks
 on:
   push:
     branches: ["arena/758b37b1-jirius"]
-    paths: ["jarvis-studio-gui/src/hooks/brain/useVoice*", "jarvis-studio-gui/src/brain/platform/stt*", "jarvis-studio-gui/src/brain/platform/webspeech*", ".github/workflows/voice-conversation-checks.yml"]
+    paths: ["jarvis-studio-gui/src/**", "scripts/**", ".github/workflows/voice-conversation-checks.yml"]
   workflow_dispatch:
 permissions:
   contents: read
@@ -35,6 +35,8 @@ jobs:
           set -euo pipefail
           npm test 2>&1 | tee "$RUNNER_TEMP/voice-reports/all-tests.txt"
           npm run test:contracts 2>&1 | tee "$RUNNER_TEMP/voice-reports/contracts.txt"
+          node --test ../scripts/*.test.mjs 2>&1 | tee "$RUNNER_TEMP/voice-reports/script-tests.txt"
+          python3 -m unittest discover -s ../scripts -p test_prepare_persian_wake.py 2>&1 | tee "$RUNNER_TEMP/voice-reports/model-preparation-tests.txt"
       - name: Build existing frontend and Rust core
         working-directory: jarvis-studio-gui
         run: |
