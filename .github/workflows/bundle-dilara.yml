@@ -13,11 +13,14 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: pip install 'edge-tts==7.2.7'
+      - run: pip install 'edge-tts==7.4.2'
       - name: Generate authentic Dilara clip (no replacement voices)
         run: |
           mkdir -p voice
-          edge-tts --voice fa-IR-DilaraNeural --text 'جانم؟' --write-media voice/janam.mp3
+          if ! edge-tts --voice fa-IR-DilaraNeural --text 'جانم؟' --write-media voice/janam.mp3 > voice/generation.log 2>&1; then
+            tail -n 12 voice/generation.log | while IFS= read -r line; do echo "::error::$line"; done
+            exit 1
+          fi
           ffmpeg -v error -i voice/janam.mp3 -ac 1 -ar 24000 -c:a pcm_s16le voice/janam.wav
           sha256sum voice/*
       - uses: actions/upload-artifact@v4
