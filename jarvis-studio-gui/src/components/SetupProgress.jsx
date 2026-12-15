@@ -3,7 +3,7 @@ import { t } from "../i18n";
 import "./setup-progress.css";
 
 // First-run setup screen: the installer bundles the runtime components (browser
-// engine, speech model, neural voice), but if one is ever missing/corrupt JARVIS
+// engine, speech model, neural voice), but if one is ever missing/corrupt NEX
 // re-fetches it here. Driven by the backend's `setup_progress` websocket events
 // (see provisioning.py). `onRepair` re-runs setup for any failed component.
 export default function SetupProgress({ progress, onRepair }) {
@@ -54,7 +54,7 @@ export default function SetupProgress({ progress, onRepair }) {
           <span className="setup-ring-core" />
         </div>
         <div className="setup-kicker">{anyError ? t("SETUP — ACTION NEEDED") : t("FIRST-RUN SETUP")}</div>
-        <div className="setup-title">{t("Initialising ARVO")}</div>
+        <div className="setup-title">{t("Initialising NEX")}</div>
         <div className="setup-sub">
           {anyError
             ? t("A component couldn't be set up. The rest are ready — retry the missing one below.")

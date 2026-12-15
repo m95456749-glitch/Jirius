@@ -185,7 +185,7 @@ describe("the editor (edit_artifact)", () => {
 
   it("saves the user's own edit over the latest version, keeping that one", async () => {
     const id = await doc("one");
-    await editArtifact(edit({ id, find: "one", text: "two" }), 2000); // JARVIS, meanwhile
+    await editArtifact(edit({ id, find: "one", text: "two" }), 2000); // NEX, meanwhile
     expect((await saveDraft(id, "mine", 3000)).ok).toBe(true);
     const a = await getArtifact(id);
     expect(a?.content).toBe("mine");

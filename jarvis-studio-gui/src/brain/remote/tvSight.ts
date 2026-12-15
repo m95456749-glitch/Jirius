@@ -5,7 +5,7 @@
  * after each step.
  *
  * Unlike phone_task, this loop runs in the WebView, and that's safe: driving the TV
- * never takes the phone out of JARVIS, so the WebView isn't paused mid-task (ARCHITECTURE
+ * never takes the phone out of NEX, so the WebView isn't paused mid-task (ARCHITECTURE
  * §4's reason for a native loop). If the phone's screen goes off it simply stalls, and
  * the deadline ends it honestly.
  *

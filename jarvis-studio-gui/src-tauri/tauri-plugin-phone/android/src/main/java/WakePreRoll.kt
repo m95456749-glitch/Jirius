@@ -7,7 +7,7 @@ import java.nio.ByteOrder
  * The last few seconds the wake-word model heard. On a detection they go to a real speech
  * recogniser, which must hear "Hey Jarvis" in them before the command counts: the small
  * on-device model also fires on conversation that only sounds close (live 2026-09-26, it
- * typed a nearby conversation into JARVIS), and scores alone can't separate the two —
+ * typed a nearby conversation into NEX), and scores alone can't separate the two —
  * genuine wakes on this phone scored as low as 0.37. Android-free, so it's JVM-tested.
  */
 class PreRollRing(private val capacity: Int) {

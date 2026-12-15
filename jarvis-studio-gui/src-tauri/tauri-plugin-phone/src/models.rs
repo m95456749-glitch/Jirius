@@ -131,18 +131,32 @@ pub struct GestureStartRequest {
     pub confidence: f32,
 }
 
+/// Starts the wake listener. A fresh user-visible start can clear a notification stop;
+/// automatic recovery attempts must not undo the user's explicit Stop action.
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct WakeWordStartRequest {
+    #[serde(default)]
+    pub reset_user_stop: bool,
+}
+
 /// Polled wake-word state. `seq` is a monotonic detection counter (JS reacts when it
-/// grows); `listening` reports whether the engine is currently up so JS can restart it
-/// if it died. Polling this over the reliable request/response path avoids the Tauri
-/// event/Channel bridge, which drops callbacks on this device during startup reloads.
-/// `pre_roll` is the base64 WAV of detection `seq`'s clip (the wake plus the command after
-/// it), sent once; `speech` is false when nothing past the wake word sounded like speech.
+/// grows); `listening` reports whether AudioRecord is active so JS can restart a dead
+/// listener. `pending` carries a detection across a WebView cold resume. Polling this over
+/// the reliable request/response path avoids the Tauri event/Channel bridge, which drops
+/// callbacks on this device during startup reloads. `pre_roll` is the base64 WAV of
+/// detection `seq`'s clip (the wake plus the command after it), sent once; `speech` is
+/// false when nothing past the wake word sounded like speech.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct WakeStateResponse {
     #[serde(default)]
     pub seq: i32,
     #[serde(default)]
     pub listening: bool,
+    #[serde(default)]
+    pub pending: bool,
+    #[serde(default, rename = "stoppedByUser")]
+    pub stopped_by_user: bool,
     #[serde(default, rename = "pausedForSpeech")]
     pub paused_for_speech: bool,
     #[serde(default, rename = "preRoll", skip_serializing_if = "Option::is_none")]
@@ -344,7 +358,7 @@ pub struct OperatorStartRequest {
     /// Resolved model routes (url + auth headers + wire format); memory-only natively.
     #[serde(rename = "routesJson")]
     pub routes_json: String,
-    /// Stay in the driven app on success instead of bringing JARVIS back.
+    /// Stay in the driven app on success instead of bringing NEX back.
     #[serde(rename = "stayInApp", default)]
     pub stay_in_app: bool,
 }
@@ -449,7 +463,7 @@ pub struct ArrivalSyncRequest {
     pub names_json: String,
 }
 
-/// Leave the assistant sheet: `full` shows the whole app, otherwise JARVIS steps back.
+/// Leave the assistant sheet: `full` shows the whole app, otherwise NEX steps back.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AssistCloseRequest {
     pub full: bool,
@@ -461,7 +475,7 @@ pub struct HomeNetworkRequest {
     pub action: String,
 }
 
-/// The last text shared to JARVIS from another app (ShareInbox.kt); `seq` bumps once
+/// The last text shared to NEX from another app (ShareInbox.kt); `seq` bumps once
 /// per share (polled, §5).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ShareResponse {
@@ -489,7 +503,7 @@ pub struct WolSendRequest {
 }
 
 /// WhatsApp on the phone (WhatsAppInbox.kt): on/off and the contacts that may command
-/// JARVIS (names or numbers, comma- or line-separated).
+/// NEX (names or numbers, comma- or line-separated).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct WhatsAppConfigRequest {
     pub enabled: bool,

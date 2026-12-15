@@ -1,6 +1,6 @@
 // ANDROID FORK NOTE
 // =================
-// This is the Android edition of JARVIS. A phone has no system tray, no global
+// This is the Android edition of NEX. A phone has no system tray, no global
 // hotkeys, and no Python sidecar process, so every Windows-desktop-only piece below
 // is gated behind `#[cfg(desktop)]`. On a `cargo`/`tauri` DESKTOP build all of that
 // code stays active and behaves exactly as the Windows version. On the Android
@@ -118,11 +118,11 @@ fn apply_windows_no_window(cmd: &mut Command) {
 fn spawn_process(cmd: &mut Command, label: &str) -> Option<Child> {
     match cmd.spawn() {
         Ok(child) => {
-            eprintln!("[JARVIS] Started {label}");
+            eprintln!("[NEX] Started {label}");
             Some(child)
         }
         Err(error) => {
-            eprintln!("[JARVIS] Couldn't start backend ({label}): {error}");
+            eprintln!("[NEX] Couldn't start backend ({label}): {error}");
             None
         }
     }
@@ -196,7 +196,7 @@ fn confine_to_job(child: &Child) {
     unsafe {
         let job = CreateJobObjectW(std::ptr::null(), std::ptr::null());
         if job.is_null() {
-            eprintln!("[JARVIS] CreateJobObject failed; backend may orphan on crash");
+            eprintln!("[NEX] CreateJobObject failed; backend may orphan on crash");
             return;
         }
         let mut info: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = std::mem::zeroed();
@@ -208,11 +208,11 @@ fn confine_to_job(child: &Child) {
             std::mem::size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32,
         ) == 0
         {
-            eprintln!("[JARVIS] SetInformationJobObject failed; backend may orphan");
+            eprintln!("[NEX] SetInformationJobObject failed; backend may orphan");
             return;
         }
         if AssignProcessToJobObject(job, child.as_raw_handle() as _) == 0 {
-            eprintln!("[JARVIS] AssignProcessToJobObject failed; backend may orphan");
+            eprintln!("[NEX] AssignProcessToJobObject failed; backend may orphan");
         }
         // `job` is intentionally NOT closed: its handle must outlive this function and
         // stay open for the GUI's lifetime for KILL_ON_JOB_CLOSE to fire on exit.
@@ -229,7 +229,7 @@ fn spawn_backend(app: &tauri::App, token: &str) -> Option<Child> {
     } else if let Some(dir) = dev_python_backend_dir() {
         spawn_python_backend(&dir, token)
     } else {
-        eprintln!("[JARVIS] No backend found (bundle or dev source tree).");
+        eprintln!("[NEX] No backend found (bundle or dev source tree).");
         None
     };
     if let Some(ref c) = child {
@@ -324,11 +324,11 @@ pub fn run() {
             // concept; Android has no tray, so this whole block is desktop-only.
             #[cfg(desktop)]
             {
-                let quit = MenuItem::with_id(app, "quit", "Quit JARVIS", true, None::<&str>)?;
+                let quit = MenuItem::with_id(app, "quit", "Quit NEX", true, None::<&str>)?;
                 let menu = Menu::with_items(app, &[&quit])?;
 
                 let _tray = TrayIconBuilder::with_id("main")
-                    .tooltip("JARVIS")
+                    .tooltip("NEX")
                     .icon(tray_icon())
                     .menu(&menu)
                     .on_menu_event(|app, event| {
@@ -390,7 +390,7 @@ pub fn run() {
             let _ = (window, event);
         })
         .build(tauri::generate_context!())
-        .expect("error while running JARVIS")
+        .expect("error while running NEX")
         .run(|app, event| {
             if let tauri::RunEvent::Exit = event {
                 if let Some(state) = app.try_state::<BackendState>() {
@@ -400,7 +400,7 @@ pub fn run() {
                         }
                     }
                 }
-                // Swiping JARVIS out of Recents destroys the activity, and tao then calls
+                // Swiping NEX out of Recents destroys the activity, and tao then calls
                 // `std::process::exit`, whose C++ static destructors tear down onnxruntime
                 // while the wake-word service's ONNX threads still run: SIGABRT "pthread_mutex_lock
                 // called on a destroyed mutex" (tombstone 2026-09-25 19:51). Android treats that

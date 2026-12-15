@@ -9,7 +9,7 @@ import "./quick-start.css";
 const GUIDE = [
   { label: "Talk", icon: "mic", detail: "Tap the mic or orb to speak. Type in the message box whenever you prefer." },
   { label: "Chat", icon: "chat", detail: "Open your conversations, revisit replies or start a new chat." },
-  { label: "Memory", icon: "memory", detail: "Review what ARVO remembers. Add or remove saved facts here." },
+  { label: "Memory", icon: "memory", detail: "Review what NEX remembers. Add or remove saved facts here." },
   { label: "Skills", icon: "skills", detail: "Choose a specialist or open activities like reading and step-by-step guides." },
   { label: "Ideas", icon: "caps", detail: "See what you can ask and try an example request." },
   { label: "Shortcuts", icon: "layout", detail: "Your top bar is yours. Next, pick the controls you want within reach." },
@@ -51,7 +51,7 @@ export default function QuickStart({ preferences, onFinish }) {
   return (
     <Sheet
       open
-      title={t("Welcome to ARVO")}
+      title={t("Welcome to NEX")}
       onClose={skip}
       onBack={step ? () => setStep(0) : undefined}
       backLabel={t("Introduction")}

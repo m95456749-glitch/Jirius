@@ -1,11 +1,11 @@
 import HeaderTools from "./HeaderTools";
 /* HudApp.jsx — the home screen, as on the desktop (its hud/HudApp.jsx): a header
-   (logo + quick controls), JARVIS at the centre (time, the orb, what it's doing, its
+   (logo + quick controls), NEX at the centre (time, the orb, what it's doing, its
    last reply and an ask box) and the live cards. A phone stacks it in one scrolling
    column of its own (PhoneHome.jsx): a greeting, the answer in place, and one bar at
    the bottom whose orb is the talk button. Chat, Memory, Skills and Ideas are in the
    top bar's ☰ (MobileQuickControls). App owns every
-   open/collapse state so JARVIS can drive the screen by voice; `screen` (Customize)
+   open/collapse state so NEX can drive the screen by voice; `screen` (Customize)
    holds the look (colours, font, corners, glow, card style, centrepiece, gauges,
    background) and the layout (density, which cards show, and in what order). */
 
@@ -89,7 +89,7 @@ function HeroClock() {
   );
 }
 
-/* The ask box: a message goes straight to JARVIS and the reply appears above it. */
+/* The ask box: a message goes straight to NEX and the reply appears above it. */
 function AskBar({ onSend, onWarm, onListen, status, placeholder }) {
   const [text, setText] = useState("");
   const submit = (e) => {
@@ -106,7 +106,7 @@ function AskBar({ onSend, onWarm, onListen, status, placeholder }) {
         onChange={(e) => setText(e.target.value)}
         onFocus={onWarm}
         placeholder={placeholder}
-        aria-label={t("Ask ARVO")}
+        aria-label={t("Ask NEX")}
         enterKeyHint="send"
       />
       <button
@@ -154,10 +154,10 @@ export function JarvisHUD({
   onClearCommands,
   recordings = {},
   allowedDirs = [],
-  // collapsible data-panel state (controlled by App so JARVIS can toggle them)
+  // collapsible data-panel state (controlled by App so NEX can toggle them)
   panels = {},
   onTogglePanel,
-  // overlays (App owns these so JARVIS can drive them too)
+  // overlays (App owns these so NEX can drive them too)
   chatOpen,
   setChatOpen,
   skillsOpen,
@@ -324,7 +324,7 @@ export function JarvisHUD({
       .filter(Boolean);
 
   // A task from the PC or the operator runs without a turn of its own, so the status
-  // can be idle while it works: the running task still says what JARVIS is doing.
+  // can be idle while it works: the running task still says what NEX is doing.
   const shownStatus = status === "idle" && activeTask ? "working" : status;
   const [titleKey, orbHintKey] = STATUS_TEXT[shownStatus] || STATUS_TEXT.idle;
   const title = t(titleKey);
@@ -377,7 +377,7 @@ export function JarvisHUD({
         )}
         <div className="home-brand">
           <span className="home-logo" aria-hidden />
-          <span className="home-name">ARVO</span>
+          <span className="home-name">NEX</span>
           {!IS_MOBILE && (
             <button
               type="button"
@@ -452,14 +452,14 @@ export function JarvisHUD({
               {column("left")}
             </aside>
 
-            <section className="home-hero" aria-label="ARVO">
+            <section className="home-hero" aria-label="NEX">
               <HeroClock />
               <Core
                 status={shownStatus}
                 rgb={c.rgb}
                 paused={covered}
                 onClick={busy ? onStop : onListen}
-                label={busy ? t("Stop") : t("Talk to ARVO")}
+                label={busy ? t("Stop") : t("Talk to NEX")}
               />
               <div className="hero-status" role="status">
                 {hudCards && <Waveform status={shownStatus} />}
@@ -497,7 +497,7 @@ export function JarvisHUD({
                 onWarm={onWarm}
                 onListen={onListen}
                 status={status}
-                placeholder={agentPlaceholder || t("Ask ARVO anything…")}
+                placeholder={agentPlaceholder || t("Ask NEX anything…")}
               />
               {!messages.some((m) => m.role === "user") && (
                 <div className="hero-starters">

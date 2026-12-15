@@ -29,13 +29,13 @@ export default function Onboarding({ sysInfo, onSave, onExplore }) {
 
   return (
     <div className="onboard-overlay">
-      <div className="onboard-panel" role="dialog" aria-label={t("Welcome to ARVO")}>
+      <div className="onboard-panel" role="dialog" aria-label={t("Welcome to NEX")}>
         <div className="onboard-hd">
           <span className="onboard-kicker">{t("FIRST-RUN SETUP")}</span>
-          <h2>{t("Welcome to ARVO")}</h2>
+          <h2>{t("Welcome to NEX")}</h2>
           <p className="onboard-sub">
             {t(
-              "Connect an AI provider and choose where ARVO should keep the files it creates. You can change all of this later in Settings.",
+              "Connect an AI provider and choose where NEX should keep the files it creates. You can change all of this later in Settings.",
             )}
           </p>
         </div>
@@ -77,7 +77,7 @@ export default function Onboarding({ sysInfo, onSave, onExplore }) {
             type="text"
             value={storageDir}
             onChange={(e) => setStorageDir(e.target.value)}
-            placeholder={t("C:\\Users\\you\\ARVO")}
+            placeholder={t("C:\\Users\\you\\NEX")}
           />
           <span className="onboard-hint">
             {t("Created if it doesn't exist, with images / recordings / documents subfolders.")}
@@ -99,7 +99,7 @@ export default function Onboarding({ sysInfo, onSave, onExplore }) {
           {t("Read text, follow steps and practice gestures now. Connect AI later in Settings.")}
         </p>
         <button className="onboard-go" disabled={!canFinish} onClick={finish}>
-          {t("Start ARVO →")}
+          {t("Start NEX →")}
         </button>
       </div>
     </div>

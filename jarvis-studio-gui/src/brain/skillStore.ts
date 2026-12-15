@@ -80,7 +80,7 @@ export function saveSkills(skills: UserSkill[], storage?: SkillStorage): void {
   const target = storage ?? (typeof localStorage !== "undefined" ? localStorage : undefined);
   if (!target) throw new Error("Local skill storage is not available.");
   if (skills.length > MAX_SKILLS)
-    throw new Error(`JARVIS supports up to ${MAX_SKILLS} saved skills.`);
+    throw new Error(`NEX supports up to ${MAX_SKILLS} saved skills.`);
   if (!validSkills(skills).every(Boolean))
     throw new Error("The skill library contains invalid entries.");
   target.setItem(SKILL_STORAGE_KEY, JSON.stringify(skills));

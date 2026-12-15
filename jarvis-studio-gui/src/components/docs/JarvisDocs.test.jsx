@@ -44,7 +44,7 @@ it("finds an article by what people would type", () => {
   expect(searchDocs("zzzz-nothing")).toEqual([]);
 });
 
-it("lists every section, searches, opens an article and asks JARVIS its example", async () => {
+it("lists every section, searches, opens an article and asks NEX its example", async () => {
   const onTry = vi.fn();
   const onClose = vi.fn();
   let view;

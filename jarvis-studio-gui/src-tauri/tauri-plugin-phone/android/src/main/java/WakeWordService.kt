@@ -46,6 +46,7 @@ class WakeWordService : Service() {
 
         @Volatile
         var instance: WakeWordService? = null
+        @Volatile private var stoppedByUser = false
         const val CHANNEL_ID = "jarvis_wakeword"
         const val NOTIF_ID = 4201
         const val ACTION_STOP = "com.jarvis.phone.WAKEWORD_STOP"
@@ -62,7 +63,37 @@ class WakeWordService : Service() {
         /** True once the service is up AND its listener actually started (not just
          *  that onCreate() ran) — what callers need to know "is it really working". */
         val isListening: Boolean
+            get() = instance?.manager?.isListening == true
+
+        val currentError: String?
+            get() = instance?.manager?.lastError ?: lastError
+
+        /** True while the service owns an engine, including during microphone recovery. */
+        val hasManager: Boolean
             get() = instance?.manager != null
+
+        val isStoppedByUser: Boolean
+            get() = stoppedByUser
+
+        fun clearUserStop() {
+            stoppedByUser = false
+        }
+
+        private fun stopByUser() {
+            stoppedByUser = true
+            clearPendingWake()
+        }
+
+        /** A detection not yet handed to the WebView, including during a cold UI resume. */
+        private val pendingWakeSeq = java.util.concurrent.atomic.AtomicInteger(0)
+
+        fun isWakePending(seq: Int): Boolean = pendingWakeSeq.get() == seq
+
+        @Synchronized
+        fun clearPendingWake() {
+            pendingWakeSeq.set(0)
+            lastPreRoll = null
+        }
 
         /** The recorder is intentionally stopped while native, Gemini, or Edge TTS is audible. */
         val isPausedForSpeech: Boolean
@@ -108,7 +139,10 @@ class WakeWordService : Service() {
         /** Detection [seq]'s audio, handed out once (and only while [seq] is the latest). */
         @Synchronized
         fun takePreRoll(seq: Int): PreRoll? =
-            lastPreRoll?.takeIf { it.seq == seq }?.also { lastPreRoll = null }
+            lastPreRoll?.takeIf { it.seq == seq }?.also {
+                lastPreRoll = null
+                pendingWakeSeq.compareAndSet(seq, 0)
+            }
 
         /** One-shot: fired from onStartCommand once we KNOW whether listening
          *  actually started. PhonePlugin sets this instead of blocking its own
@@ -194,7 +228,8 @@ class WakeWordService : Service() {
     private fun newManager() = WakeWordManager(
         applicationContext,
         onDetected = { _ ->
-            wakeSeq.incrementAndGet()
+            val seq = wakeSeq.incrementAndGet()
+            pendingWakeSeq.set(seq)
             playWakeCue(applicationContext)
             AssistInbox.surfaceForWake(applicationContext)
             onDetected?.invoke()
@@ -281,6 +316,7 @@ class WakeWordService : Service() {
         android.util.Log.i(TAG, "onStartCommand action=${intent?.action} managerNull=${manager == null}")
         if (intent?.action == ACTION_STOP) {
             android.util.Log.i(TAG, "ACTION_STOP → stopSelf")
+            stopByUser()
             stopSelf()
             return START_NOT_STICKY
         }
@@ -291,7 +327,19 @@ class WakeWordService : Service() {
             }
             return START_NOT_STICKY
         }
-        startForegroundCompat()
+        try {
+            startForegroundCompat()
+        } catch (error: RuntimeException) {
+            val reason = "Microphone foreground service could not start: ${error.message ?: error.javaClass.simpleName}"
+            lastError = reason
+            android.util.Log.e(TAG, reason, error)
+            onStartResult?.also { callback ->
+                onStartResult = null
+                callback(false, reason)
+            }
+            stopSelfResult(startId)
+            return START_NOT_STICKY
+        }
         if (manager == null) {
             lastError = null
             val mgr = newManager()
@@ -300,9 +348,11 @@ class WakeWordService : Service() {
             if (ok) {
                 manager = mgr
                 scheduleRecycle()
+                val ready = mgr.isListening
+                val reason = if (ready) null else mgr.lastError ?: "Microphone is still opening."
                 val cb = onStartResult
                 onStartResult = null
-                cb?.invoke(true, null)
+                cb?.invoke(ready, reason)
             } else {
                 // Couldn't actually start listening (bad asset, engine failure, or a
                 // genuine mic problem) — don't sit around as a foreground service for
@@ -315,14 +365,17 @@ class WakeWordService : Service() {
                 stopSelf()
             }
         } else {
-            android.util.Log.i(TAG, "already listening → callback(true)")
+            val ready = manager?.isListening == true
+            val reason = if (ready) null else currentError
+                ?: "Microphone is still opening or recovering."
+            android.util.Log.i(TAG, "manager already present → callback($ready)")
             val cb = onStartResult
             onStartResult = null
-            cb?.invoke(true, null)
+            cb?.invoke(ready, reason)
         }
         // Not sticky: a restart after the process dies would come up in the background,
         // where Android gives a microphone service no mic, showing "listening" for
-        // nothing. JS starts it again when JARVIS is opened (wakeword.ts).
+        // nothing. JS starts it again when NEX is opened (wakeword.ts).
         return START_NOT_STICKY
     }
 
@@ -347,7 +400,7 @@ class WakeWordService : Service() {
         }
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(applicationInfo.icon)
-            .setContentTitle(if (paused) "ARVO is speaking" else "ARVO is listening")
+            .setContentTitle(if (paused) "NEX is speaking" else "NEX is listening")
             .setContentText(if (paused) "Microphone paused during speech — tap Stop to turn wake word off" else "Say “Hey Jarvis” any time — tap Stop to turn this off")
             .setOngoing(true)
             .setPriority(NotificationCompat.PRIORITY_LOW)
@@ -363,7 +416,7 @@ class WakeWordService : Service() {
                 CHANNEL_ID,
                 "Wake word listening",
                 NotificationManager.IMPORTANCE_LOW,
-            ).apply { description = "Shown while JARVIS is listening for \"Hey Jarvis\"." }
+            ).apply { description = "Shown while NEX is listening for \"Hey Jarvis\"." }
             nm.createNotificationChannel(channel)
         }
     }
@@ -373,6 +426,7 @@ class WakeWordService : Service() {
         recycleHandler.removeCallbacks(recycleRunnable)
         manager?.release()
         manager = null
+        clearPendingWake() // release() can flush a final pre-roll; never replay it after shutdown
         pausedForSpeech = false
         if (instance === this) instance = null
         super.onDestroy()

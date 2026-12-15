@@ -1,6 +1,6 @@
 /* Depth.jsx — the "3D" home background (Customize ▸ Background ▸ 3D): a sphere of points
    ringed by HUD arcs, with dust streaming towards you, in raw WebGL (no library). It
-   follows JARVIS's status the way the Reactor does (the sphere comes closer and ripples
+   follows NEX's status the way the Reactor does (the sphere comes closer and ripples
    while listening, everything speeds up while thinking), tilts with the phone (the mouse
    on a desktop), and the dust rushes at you while anything scrolls. No WebGL → nothing
    is drawn and the theme's CSS background shows on its own. */

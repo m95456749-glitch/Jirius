@@ -128,7 +128,7 @@ export const clock: Handler = (spec, { platform }) => {
 // ── Reminders — a real Clock alarm, plus an entry on the agenda ─────────────
 // Not an in-app notification: a reminder the user can't see or edit in their
 // Clock, and that dies on reboot, is worse than no reminder. The Clock owns
-// every time-based thing JARVIS sets.
+// every time-based thing NEX sets.
 export const reminder: Handler = async (spec, { platform }) => {
   const text = String(spec.text ?? "").trim();
   const when = String(spec.when ?? "").trim();

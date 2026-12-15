@@ -19,11 +19,11 @@
 
     <!-- Agenda items are mirrored into the user's real calendar via CalendarContract
          (PhonePlugin.calendarAction), so they show up in Google Calendar and sync to
-         their other devices instead of living only inside JARVIS. Both are runtime
+         their other devices instead of living only inside NEX. Both are runtime
          permissions, requested on first use; if the user declines, the code falls
          back to an ACTION_INSERT picker that needs no permission at all. -->
     <!-- Timed routines (RoutineAlarms.kt) are the one in-app AlarmManager alarm: what
-         fires is JARVIS itself, which the Clock app can't do. Exact, so a 19:21 routine
+         fires is NEX itself, which the Clock app can't do. Exact, so a 19:21 routine
          says so at 19:21 rather than whenever Doze lets an inexact alarm through.
          USE_EXACT_ALARM is granted at install on Android 13+; SCHEDULE_EXACT_ALARM
          covers 12 and older. Without either the code falls back to an inexact alarm. -->
@@ -56,7 +56,7 @@
     <!-- One-step actions (DirectActions.kt). Each is asked for on first use, never at
          install, and every send or call is approved by the user first (dispatch.ts).
          Contacts: find "Mom" to message or call her. SMS / phone: send and dial
-         directly; without them JARVIS opens Messages / the dialer prefilled instead.
+         directly; without them NEX opens Messages / the dialer prefilled instead.
          Notification policy: Do Not Disturb and silent mode (a Settings toggle the
          user flips). WRITE_SETTINGS: brightness and auto-rotate (same). -->
     <uses-permission android:name="android.permission.READ_CONTACTS" />
@@ -78,13 +78,13 @@
             android:exported="false"
             android:foregroundServiceType="camera"
             android:stopWithTask="true" />
-        <!-- The ARVO accessibility service. Enabled by the user in Settings ▸
+        <!-- The NEX accessibility service. Enabled by the user in Settings ▸
              Accessibility (it cannot be granted programmatically). The manifest
              merger folds this into the app's final manifest. -->
         <service
             android:name="com.jarvis.phone.JarvisAccessibilityService"
             android:exported="false"
-            android:label="ARVO"
+            android:label="NEX"
             android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
             <intent-filter>
                 <action android:name="android.accessibilityservice.AccessibilityService" />
@@ -101,23 +101,23 @@
         <service
             android:name="com.jarvis.phone.JarvisNotificationListener"
             android:exported="false"
-            android:label="ARVO"
+            android:label="NEX"
             android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
             <intent-filter>
                 <action android:name="android.service.notification.NotificationListenerService" />
             </intent-filter>
         </service>
 
-        <!-- Keeps "Hey Jarvis" listening while backgrounded/screen-locked. Shows an
-             ongoing notification while active — required by Android, not optional.
-             stopWithTask: swiping JARVIS out of Recents ends it. It used to outlive the
-             swipe (or come back sticky after the process died) with its notification
-             up and no working mic: Android gives a background-started mic service none. -->
+        <!-- Keeps the on-device wake listener alive while NEX is backgrounded. Android
+             requires this ongoing low-priority notification and a microphone foreground
+             service; the user can stop listening from the app's Voice settings. Keep the
+             service across task removal, but do not make it sticky: Android may restart a
+             microphone FGS after process death when while-in-use mic access is unavailable. -->
         <service
             android:name="com.jarvis.phone.WakeWordService"
             android:exported="false"
             android:foregroundServiceType="microphone"
-            android:stopWithTask="true" />
+            android:stopWithTask="false" />
 
         <!-- Native task identity/checkpoints and an always-visible emergency STOP.
              It never bypasses the keyguard or blindly repeats an uncertain action. -->

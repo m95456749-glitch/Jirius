@@ -1096,7 +1096,7 @@ describe("runTurn — said it did it but didn't", () => {
         {
           role: "assistant",
           content:
-            "Not run. Call request_tool_access, then enable JARVIS in Accessibility settings.",
+            "Not run. Call request_tool_access, then enable NEX in Accessibility settings.",
         },
         { role: "user", content: "Done" },
       ],

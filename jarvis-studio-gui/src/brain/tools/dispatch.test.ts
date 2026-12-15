@@ -3,7 +3,7 @@
  *
  * dispatch() has two callers: the HUD's action buttons and the brain's tool loop.
  * Logging and HUD state-sync were wired only to the first, so the Agent Activity
- * log recorded button presses and NOTHING JARVIS did by voice, and a spoken
+ * log recorded button presses and NOTHING NEX did by voice, and a spoken
  * "make the HUD red" persisted without re-rendering. These pin the property that
  * fixes it: the hook fires for every action, from any caller, success or not.
  */
@@ -54,7 +54,7 @@ describe("onDispatched", () => {
       expect(finishTask).not.toHaveBeenCalled();
     } finally { vi.useRealTimers(); }
   });
-  it("reads a finished phone task as soon as JARVIS comes back to the front, not a poll later", async () => {
+  it("reads a finished phone task as soon as NEX comes back to the front, not a poll later", async () => {
     vi.useFakeTimers();
     let onVisible: (() => void) | undefined;
     const doc = {
@@ -76,7 +76,7 @@ describe("onDispatched", () => {
       const pending = dispatch({ type: "phone_task", goal: "Open Settings" }, deps).finally(() => { settled = true; });
       await vi.advanceTimersByTimeAsync(500);
       expect(operatorStatus).toHaveBeenCalledTimes(1);
-      // Native records the result, then brings JARVIS forward.
+      // Native records the result, then brings NEX forward.
       finished = true;
       doc.visibilityState = "visible";
       onVisible?.();

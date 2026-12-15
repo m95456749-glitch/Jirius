@@ -1,5 +1,5 @@
 /**
- * JARVIS brain — public entry point for the React HUD (Android edition).
+ * NEX brain — public entry point for the React HUD (Android edition).
  *
  * The HUD imports `createBrain` and calls `brain.ask(text)` (or, in Phase 1, wires
  * `brain.listen()` → STT → `ask` → TTS). This replaces the WebSocket the Windows

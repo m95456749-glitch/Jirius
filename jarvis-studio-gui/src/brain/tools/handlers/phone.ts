@@ -22,7 +22,7 @@ export const openA11ySettings: Handler = (_spec, deps) => deps.platform.openAcce
  *  awake — the task itself runs natively either way. */
 const OPERATOR_POLL_MS = 500;
 /**
- * Wait one poll interval, or less: native publishes a task's result and then brings JARVIS
+ * Wait one poll interval, or less: native publishes a task's result and then brings NEX
  * forward (NativeOperator.kt), so this WebView becoming visible is the cue to look at once.
  * Until then a hidden page's timers are throttled, and the answer came about half a second
  * after foregrounding (measured 2026-09-23). Only a hint: the poll below is still what
@@ -52,16 +52,16 @@ const OPERATOR_JOURNAL_DEADLINE_MS = 450_000;
 
 const A11Y_OFF_SUMMARY =
   "I can't control your phone yet, sir — I don't have Accessibility access, so I can't " +
-  "see or touch the screen, and I haven't done anything. Turn on “JARVIS” in " +
+  "see or touch the screen, and I haven't done anything. Turn on “NEX” in " +
   "Settings ▸ Accessibility ▸ Installed apps, then ask me again.";
 
 /** isEnabled() passed (the switch is on in Settings) but native has no bound
  *  service: Android stopped it after the app crashed or was force-stopped, and
  *  won't rebind until the switch is cycled. "Turn it on" would confuse — it IS on. */
 const A11Y_STALE_SUMMARY =
-  "I can't control your phone right now, sir, and I haven't done anything. JARVIS's " +
+  "I can't control your phone right now, sir, and I haven't done anything. NEX's " +
   "Accessibility switch is on, but Android has stopped the service (it does that after " +
-  "the app crashes or is force-stopped). Turn “JARVIS” off and on again in Settings ▸ " +
+  "the app crashes or is force-stopped). Turn “NEX” off and on again in Settings ▸ " +
   "Accessibility ▸ Installed apps, then ask me again.";
 
 /**
@@ -159,10 +159,10 @@ export async function runPhone(
   };
 
   // ── Consent is taken UP FRONT, not mid-task ────────────────────────────────
-  // From the moment the task starts, JARVIS's own UI is behind WhatsApp/Chrome/…,
+  // From the moment the task starts, NEX's own UI is behind WhatsApp/Chrome/…,
   // so a mid-task prompt is a question nobody sees. Native decides whether the goal
   // needs it (an external side effect — send, share, post, call); we ask now, while
-  // the user is still looking at JARVIS and has just said what they want.
+  // the user is still looking at NEX and has just said what they want.
   const routesJson = JSON.stringify(routes);
   let started = await phone.operatorStart({
     taskId,

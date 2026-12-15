@@ -15,7 +15,7 @@ export default function GestureGuide({ controls, target, onPractice, onMap, onTe
         </div>
       </div>
       <p className="gesture-muted">
-        {t("Use the built-in hand shapes straight away. Calibration is only needed when you want to teach ARVO a different hand shape.")}
+        {t("Use the built-in hand shapes straight away. Calibration is only needed when you want to teach NEX a different hand shape.")}
       </p>
       <ol className="gesture-guide-steps">
         <li>
@@ -26,7 +26,7 @@ export default function GestureGuide({ controls, target, onPractice, onMap, onTe
               {phone
                 ? t("Rest your phone upright on a stand and face its front camera. ")
                 : t("Face your webcam. ")}
-              {t("Start about an arm’s length away. Show one whole hand, including your wrist, with light falling on your fingers. Keep ARVO open and the screen unlocked.")}
+              {t("Start about an arm’s length away. Show one whole hand, including your wrist, with light falling on your fingers. Keep NEX open and the screen unlocked.")}
             </p>
           </div>
         </li>
@@ -69,7 +69,7 @@ export default function GestureGuide({ controls, target, onPractice, onMap, onTe
             </p>
             {phone && (
               <p>
-                {t("Phone controls sound, flashlight and brightness without a PC. Music controls a player you have already started. Keep ARVO visible; hand commands pause when you switch to another app. Brightness may ask for Android’s “Modify system settings” permission. Return here after allowing it and try again.")}
+                {t("Phone controls sound, flashlight and brightness without a PC. Music controls a player you have already started. Keep NEX visible; hand commands pause when you switch to another app. Brightness may ask for Android’s “Modify system settings” permission. Return here after allowing it and try again.")}
               </p>
             )}
           </div>

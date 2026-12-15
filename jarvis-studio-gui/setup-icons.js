@@ -1,4 +1,4 @@
-// Generates JARVIS *placeholder* icons (flat cyan) only when no icons exist yet.
+// Generates NEX *placeholder* icons (flat cyan) only when no icons exist yet.
 // The real branded icons are committed in src-tauri/icons/ (built from the
 // Iron-Man helmet via `python ../make-icon.py`), so this never clobbers them.
 // Run: npm run icons   (regenerate placeholders: delete src-tauri/icons/icon.ico first)
@@ -16,7 +16,7 @@ if (existsSync(join(DIR, "icon.ico")) && existsSync(join(DIR, "tray_icon.rgba"))
   process.exit(0);
 }
 
-const ACCENT = [0, 229, 255]; // JARVIS cyan #00e5ff
+const ACCENT = [0, 229, 255]; // NEX cyan #00e5ff
 
 function crc32(buf) {
   let c = ~0;

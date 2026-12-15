@@ -1,5 +1,5 @@
 /* home.css — the home screen (HudApp.jsx, widgets.jsx, Orb.jsx). A calm, neutral dark
-   surface; the user's accent (--ac / --ac2) is kept for JARVIS itself, live values and
+   surface; the user's accent (--ac / --ac2) is kept for NEX itself, live values and
    active states. From Customize: --h-r (corners), --glow (0–1), the background (grid /
    solid / aurora / minimal / 3d / image) and density (normal / compact); the HUD card style
    and font are ironman.css. The panels that open on top are hud.css. */

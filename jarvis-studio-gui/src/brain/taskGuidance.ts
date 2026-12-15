@@ -1,8 +1,8 @@
 /**
- * Small, original task-specific guidance packs for JARVIS.
+ * Small, original task-specific guidance packs for NEX.
  *
  * These are operating notes, not vendor system prompts or model/provider integrations.
- * They are appended to the existing JARVIS contract; they never replace tool policy,
+ * They are appended to the existing NEX contract; they never replace tool policy,
  * action permissions, provider routing, or result verification.
  *
  * The packs and the choice between them are Rust: `core/src/language/task_guidance.rs`.

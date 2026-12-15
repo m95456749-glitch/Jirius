@@ -16,17 +16,17 @@ import java.util.Locale
 import java.util.TimeZone
 
 /**
- * Timed routines while JARVIS is closed (schedule/routines.ts). The JS tick can't be the
- * clock: a hidden WebView is paused ~60s after JARVIS leaves the foreground. So JS hands
+ * Timed routines while NEX is closed (schedule/routines.ts). The JS tick can't be the
+ * clock: a hidden WebView is paused ~60s after NEX leaves the foreground. So JS hands
  * its timed routines here on every change (scheduleRoutines), this keeps ONE exact alarm
  * for the earliest, and when it fires posts "Time for <name>".
  *
- * Nothing runs here. Tapping the notification opens JARVIS, the WebView reads the tap
+ * Nothing runs here. Tapping the notification opens NEX, the WebView reads the tap
  * (pollRoutineTap) and runs the routine as an ordinary brain turn, so every step still
  * goes through dispatch. An untapped notification never counts as a run.
  *
  * Unlike Clock alarms (PhonePlugin.clockAction) this has to be an in-app alarm: what
- * fires is JARVIS itself. The list lives in SharedPreferences so the receiver can roll
+ * fires is NEX itself. The list lives in SharedPreferences so the receiver can roll
  * each routine forward, and BOOT_COMPLETED re-arm it, without the WebView.
  */
 object RoutineAlarms {
@@ -208,7 +208,7 @@ object RoutineAlarms {
     private fun notice(context: Context, e: Entry, date: String) =
         post(context, e.name, date, "Time for ${e.name}")
 
-    /** The routine notification: tapping it opens JARVIS, which runs routine [name] for
+    /** The routine notification: tapping it opens NEX, which runs routine [name] for
      *  [date] (takeTap → pollRoutineTap). Also posted by ArrivalWatcher on getting home. */
     fun post(context: Context, name: String, date: String, title: String) {
         val open = context.packageManager.getLaunchIntentForPackage(context.packageName)?.apply {
@@ -225,7 +225,7 @@ object RoutineAlarms {
         val n = NotificationCompat.Builder(context, PhonePlugin.REMINDER_CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_dialog_info)
             .setContentTitle(title)
-            .setContentText("Tap and JARVIS runs it.")
+            .setContentText("Tap and NEX runs it.")
             .setCategory(NotificationCompat.CATEGORY_REMINDER)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setAutoCancel(true)
@@ -239,7 +239,7 @@ object RoutineAlarms {
     }
 
     /** A launch from a routine notification (MainActivity.onCreate / onNewIntent; the
-     *  plugin isn't registered yet when a tap revives a killed JARVIS). The extras are
+     *  plugin isn't registered yet when a tap revives a killed NEX). The extras are
      *  removed so a recreated activity can't take it twice; a relaunch from Recents
      *  replays the original intent, so it's ignored. */
     fun takeTap(intent: Intent?) {

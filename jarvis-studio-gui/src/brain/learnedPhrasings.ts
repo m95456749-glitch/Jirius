@@ -1,5 +1,5 @@
 /**
- * Phrasings JARVIS learned to run without a model (ARCHITECTURE §3 "Direct paths"). A
+ * Phrasings NEX learned to run without a model (ARCHITECTURE §3 "Direct paths"). A
  * request the direct matcher didn't know goes to the model; when the model answers it with
  * one direct command (a switch, a timer, an alarm, a volume level, opening an app…) that
  * ran, its words are noted with that command. Once the model has answered the same words
@@ -95,7 +95,7 @@ const sameCommand = (a: Phrasing, b: Phrasing) =>
 
 /**
  * Note a request the model answered: `text` the user's words, `results` the turn's,
- * `after` JARVIS's reply before the request. Only a turn that ran exactly one call, which
+ * `after` NEX's reply before the request. Only a turn that ran exactly one call, which
  * worked or was sent unconfirmed (a Clock intent), is looked at; the core decides whether
  * its words are a phrasing. The same phrasing answered the same way again counts it once
  * more; answered another way, it starts over with the new command.

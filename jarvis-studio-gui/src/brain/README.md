@@ -1,4 +1,4 @@
-# The JARVIS brain (TypeScript)
+# The NEX brain (TypeScript)
 
 The on-device assistant brain. The desktop app's brain is a Python backend
 (`jarvis-studio-backend/`, a separate repo) reached over a WebSocket; on Android there is no

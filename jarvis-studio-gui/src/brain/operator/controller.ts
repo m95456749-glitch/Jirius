@@ -110,7 +110,7 @@ export interface OperatorStatus {
 }
 
 export interface PhoneController {
-  /** Is the JARVIS AccessibilityService enabled in system Settings? */
+  /** Is the NEX AccessibilityService enabled in system Settings? */
   isEnabled(): Promise<boolean>;
   /** Start the native operator on a journal task begun with beginTask. */
   operatorStart(spec: {
@@ -118,7 +118,7 @@ export interface PhoneController {
     goal: string;
     consent: boolean;
     routesJson: string;
-    /** Leave the user in the driven app on success instead of returning to JARVIS. */
+    /** Leave the user in the driven app on success instead of returning to NEX. */
     stayInApp: boolean;
   }): Promise<OperatorStartResult>;
   /** Progress since `since` step lines, and the result once done. */

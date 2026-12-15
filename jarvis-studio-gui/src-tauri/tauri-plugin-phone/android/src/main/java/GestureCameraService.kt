@@ -104,7 +104,7 @@ class GestureCameraService : LifecycleService() {
 
         @Synchronized fun failedStart() {
             state = state.copy(starting = false, running = false,
-                summary = "Could not start the camera. Open JARVIS and try again.")
+                summary = "Could not start the camera. Open NEX and try again.")
         }
     }
 
@@ -154,7 +154,7 @@ class GestureCameraService : LifecycleService() {
         confidence = intent.getFloatExtra("confidence", 0.8f).let { if (it.isFinite()) it.coerceIn(0.65f, 0.98f) else 0.8f }
         try {
             if (getSystemService(KeyguardManager::class.java).isKeyguardLocked) {
-                finish("Unlock your phone and open JARVIS to start the camera.")
+                finish("Unlock your phone and open NEX to start the camera.")
                 return START_NOT_STICKY
             }
             showForeground()
@@ -193,21 +193,21 @@ class GestureCameraService : LifecycleService() {
 
     private fun modelLoadFailed(error: Throwable) {
         Log.e("GestureCamera", "Could not load gesture model", error)
-        main.post { finish("Gesture model could not load. Restart JARVIS and try again.") }
+        main.post { finish("Gesture model could not load. Restart NEX and try again.") }
     }
 
     private fun showForeground() {
         val channel = "jarvis_gesture_camera"
         if (Build.VERSION.SDK_INT >= 26) {
             getSystemService(NotificationManager::class.java).createNotificationChannel(
-                NotificationChannel(channel, "JARVIS gesture camera", NotificationManager.IMPORTANCE_LOW))
+                NotificationChannel(channel, "NEX gesture camera", NotificationManager.IMPORTANCE_LOW))
         }
         val stop = PendingIntent.getService(this, 702,
             Intent(this, GestureCameraService::class.java).setAction(ACTION_STOP),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val notification = NotificationCompat.Builder(this, channel)
             .setSmallIcon(android.R.drawable.ic_menu_camera)
-            .setContentTitle("JARVIS gesture camera is on")
+            .setContentTitle("NEX gesture camera is on")
             .setContentText("On-device recognition. Stops after five minutes.")
             .setOngoing(true)
             .addAction(android.R.drawable.ic_media_pause, "Stop camera", stop)
@@ -537,7 +537,7 @@ class GestureCameraService : LifecycleService() {
             }
         } catch (error: LinkageError) {
             Log.e("GestureCamera", "Gesture runtime could not process a camera frame", error)
-            main.post { finish("Gesture recognition could not load. Restart JARVIS and try again.") }
+            main.post { finish("Gesture recognition could not load. Restart NEX and try again.") }
         } catch (error: Exception) {
             if (failures == 0) Log.e("GestureCamera", "Could not recognize camera frame", error)
             failures++
@@ -581,13 +581,13 @@ class GestureCameraService : LifecycleService() {
 
     private fun saveSnapshot(bitmap: Bitmap, token: Int): Pair<Boolean, String> {
         if (closing || token != photoToken) return false to "Photo cancelled."
-        val name = "JARVIS-${System.currentTimeMillis()}.jpg"
+        val name = "NEX-${System.currentTimeMillis()}.jpg"
         if (Build.VERSION.SDK_INT >= 29) {
             val resolver = contentResolver
             val values = ContentValues().apply {
                 put(MediaStore.Images.Media.DISPLAY_NAME, name)
                 put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
-                put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/JARVIS")
+                put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/NEX")
                 put(MediaStore.Images.Media.IS_PENDING, 1)
             }
             val uri = try { resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) }
@@ -600,7 +600,7 @@ class GestureCameraService : LifecycleService() {
                     false to "Photo failed or was cancelled."
                 } else {
                     val updated = resolver.update(uri, ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) }, null, null)
-                    if (updated == 1) true to "Saved camera snapshot to Pictures/JARVIS/$name."
+                    if (updated == 1) true to "Saved camera snapshot to Pictures/NEX/$name."
                     else { resolver.delete(uri, null, null); false to "Could not finish saving the photo." }
                 }
             } catch (_: Exception) {
@@ -614,12 +614,12 @@ class GestureCameraService : LifecycleService() {
             val file = java.io.File(folder, name)
             val saved = file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.JPEG, 90, it) }
             if (!saved || closing || token != photoToken) { file.delete(); false to "Photo failed or was cancelled." }
-            else true to "Saved camera snapshot in JARVIS's app Pictures folder: $name."
+            else true to "Saved camera snapshot in NEX's app Pictures folder: $name."
         } catch (_: Exception) { false to "Could not save the photo. Check available storage." }
     }
 
     override fun onTaskRemoved(rootIntent: Intent?) {
-        finish("Camera stopped when JARVIS was closed.")
+        finish("Camera stopped when NEX was closed.")
         super.onTaskRemoved(rootIntent)
     }
 

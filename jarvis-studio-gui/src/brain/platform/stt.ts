@@ -22,7 +22,7 @@ const GROQ_STT_URL = "https://api.groq.com/openai/v1/audio/transcriptions";
 const WHISPER_MODEL = "whisper-large-v3";
 // Biases spelling/vocabulary toward assistant commands. Whisper can echo its prompt
 // on near-silence, so isNoiseTranscript() screens an exact echo.
-const WHISPER_PROMPT = "Hey JARVIS, a voice command for a phone assistant.";
+const WHISPER_PROMPT = "Hey Jarvis, a voice command for a phone assistant.";
 // The same nudge in Persian, so a fa-IR request is transcribed with Persian vocabulary.
 const WHISPER_PROMPT_FA = "یک دستور به فارسی برای دستیار صوتی.";
 
@@ -213,7 +213,7 @@ export class MicRecorder {
 }
 
 /** Transcribe a recorded audio blob to text via Groq Whisper Large v3. `prompt: ""`
- *  sends none — the wake check needs Whisper unbiased toward writing "Hey JARVIS". */
+ *  sends none — the wake check needs Whisper unbiased toward writing "Hey Jarvis". */
 export async function transcribeWithGroq(
   blob: Blob,
   groqKey: string,
@@ -349,7 +349,7 @@ export function normalizePersianTranscript(text: string): string {
  * silence or unintelligible noise — most often "Thank you." / "Thanks for watching!" /
  * "you" / "Bye." — because those dominate its training data's trailing frames. After
  * the wake word, an empty command window would otherwise fire one of these as a real
- * command (JARVIS replying to a phantom "thank you"). This screens them out. Kept to
+ * command (NEX replying to a phantom "thank you"). This screens them out. Kept to
  * whole-utterance matches so it never eats a genuine short command like "call mom".
  */
 const HALLUCINATION_PHRASES = new Set([

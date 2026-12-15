@@ -31,7 +31,7 @@ export function ecosystemHealth(
       label: "This phone",
       status: native?.ok ? "ready" : "unknown",
       detail: native?.ok
-        ? `JARVIS ${native.appVersion} · Android API ${native.sdk}`
+        ? `NEX ${native.appVersion} · Android API ${native.sdk}`
         : "Native health has not responded.",
       repair: "refresh",
     },
@@ -42,7 +42,7 @@ export function ecosystemHealth(
       status: pcState === "online" ? "ready" : "attention",
       detail:
         pcState === "online"
-          ? `Authenticated connection${pcVersion ? ` · JARVIS ${pcVersion}` : " · version not advertised"}`
+          ? `Authenticated connection${pcVersion ? ` · NEX ${pcVersion}` : " · version not advertised"}`
           : "PC is unavailable or needs pairing. Accepted PC work stays owned by the PC.",
       repair: "pair",
     },

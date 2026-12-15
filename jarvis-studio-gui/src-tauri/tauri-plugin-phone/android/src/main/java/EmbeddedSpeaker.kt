@@ -1,7 +1,7 @@
 package com.jarvis.phone
 
 /**
- * ARVO's own Persian voice, when the APK carries one.
+ * NEX's own Persian voice, when the APK carries one.
  *
  * The engine (`EmbeddedTts`, in `src/embedded/java`) is compiled **only** when the built-in voice
  * was fetched (`scripts/fetch-tts-fa.mjs`); `PhonePlugin` reaches it by reflection so a plain

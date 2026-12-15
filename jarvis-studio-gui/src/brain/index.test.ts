@@ -99,7 +99,7 @@ it("a follow-up after a restart keeps the tools the last answer used, from its s
   );
   expect(offered()).toContain("make_artifact");
 
-  // A new brain, as after JARVIS restarts: nothing in memory but the saved chat.
+  // A new brain, as after NEX restarts: nothing in memory but the saved chat.
   await say(
     createBrain({ getConfig: () => cfg, memory, platform: nativePlatform }),
     "make its button blue",
@@ -1036,7 +1036,7 @@ describe("ask with a picked agent (agents.ts)", () => {
     await memory.appendTurn({ role: "user", content: "Tell me my phone's IMEI number" });
     await memory.appendTurn({
       role: "assistant",
-      content: "Turn JARVIS off and on again in Accessibility, then ask me again.",
+      content: "Turn NEX off and on again in Accessibility, then ask me again.",
     });
     const isEnabled = vi.fn();
     runTurn.mockClear();

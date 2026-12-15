@@ -11,7 +11,7 @@ describe("change notification", () => {
   // The HUD Agenda panel holds React state. A spoken "add X to my agenda" writes
   // through the brain's tool dispatch, which the panel's own action handler never
   // sees — so without a store-level notification the write lands but the panel
-  // keeps showing stale items, and JARVIS looks like it lied about adding it.
+  // keeps showing stale items, and NEX looks like it lied about adding it.
   it("notifies subscribers on every write", () => {
     const seen = vi.fn();
     const off = onScheduleChange(seen);
@@ -58,7 +58,7 @@ describe("runSchedule", () => {
     expect(get.summary).toMatch(/1 item/i);
   });
 
-  // The reported bug: "JARVIS said it added it, but the agenda is empty."
+  // The reported bug: "NEX said it added it, but the agenda is empty."
   // toSpec() lowers manage_schedule to `day: a.day ?? ""`, so a model that omits the
   // optional day — the common phrasing, "add gym to my agenda" — arrived with an
   // EMPTY STRING. `?? "today"` doesn't catch that, so the item was filed under the

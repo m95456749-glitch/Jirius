@@ -1,5 +1,5 @@
 /**
- * Handlers for JARVIS's own settings and surface: pinning the user's location, driving
+ * Handlers for NEX's own settings and surface: pinning the user's location, driving
  * its own HUD panels (`ui`), and HUD screen customisation.
  */
 
@@ -26,8 +26,8 @@ export const screen: Handler = (spec) => {
 };
 
 /**
- * JARVIS controlling its OWN interface. Unlike phone_task (which drives OTHER apps
- * through the accessibility service — and can barely see JARVIS's own canvas HUD),
+ * NEX controlling its OWN interface. Unlike phone_task (which drives OTHER apps
+ * through the accessibility service — and can barely see NEX's own canvas HUD),
  * this speaks directly to the React layer: `deps.onUiCommand` hands the action to
  * App.jsx's uiCommand effect, which owns every panel/toggle. No a11y, no screenshots.
  */

@@ -1,4 +1,4 @@
-/* AssistSheet: JARVIS over another app. The page and window are see-through here
+/* AssistSheet: NEX over another app. The page and window are see-through here
    (AssistInbox.kt), so everything but the sheet and the approval prompts is hidden. */
 .app-full {
   display: contents;

@@ -1,4 +1,4 @@
-/* A file the user attached for JARVIS to read: a PDF (sent to Gemini as the document
+/* A file the user attached for NEX to read: a PDF (sent to Gemini as the document
  * itself) or plain text (read on the phone, any model). Its contents are someone's data,
  * never the user's request: index.ts puts them in their own labelled note, so they can't
  * become the objective, pick tools, or count as the user's words in history.

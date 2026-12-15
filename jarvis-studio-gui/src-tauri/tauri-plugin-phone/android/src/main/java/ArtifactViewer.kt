@@ -24,16 +24,16 @@ import androidx.core.view.WindowInsetsCompat
 import java.io.File
 
 /**
- * Runs a web page JARVIS made (make_artifact, brain/artifacts.ts) and shares artifacts as files.
+ * Runs a web page NEX made (make_artifact, brain/artifacts.ts) and shares artifacts as files.
  *
- * The page gets a WebView of its own, never JARVIS's: Tauri injects its IPC scripts into every
+ * The page gets a WebView of its own, never NEX's: Tauri injects its IPC scripts into every
  * frame of the app's WebView (wry registers them with addDocumentStartJavaScript for "*"), so
  * an iframe there could call phone commands. This one has no JavaScript interface, no file or
- * content access, and an origin of its own, so it can't read JARVIS's storage either.
+ * content access, and an origin of its own, so it can't read NEX's storage either.
  * docs/SECURITY.md.
  */
 internal object ArtifactViewer {
-    /** Never fetched: it only gives the page an origin. Not tauri.localhost, whose storage is JARVIS's. */
+    /** Never fetched: it only gives the page an origin. Not tauri.localhost, whose storage is NEX's. */
     private const val ORIGIN = "https://artifact.jarvis.invalid/"
 
     fun open(activity: Activity, title: String, html: String) {

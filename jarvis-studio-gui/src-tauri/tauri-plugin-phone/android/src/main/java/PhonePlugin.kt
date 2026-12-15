@@ -139,6 +139,11 @@ internal class VolumeArgs {
 }
 
 @InvokeArg
+internal class WakeWordStartArgs {
+    var resetUserStop: Boolean = false
+}
+
+@InvokeArg
 internal class SystemSettingsArgs {
     var target: String = ""
 }
@@ -253,7 +258,7 @@ internal class OperatorStartArgs {
     /** Resolved model routes from the brain; see NativeOperator.RouteSpec. */
     var routesJson: String = ""
     /** The user wants to end up in the driven app (media, an open chat) — don't
-     *  bring JARVIS back on success. */
+     *  bring NEX back on success. */
     var stayInApp: Boolean = false
 }
 
@@ -593,9 +598,9 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
             val nm = activity.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             val channel = NotificationChannel(
                 REMINDER_CHANNEL_ID,
-                "JARVIS Reminders",
+                "NEX Reminders",
                 NotificationManager.IMPORTANCE_HIGH,
-            ).apply { description = "Reminders and timers you asked JARVIS to set." }
+            ).apply { description = "Reminders and timers you asked NEX to set." }
             nm.createNotificationChannel(channel)
         }
     }
@@ -623,7 +628,7 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
     // language-agnostic "duration" API, so JS previously held its "speaking" HUD
     // state (and the stop-until-done button) for an ESTIMATED duration instead of
     // real completion — on longer replies the estimate ran out early and the STOP
-    // control vanished while JARVIS was still audibly talking. UtteranceProgressListener
+    // control vanished while NEX was still audibly talking. UtteranceProgressListener
     // gives the real start/end, polled by JS the same reliable way wake-word
     // detections are (pollSpeaking below) rather than the flaky Tauri event bridge.
     @Volatile
@@ -1325,7 +1330,7 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
         val options = invoke.parseArgs(GestureStartArgs::class.java)
         activity.runOnUiThread {
             if (activity.isFinishing || activity.isDestroyed || !activity.hasWindowFocus()) {
-                invoke.resolve(result(false, "Open JARVIS to start the gesture camera."))
+                invoke.resolve(result(false, "Open NEX to start the gesture camera."))
                 return@runOnUiThread
             }
             if (ContextCompat.checkSelfPermission(activity, android.Manifest.permission.CAMERA)
@@ -1420,8 +1425,14 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
 
     @Command
     fun startWakeWord(invoke: Invoke) {
+        val args = invoke.parseArgs(WakeWordStartArgs::class.java)
+        if (args.resetUserStop) WakeWordService.clearUserStop()
+        if (WakeWordService.isStoppedByUser) {
+            invoke.resolve(result(false, "Wake-word listening was stopped from its notification. Open NEX to resume it."))
+            return
+        }
         if (WakeWordService.isPausedForSpeech) {
-            invoke.resolve(result(true, "wake word pauses while ARVO speaks"))
+            invoke.resolve(result(true, "wake word pauses while NEX speaks"))
             return
         }
         if (androidx.core.content.ContextCompat.checkSelfPermission(activity, android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
@@ -1446,6 +1457,12 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
 
         if (WakeWordService.isListening) {
             invoke.resolve(result(true, "already listening for Hey Jarvis"))
+            return
+        }
+        if (WakeWordService.hasManager) {
+            val reason = WakeWordService.currentError
+                ?: "The wake service is recovering microphone access; it will retry shortly."
+            invoke.resolve(result(false, reason))
             return
         }
 
@@ -1475,7 +1492,7 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
                 Regex("permission|denied|securityexception|audiorecord", RegexOption.IGNORE_CASE)
                     .containsMatchIn(reason)
             val summary = when {
-                looksLikePermission -> "Could not start wake word — allow microphone access for JARVIS."
+                looksLikePermission -> "Could not start wake word — allow microphone access for NEX."
                 reason != null -> "Could not start wake word: $reason"
                 else -> "Could not start wake word."
             }
@@ -1492,6 +1509,7 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
     @Command
     fun stopWakeWord(invoke: Invoke) {
         WakeWordService.onDetected = null
+        WakeWordService.clearPendingWake()
         WakeWordService.shutdown(activity.applicationContext)
         invoke.resolve(result(true, "wake word stopped"))
     }
@@ -1507,6 +1525,8 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
         val seq = WakeWordService.wakeSeq.get()
         res.put("seq", seq)
         res.put("listening", WakeWordService.isListening)
+        res.put("pending", WakeWordService.isWakePending(seq))
+        res.put("stoppedByUser", WakeWordService.isStoppedByUser)
         res.put("pausedForSpeech", WakeWordService.isPausedForSpeech)
         // Once the command after the wake has ended, a poll also carries the clip (wake +
         // command, up to ~18 s / ~770 KB, sent once) for wakeword.ts to transcribe.
@@ -1518,16 +1538,16 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
     }
 
     // ── Cross-app floating STOP overlay ──────────────────────────────────────────
-    // JS shows/hides this whenever a phone_task is running or JARVIS is speaking
+    // JS shows/hides this whenever a phone_task is running or NEX is speaking
     // (mirrors the in-app banner's own condition) so there's an escape hatch even
-    // while some OTHER app is in the foreground and the JARVIS HUD itself isn't
+    // while some OTHER app is in the foreground and the NEX HUD itself isn't
     // on screen to show its own banner.
 
     // The cross-app STOP can be drawn two ways. When the accessibility service is
     // running (phone-control users) it draws a TYPE_ACCESSIBILITY_OVERLAY for free —
     // no extra permission. Voice-only users never enable accessibility, so the
     // overlay used to silently no-op for them (the reported "STOP only shows on the
-    // JARVIS screen" bug — only the in-app React banner remained). For that case we
+    // NEX screen" bug — only the in-app React banner remained). For that case we
     // fall back to a TYPE_APPLICATION_OVERLAY, which needs the "draw over other apps"
     // (SYSTEM_ALERT_WINDOW) grant. Both paths feed the SAME stopTapSeq counter, so
     // pollStopOverlay below is unchanged regardless of which one is showing.
@@ -1670,7 +1690,7 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
         })
     }
 
-    /** Open the system "draw over other apps" screen for JARVIS so the user can grant
+    /** Open the system "draw over other apps" screen for NEX so the user can grant
      *  it. There's no runtime-prompt for SYSTEM_ALERT_WINDOW — it's a settings toggle. */
     @Command
     fun requestOverlayPermission(invoke: Invoke) {
@@ -1847,7 +1867,7 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
         windowId = args.windowId,
     )
 
-    private fun serviceOff() = result(false, "The JARVIS accessibility service isn't enabled.")
+    private fun serviceOff() = result(false, "The NEX accessibility service isn't enabled.")
 
     private fun sampleCpu(): Int {
         return try {
@@ -2120,7 +2140,7 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
         }
     }
 
-    /** A page JARVIS made runs in ArtifactViewer's sealed WebView; any artifact shares as a file;
+    /** A page NEX made runs in ArtifactViewer's sealed WebView; any artifact shares as a file;
      *  a document prints (Save as PDF). */
     @Command
     fun artifactAction(invoke: Invoke) {
@@ -2331,7 +2351,7 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
 
     // ── Native operator ──────────────────────────────────────────────────────────
     // The whole phone_task loop runs natively (NativeOperator / OperatorCore) because
-    // a hidden WebView is paused ~60s after JARVIS leaves the foreground. JS starts a
+    // a hidden WebView is paused ~60s after NEX leaves the foreground. JS starts a
     // task and polls its progress; it never has to be awake for the task to finish.
 
     @Command
@@ -2344,13 +2364,13 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
             return
         }
         if (service() == null) {
-            invoke.resolve(result(false, "The JARVIS accessibility service isn't enabled.").apply {
+            invoke.resolve(result(false, "The NEX accessibility service isn't enabled.").apply {
                 put("error", "accessibility_disabled")
             })
             return
         }
         // Consent for an external side effect (send, share, post, call) has to be taken
-        // NOW, while JARVIS is on screen — mid-task, its UI is behind the driven app.
+        // NOW, while NEX is on screen — mid-task, its UI is behind the driven app.
         val risk = classifyGoalRisk(goal)
         if (risk == "R2" && !args.consent) {
             invoke.resolve(result(false, "This task has an external side effect and needs approval first.").apply {
@@ -2691,7 +2711,7 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
                 result(
                     focused,
                     if (focused) "Your clipboard is empty."
-                    else "Android only lets JARVIS read the clipboard while JARVIS is open on screen.",
+                    else "Android only lets NEX read the clipboard while NEX is open on screen.",
                 ),
             )
             return
@@ -2901,7 +2921,7 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
     /** Fire a Clock intent, or report honestly that no Clock app accepted it.
      *
      * ponytail: Android 10+ blocks background activity starts silently (no throw),
-     * so a wake-word request made while JARVIS is backgrounded could no-op. In
+     * so a wake-word request made while NEX is backgrounded could no-op. In
      * practice the SYSTEM_ALERT_WINDOW grant this app already asks for exempts it.
      * If that turns out not to hold on some OEM, the upgrade path is a foreground
      * service or a notification the user taps — not a retry loop here. */
@@ -2920,7 +2940,7 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
 
     // ── Calendar: agenda items in the user's REAL calendar ──────────────────────
     // Same reasoning as the Clock above: an entry the user can only see inside
-    // JARVIS isn't on their calendar in any sense that matters. Writes go through
+    // NEX isn't on their calendar in any sense that matters. Writes go through
     // CalendarContract so they land silently in whatever calendar they actually
     // use, and sync to every other device that calendar is signed into.
     //
@@ -2966,7 +2986,7 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
     @Command
     fun calendarAction(invoke: Invoke) {
         val args = invoke.parseArgs(CalendarArgs::class.java)
-        val title = args.title.trim().ifEmpty { "JARVIS" }
+        val title = args.title.trim().ifEmpty { "NEX" }
         // A zero-length event renders as a point in time in most calendar UIs and is
         // easy to miss, so give a bare agenda item a sensible half-hour block.
         val start = args.startMillis
@@ -3049,7 +3069,7 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
             }
 
             // Called when the user switches calendar sync on, so the dialog appears
-            // with JARVIS in front and nothing else competing for the foreground.
+            // with NEX in front and nothing else competing for the foreground.
             "request_permission" -> {
                 if (hasCalendarWrite()) {
                     result(true, "Calendar access already granted.")
@@ -3160,7 +3180,7 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
         }
     }
 
-    /** The last text shared to JARVIS (ShareInbox); `seq` bumps once per share. */
+    /** The last text shared to NEX (ShareInbox); `seq` bumps once per share. */
     @Command
     fun pollShare(invoke: Invoke) {
         val s = ShareInbox.shared
@@ -3171,7 +3191,7 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
         })
     }
 
-    /** Whether the assistant button was pressed since the last poll, and whether JARVIS
+    /** Whether the assistant button was pressed since the last poll, and whether NEX
      *  is showing as a sheet over another app (AssistInbox). */
     @Command
     fun pollAssist(invoke: Invoke) {
@@ -3181,7 +3201,7 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
         })
     }
 
-    /** Leave the sheet: `full` turns it into the whole app, otherwise JARVIS steps back
+    /** Leave the sheet: `full` turns it into the whole app, otherwise NEX steps back
      *  to the app it was opened over (moveTaskToBack; onStop then makes it opaque). */
     @Command
     fun assistClose(invoke: Invoke) {

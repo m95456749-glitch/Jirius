@@ -54,7 +54,7 @@ function readRaw(): Record<string, ScheduleItem[]> {
 // ── Change notification ──────────────────────────────────────────────────────
 // The agenda is written from two unrelated places: the HUD's own action buttons
 // (useBrain's runAction) and, far more often, a tool call inside a conversation
-// turn (loop.ts → dispatch). Only the first had a refresh hook, so asking JARVIS
+// turn (loop.ts → dispatch). Only the first had a refresh hook, so asking NEX
 // to "add X to my agenda" wrote to storage, answered "added", and left the panel
 // showing stale React state until the next remount — it looked like a lie.
 //

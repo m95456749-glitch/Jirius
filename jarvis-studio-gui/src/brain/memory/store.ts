@@ -213,7 +213,7 @@ export class PersistentStore implements MemoryStore {
       times[t] = Date.now();
       writeJson(this.kv, FACT_TIMES_KEY, times);
       // The write can genuinely fail (localStorage quota is shared with archived
-      // threads and fills up). Reporting ok:true regardless meant JARVIS promised to
+      // threads and fills up). Reporting ok:true regardless meant NEX promised to
       // remember something that was gone on the next read.
       if (!writeJson(this.kv, FACTS_KEY, facts)) {
         return {

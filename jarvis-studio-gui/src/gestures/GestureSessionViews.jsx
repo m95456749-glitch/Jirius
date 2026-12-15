@@ -335,7 +335,7 @@ export function ActivityContent({
           </label>
           {!routines.length && (
             <p className="gesture-muted">
-              {t("Save a routine in ARVO first. You can still practice the gesture here.")}
+              {t("Save a routine in NEX first. You can still practice the gesture here.")}
             </p>
           )}
         </section>
@@ -358,7 +358,7 @@ export function ActivityContent({
       )}
       {!simple && controls.status.running && !controls.practice && (
         <p className="gesture-muted gesture-touch-hint">
-          {t("You can tap these controls too. Keep ARVO visible.")}
+          {t("You can tap these controls too. Keep NEX visible.")}
         </p>
       )}
     </>

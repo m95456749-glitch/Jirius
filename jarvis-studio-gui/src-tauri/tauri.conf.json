@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "ARVO",
+  "productName": "NEX",
   "version": "3.1.0",
   "identifier": "com.arvo.app",
   "build": {
@@ -13,7 +13,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "ARVO",
+        "title": "NEX",
         "width": 1100,
         "height": 720,
         "minWidth": 800,
@@ -37,7 +37,7 @@
       },
       {
         "label": "browser-panel",
-        "title": "ARVO",
+        "title": "NEX",
         "width": 400,
         "height": 800,
         "decorations": false,
@@ -51,7 +51,7 @@
       },
       {
         "label": "control-overlay",
-        "title": "ARVO",
+        "title": "NEX",
         "width": 580,
         "height": 132,
         "decorations": false,
@@ -80,9 +80,9 @@
       "icons/128x128@2x.png",
       "icons/icon.ico"
     ],
-    "shortDescription": "ARVO voice assistant (Persian edition)",
-    "longDescription": "An ARVO-style AI voice assistant with an Iron-Man HUD interface. Wake word, local transcription, cloud LLM, and PC automation.",
-    "copyright": "Copyright © 2026 ARVO contributors",
+    "shortDescription": "NEX voice assistant (Persian edition)",
+    "longDescription": "NEX is a voice-first AI assistant with a heads-up display. On-device wake word, local transcription, cloud LLM, and PC automation.",
+    "copyright": "Copyright © 2026 NEX contributors",
     "category": "Productivity",
     "windows": {
       "nsis": {
@@ -90,7 +90,7 @@
         "languages": [
           "English"
         ],
-        "startMenuFolder": "ARVO"
+        "startMenuFolder": "NEX"
       }
     },
     "android": {

@@ -1,6 +1,6 @@
 /**
  * The brain-local tools: memory, time, artifacts, reminders, clock, routines, playbooks,
- * the agenda, and JARVIS's own HUD / interface.
+ * the agenda, and NEX's own HUD / interface.
  */
 
 import { int, str, type ToolDef } from "./define";
@@ -169,7 +169,7 @@ export const BRAIN_TOOLS: ToolDef[] = [
   {
     name: "manage_routine",
     description:
-      'Save, run, list or remove a named routine: steps JARVIS actually carries out ("my bedtime routine", "morning briefing"), optionally at a set time. Use this, not manage_playbook, when the steps should be DONE. For \'run\', do each returned step with your tools and report the real results.',
+      'Save, run, list or remove a named routine: steps NEX actually carries out ("my bedtime routine", "morning briefing"), optionally at a set time. Use this, not manage_playbook, when the steps should be DONE. For \'run\', do each returned step with your tools and report the real results.',
     params: {
       action: str("What to do.", ["add", "run", "list", "remove"]),
       name: str("The routine's name."),
@@ -275,10 +275,10 @@ export const BRAIN_TOOLS: ToolDef[] = [
   {
     name: "control_interface",
     description:
-      "Operate JARVIS's OWN app screen — open/close its panels and toggle its " +
-      "controls. Use THIS (not phone_task) for anything inside the JARVIS app.",
+      "Operate NEX's OWN app screen — open/close its panels and toggle its " +
+      "controls. Use THIS (not phone_task) for anything inside the NEX app.",
     params: {
-      action: str("What to do in the JARVIS interface.", [
+      action: str("What to do in the NEX interface.", [
         "open_chat",
         "close_chat",
         "open_settings",

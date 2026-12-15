@@ -25,7 +25,7 @@ class MainActivity : TauriActivity() {
   }
 
   // A routine notification's tap is taken here, not in PhonePlugin: Tauri registers its
-  // plugins only after the WebView starts, and a tap that brings a killed JARVIS back
+  // plugins only after the WebView starts, and a tap that brings a killed NEX back
   // arrives as onNewIntent before that, so the plugin never saw it (2026-10-18, live).
   // A share from another app's Share sheet and an assistant press arrive the same way.
   override fun onNewIntent(intent: Intent) {
@@ -37,7 +37,7 @@ class MainActivity : TauriActivity() {
   }
 
   // wry paints its configured background on the WebView right after this hook: repaint
-  // after it, or a gesture that cold-starts JARVIS covers the screen in the app's dark.
+  // after it, or a gesture that cold-starts NEX covers the screen in the app's dark.
   override fun onWebViewCreate(webView: WebView) {
     webView.post { AssistInbox.paint(this) }
   }

@@ -1,4 +1,4 @@
-/* control-overlay.css — the floating "JARVIS CONTROLLING" HUD bar.
+/* control-overlay.css — the floating "NEX CONTROLLING" HUD bar.
    Scoped to .co-* only: this stylesheet ships in the shared bundle, so it must
    NOT touch html/body/#root (that would leak into the other windows). The window
    is transparent (tauri.conf) and the default body has no background, so the

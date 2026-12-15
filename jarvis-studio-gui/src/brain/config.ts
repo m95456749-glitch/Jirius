@@ -59,7 +59,7 @@ export interface BrainConfig {
   autoSwitchModels?: boolean;
   /** Service Account JSON (Vertex AI on mobile). */
   vertexServiceAccountJson?: string;
-  /** The UI/assistant language. ARVO defaults to Persian; English stays available.
+  /** The UI/assistant language. NEX defaults to Persian; English stays available.
    *  Optional so existing config literals (and tests) keep compiling; readers default. */
   language?: AppLanguage;
 }

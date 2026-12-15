@@ -28,7 +28,7 @@ export interface NativeHealth {
 export const readEcosystemHealth = () => phoneJson<NativeHealth>("health_status", {});
 export const exportDiagnostics = (diagnosticsJson: string) =>
   phoneInvoke("health_export", { diagnosticsJson });
-/** A page JARVIS made runs in ArtifactViewer.kt's sealed WebView, never this one (SECURITY.md);
+/** A page NEX made runs in ArtifactViewer.kt's sealed WebView, never this one (SECURITY.md);
  *  any artifact shares as a file; a document (as HTML) goes to Android's print screen, which
  *  saves PDFs. `name`: the title over the page or of the print job, or the file's name. */
 export const artifactAction = (action: "open" | "share" | "print", name: string, content: string) =>
@@ -86,7 +86,7 @@ export interface ScreenCapture {
 
 /**
  * The phone's real Clock app, driven by the public `android.provider.AlarmClock`
- * intents. Every time-based thing JARVIS sets lands HERE — visible in the Clock,
+ * intents. Every time-based thing NEX sets lands HERE — visible in the Clock,
  * editable by hand, and surviving a reboot — rather than in a private in-app
  * alarm the user can neither see nor trust. It is also not the accessibility
  * operator: these are documented intents, so there is no screen-driving to
@@ -106,7 +106,7 @@ export interface ClockControl {
 /**
  * The phone's real calendar. Agenda items are mirrored here so they appear in
  * Google Calendar (and on the user's other devices) rather than only inside
- * JARVIS — same reasoning as ClockControl.
+ * NEX — same reasoning as ClockControl.
  */
 export interface CalendarControl {
   /** Insert an event. Resolves with `eventId` when it was written directly; the
@@ -121,7 +121,7 @@ export interface CalendarControl {
   remove(eventId: number): Promise<ToolResult>;
   show(atMillis?: number): Promise<ToolResult>;
   /** Ask for calendar access. Called when the user turns sync on, so the system
-   *  dialog isn't racing an activity JARVIS is launching at the same moment. */
+   *  dialog isn't racing an activity NEX is launching at the same moment. */
   requestPermission(): Promise<ToolResult>;
 }
 
@@ -374,7 +374,7 @@ export function wolSend(mac: string, near = ""): Promise<ToolResult> {
   return phoneInvoke("wol_send", { mac, near });
 }
 
-// ── "Send this to the TV": what's playing here, and links shared to JARVIS ──
+// ── "Send this to the TV": what's playing here, and links shared to NEX ──
 
 /** What Android's media sessions say is playing (DirectActions.mediaNow). Needs
  *  notification access; says so otherwise. */
@@ -383,20 +383,20 @@ export async function mediaNow(): Promise<PhoneMedia> {
   return r ?? { ok: false, summary: "I couldn't read what's playing on the phone." };
 }
 
-/** The last text shared to JARVIS from another app (ShareInbox.kt); `seq` bumps once
+/** The last text shared to NEX from another app (ShareInbox.kt); `seq` bumps once
  *  per share (polled, §5). Null off-device. */
 export function pollShare(): Promise<{ seq: number; text: string; boot: number } | null> {
   return phoneJson("poll_share", {});
 }
 
-/** `pressed`: once for each press of the phone's assistant button. `compact`: JARVIS is
+/** `pressed`: once for each press of the phone's assistant button. `compact`: NEX is
  *  showing as a see-through sheet over another app (AssistInbox.kt). */
 export async function pollAssist(): Promise<{ pressed: boolean; compact: boolean }> {
   const s = await phoneJson<{ pressed?: boolean; compact?: boolean }>("poll_assist", {});
   return { pressed: s?.pressed === true, compact: s?.compact === true };
 }
 
-/** Leave the assistant sheet: `full` shows the whole app; otherwise JARVIS steps back to
+/** Leave the assistant sheet: `full` shows the whole app; otherwise NEX steps back to
  *  the app it was opened over. Resolves whether the sheet is still showing. */
 export async function closeAssist(full: boolean): Promise<boolean> {
   return (await phoneJson<{ compact?: boolean }>("assist_close", { full }))?.compact === true;
@@ -423,7 +423,7 @@ export interface WhatsAppPoll {
   commands: WhatsAppCommand[];
 }
 
-/** Turn WhatsApp on the phone on or off, with the contacts who may command JARVIS. */
+/** Turn WhatsApp on the phone on or off, with the contacts who may command NEX. */
 export function whatsappConfig(
   enabled: boolean,
   allowed: string,
@@ -441,7 +441,7 @@ export async function whatsappReply(seq: number, text: string): Promise<ToolResu
   return toResult(await phoneJson<NativeReply>("whatsapp_reply", { seq, text }));
 }
 
-/** Open Android's notification-access screen for JARVIS (no-op when it's on). */
+/** Open Android's notification-access screen for NEX (no-op when it's on). */
 export async function requestNotificationAccess(): Promise<ToolResult> {
   return toResult(
     await phoneJson<NativeReply>("notification_action", {
@@ -686,7 +686,7 @@ export const androidPlatform: Platform = {
     if (health?.ok && health.permissions.accessibility === false)
       needs(
         ["phone_task", "take_screenshot"],
-        "Call request_tool_access for this tool, then enable JARVIS in Android Accessibility settings.",
+        "Call request_tool_access for this tool, then enable NEX in Android Accessibility settings.",
       );
     if (health?.ok && health.permissions.notificationAccess === false)
       needs(

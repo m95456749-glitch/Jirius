@@ -866,12 +866,12 @@ pub fn timed_note(time: Option<&str>, reply: Option<&Reply>, catch_up_min: f64) 
         return format!("At {at} I'll post a notification{held}; tap it and I'll run the routine.");
     }
     let why = if reply.is_some_and(|r| r.ok) {
-        "notifications are off for JARVIS"
+        "notifications are off for NEX"
     } else {
         "I can't schedule it on this device"
     };
     format!(
-        "It runs while JARVIS is open, or when you open me within {} hours after — {why}.",
+        "It runs while NEX is open, or when you open me within {} hours after — {why}.",
         catch_up_min / 60.0
     )
 }

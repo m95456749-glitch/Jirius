@@ -371,7 +371,7 @@ export class GestureEngine {
       this.recognition = {
         ...idleRecognition(),
         phase: "paused",
-        hint: "Gestures paused. Keep JARVIS visible and finish the current approval.",
+        hint: "Gestures paused. Keep NEX visible and finish the current approval.",
       };
       return events;
     }

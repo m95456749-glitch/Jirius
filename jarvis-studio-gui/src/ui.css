@@ -176,7 +176,7 @@ input.sw:disabled { opacity: .45; cursor: default; }
   border: 1px solid color-mix(in oklab, var(--color-success) 32%, transparent); }
 .cmdk-meta { font-size: var(--fs-xs); color: var(--text-muted); }
 .cmdk-keys { display: flex; gap: 3px; }
-/* "Ask JARVIS: …" is the palette's way out to the assistant: a solid accent tile. */
+/* "Ask NEX: …" is the palette's way out to the assistant: a solid accent tile. */
 .cmdk-item--ask .cmdk-label { color: var(--accent-soft); }
 .cmdk-item--ask .cmdk-ico,
 .cmdk-item--ask.is-on .cmdk-ico { color: var(--on-accent); background: var(--accent); border-color: transparent; box-shadow: var(--glow-sm); }

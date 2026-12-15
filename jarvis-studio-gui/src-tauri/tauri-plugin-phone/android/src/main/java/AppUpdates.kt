@@ -115,7 +115,7 @@ internal object AppUpdates {
                     save(ctx, s); ctx.getSystemService(NotificationManager::class.java).cancel(NOTIFICATION)
                 }
                 "open" -> { val s = state(ctx); s.remove("skipped"); s.remove("snoozedUntil"); save(ctx, s) }
-                "install" -> { requireRelease(ctx, options); require(activity != null && foreground) { "Open JARVIS to install the update." }; install(ctx, activity) }
+                "install" -> { requireRelease(ctx, options); require(activity != null && foreground) { "Open NEX to install the update." }; install(ctx, activity) }
                 "status" -> Unit
                 "foreground" -> { foreground = options.optBoolean("visible") }
                 else -> error("Unknown update action.")
@@ -142,7 +142,7 @@ internal object AppUpdates {
             val connection = URL(current).openConnection() as HttpURLConnection
             try {
                 connection.instanceFollowRedirects = false; connection.connectTimeout = 10000; connection.readTimeout = 10000
-                connection.setRequestProperty("User-Agent", "JARVIS-Android-Updater")
+                connection.setRequestProperty("User-Agent", "NEX-Android-Updater")
                 connection.setRequestProperty("Accept", if (discovery) "application/vnd.github+json" else "application/json")
                 if (discovery) prefs(ctx).getString("etag", null)?.let { connection.setRequestProperty("If-None-Match", it) }
                 val response = connection.responseCode
@@ -255,7 +255,7 @@ internal object AppUpdates {
         val asset = release.getJSONObject("asset")
         clearDownload(ctx, s); file(ctx).parentFile!!.mkdirs()
         val request = DownloadManager.Request(Uri.parse(asset.getString("url")))
-            .setTitle("JARVIS ${release.getString("versionName")}").setDescription("Downloading app update")
+            .setTitle("NEX ${release.getString("versionName")}").setDescription("Downloading app update")
             .setDestinationUri(Uri.fromFile(file(ctx))).setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE)
             .setAllowedOverMetered(!wifi).setAllowedOverRoaming(false)
         if (wifi) request.setAllowedNetworkTypes(DownloadManager.Request.NETWORK_WIFI)
@@ -336,7 +336,7 @@ internal object AppUpdates {
             s.put("phase", "awaiting_permission"); save(ctx, s)
             activity.runOnUiThread { activity.startActivity(Intent(Settings.ACTION_SECURITY_SETTINGS)) }; return
         }
-        require(foreground) { "Return to JARVIS to continue installation." }
+        require(foreground) { "Return to NEX to continue installation." }
         val installer = ctx.packageManager.packageInstaller
         val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
             setAppPackageName(ctx.packageName); setSize(file(ctx).length())
@@ -362,7 +362,7 @@ internal object AppUpdates {
         val pi = PendingIntent.getActivity(ctx, NOTIFICATION, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         try {
             nm.notify(NOTIFICATION, NotificationCompat.Builder(ctx, CHANNEL).setSmallIcon(android.R.drawable.stat_sys_download_done)
-                .setContentTitle("JARVIS update").setContentText(text).setStyle(NotificationCompat.BigTextStyle().bigText(text))
+                .setContentTitle("NEX update").setContentText(text).setStyle(NotificationCompat.BigTextStyle().bigText(text))
                 .setContentIntent(pi).setAutoCancel(true).setOnlyAlertOnce(true).build())
             prefs(ctx).edit().putString("notified", token).commit()
         } catch (_: SecurityException) { /* The foreground popup works without notification permission. */ }
@@ -375,7 +375,7 @@ internal object AppUpdates {
         if (prefs(ctx).getString("notified", "") == token) return
         val count = release.optJSONArray("features")?.length() ?: 0
         val detail = if (s.optString("phase") == "ready") "Ready to install" else if (count > 0) "$count new ${if (count == 1) "feature" else "features"}" else "Improvements and fixes"
-        notification(ctx, Intent(ctx, AppUpdateEntryActivity::class.java), "JARVIS ${release.getString("versionName")} is available — $detail", token)
+        notification(ctx, Intent(ctx, AppUpdateEntryActivity::class.java), "NEX ${release.getString("versionName")} is available — $detail", token)
     }
 
     @Synchronized fun installerResult(ctx: Context, intent: Intent) {
@@ -386,8 +386,8 @@ internal object AppUpdates {
                 @Suppress("DEPRECATION") val confirm = intent.getParcelableExtra<Intent>(Intent.EXTRA_INTENT) ?: return
                 s.put("phase", "awaiting_confirmation"); save(ctx, s)
                 val next = Intent(ctx, AppUpdateEntryActivity::class.java).putExtra("confirmation", confirm).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                if (foreground) runCatching { ctx.startActivity(next) }.onFailure { notification(ctx, next, "Tap to confirm the JARVIS update", "confirm") }
-                else notification(ctx, next, "Tap to confirm the JARVIS update", "confirm")
+                if (foreground) runCatching { ctx.startActivity(next) }.onFailure { notification(ctx, next, "Tap to confirm the NEX update", "confirm") }
+                else notification(ctx, next, "Tap to confirm the NEX update", "confirm")
             }
             PackageInstaller.STATUS_SUCCESS -> { save(ctx, s.put("phase", "installed")); status(ctx) }
             else -> {

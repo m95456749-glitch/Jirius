@@ -99,7 +99,7 @@ export function useConversations({
   }, [restoreChat, refreshConversations, memoryRef, setMessages]);
 
   // ── Greeting ────────────────────────────────────────────────────────────────
-  // JARVIS introduces himself once, as soon as a key is configured (desktop greets
+  // NEX introduces himself once, as soon as a key is configured (desktop greets
   // from the backend; on the phone there's none, so the brain greets itself).
   const greetedRef = useRef(false);
   useEffect(() => {
@@ -107,7 +107,7 @@ export function useConversations({
     greetedRef.current = true;
     const hour = new Date().getHours();
     const part = hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
-    const text = `${part}, sir. JARVIS online and at your service. How can I help?`;
+    const text = `${part}, sir. NEX online and at your service. How can I help?`;
     setMessages((prev) =>
       prev.length ? prev : [{ role: "jarvis", text, actions: [], finalized: true, id: uid() }],
     );

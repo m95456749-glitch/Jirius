@@ -6,10 +6,10 @@
  * so every step still goes through tools/dispatch and reports its own real result —
  * there is deliberately no second execution path here (ARCHITECTURE §3).
  *
- * Timed routines fire from the WebView (useBrain) while JARVIS is open, or when it's
+ * Timed routines fire from the WebView (useBrain) while NEX is open, or when it's
  * opened within CATCH_UP_MIN of the due time. While it's closed the WebView is paused, so
  * every save also hands the timed ones to a native alarm (RoutineAlarms.kt) that posts
- * "Time for <name>" at the time. Tapping it opens JARVIS, and useBrain runs the routine
+ * "Time for <name>" at the time. Tapping it opens NEX, and useBrain runs the routine
  * the same way as any other: nothing runs, and nothing counts as run, until then.
  *
  * The decisions (day specs, what is due, validation, name matching, the merge with the
@@ -57,7 +57,7 @@ const KEY = "jarvis.android.routines.v1";
 const GONE_KEY = "jarvis.android.routines.gone.v1";
 const kv = makeKV();
 
-/** How long after its due time a routine still counts as "due" — so opening JARVIS at
+/** How long after its due time a routine still counts as "due" — so opening NEX at
  *  8:40 catches an 8:00 briefing, but opening it at 22:00 doesn't brief you on the
  *  morning. */
 export const CATCH_UP_MIN = 120;

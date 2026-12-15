@@ -1,5 +1,5 @@
 /**
- * Complete one-step commands JARVIS runs without asking a model: switches, alarms,
+ * Complete one-step commands NEX runs without asking a model: switches, alarms,
  * timers, volume, "call X", "open X" (for apps on practically every phone), and requests
  * made only of such commands ("turn on the torch and set volume to 40").
  *
@@ -32,7 +32,7 @@ export function directCommand(
 ): ToolCall | undefined {
   const direct = coreCall<ToolCall | null>("language.direct_command", text, tv, learned);
   if (direct) return direct;
-  // ARVO: a Persian request gets one more chance, translated to the English command it
+  // NEX: a Persian request gets one more chance, translated to the English command it
   // means. English (and a learned phrasing, matched above) is untouched.
   const translated = persianToEnglishCommand(text);
   if (translated === text) return undefined;

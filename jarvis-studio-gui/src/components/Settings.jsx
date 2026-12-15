@@ -140,7 +140,7 @@ function KeyField({
 /**
  * Free-tier route health.
  *
- * JARVIS benches a model+key after a 429 and skips it until it recovers, which is
+ * NEX benches a model+key after a 429 and skips it until it recovers, which is
  * what stops the free tier dead-ending on rate limits. Without this panel that is
  * entirely invisible: "I've used up the free quota, back in about 4 minutes" is
  * unverifiable, and a route benched for a day off one bad window has no way back
@@ -206,7 +206,7 @@ function QuotaPanel() {
         )}
         <More>
           {t(
-            "A route is one model on one key. After a rate limit ARVO rests that route and uses the next one instead of failing. Clearing only helps if you've fixed the cause.",
+            "A route is one model on one key. After a rate limit NEX rests that route and uses the next one instead of failing. Clearing only helps if you've fixed the cause.",
           )}
         </More>
       </div>
@@ -257,7 +257,7 @@ function RoutingSection({ routing, onRerank }) {
         {models.length === 0 && !r.in_progress ? (
           <div className="sp-desc">
             {t(
-              "ARVO ranks your models once it can see them. Until then it uses its built-in Gemini and Groq tiers.",
+              "NEX ranks your models once it can see them. Until then it uses its built-in Gemini and Groq tiers.",
             )}
           </div>
         ) : (
@@ -874,7 +874,7 @@ export default function Settings({
           {imageModelSelected && (
             <Warn>
               {t(
-                "Image models only make images, so saving keeps Auto for chat. Ask ARVO for an image and it uses this model on its own.",
+                "Image models only make images, so saving keeps Auto for chat. Ask NEX for an image and it uses this model on its own.",
               )}
             </Warn>
           )}
@@ -1007,9 +1007,9 @@ export default function Settings({
               ? t("Every request goes to {model} on {provider}.", { model, provider: providerName })
               : providerMode === "auto"
                 ? t(
-                    "ARVO picks the model for each request: a quick one for small talk, a stronger one for real work.",
+                    "NEX picks the model for each request: a quick one for small talk, a stronger one for real work.",
                   )
-                : t("ARVO picks the best {provider} model for each request.", {
+                : t("NEX picks the best {provider} model for each request.", {
                     provider: providerName,
                   })
           }
@@ -1085,7 +1085,7 @@ export default function Settings({
   );
 
   const multiKeyHint = t(
-    "Free-tier limits count per key. Paste several, one per line, and ARVO rotates through them.",
+    "Free-tier limits count per key. Paste several, one per line, and NEX rotates through them.",
   );
   const keysPage = (
     <>
@@ -1340,7 +1340,7 @@ export default function Settings({
             {tts === "piper" && (
               <div className="sp-desc">
                 {t(
-                  "Private and unlimited. The 60 MB voice downloads the first time ARVO speaks.",
+                  "Private and unlimited. The 60 MB voice downloads the first time NEX speaks.",
                 )}
               </div>
             )}
@@ -1358,16 +1358,21 @@ export default function Settings({
         )}
         <div className="sp-field sp-row">
           <span className="sp-label">{t("Wake phrase")}</span>
-          <span className="sp-value sp-mono">{sysInfo.wakeWord || "hey_jarvis"}</span>
+          <span className="sp-value">{t("Hey Jarvis (bundled model)")}</span>
         </div>
+        <p className="sp-desc">
+          {t(
+            "The bundled wake-word model supports “Hey Jarvis”; “Hey NEX” is not supported.",
+          )}
+        </p>
       </Group>
       {IS_MOBILE && (
         <Group>
           <ActionRow
             icon="mic"
-            title={t("Make ARVO your phone's assistant")}
+            title={t("Make NEX your phone's assistant")}
             desc={t(
-              "In the screen that opens, set Digital assistant app to ARVO. Your assistant gesture then pops ARVO up over the app you're in, already listening, in place of your current assistant.",
+              "In the screen that opens, set Digital assistant app to NEX. Your assistant gesture then pops NEX up over the app you're in, already listening, in place of your current assistant.",
             )}
             onClick={() => void androidPlatform.system.control("assistant")}
           />
@@ -1448,7 +1453,7 @@ export default function Settings({
           checked={ovlEnabled}
           onChange={setOvlEnabled}
           hint={t(
-            "A small pill above the taskbar shows whether ARVO is listening or working, with a stop button.",
+            "A small pill above the taskbar shows whether NEX is listening or working, with a stop button.",
           )}
         />
         {ovlEnabled && (
@@ -1561,7 +1566,7 @@ export default function Settings({
         checked={pcCommands}
         onChange={setPcCommands}
         hint={t(
-          "“Set an alarm on my phone”, said at the PC or sent to it on WhatsApp (also from a number you allowed there): alarms, timers, reminders, the flashlight, ringer, Do Not Disturb, volume and music. Never messages or calls anyone, and never reads the phone. ARVO needs to be open, or recently used, to answer.",
+          "“Set an alarm on my phone”, said at the PC or sent to it on WhatsApp (also from a number you allowed there): alarms, timers, reminders, the flashlight, ringer, Do Not Disturb, volume and music. Never messages or calls anyone, and never reads the phone. NEX needs to be open, or recently used, to answer.",
         )}
       />
     </Group>
@@ -1586,7 +1591,7 @@ export default function Settings({
       {waMode !== "off" && (
         <>
           <Field
-            label={t("Who may command ARVO")}
+            label={t("Who may command NEX")}
             hint={t(
               "Contact names exactly as saved, or numbers, separated by commas. Groups and everyone else are ignored.",
             )}
@@ -1602,7 +1607,7 @@ export default function Settings({
           </Field>
           {sysInfo.wa_access === false && (
             <div className="sp-field">
-              <Warn>{t("ARVO needs notification access to see WhatsApp messages.")}</Warn>
+              <Warn>{t("NEX needs notification access to see WhatsApp messages.")}</Warn>
               <button
                 type="button"
                 className="sp-btn"
@@ -1613,9 +1618,9 @@ export default function Settings({
             </div>
           )}
           <div className="sp-field">
-            <More label={t("Talking to ARVO from your own WhatsApp")}>
+            <More label={t("Talking to NEX from your own WhatsApp")}>
               {t(
-                "WhatsApp never notifies you about your own messages, so your “Message yourself” chat can't reach ARVO on this phone (the PC's linked WhatsApp can). To chat with it here, give ARVO its own number — WhatsApp Business with a second number on this phone works — and list your main number above. ARVO answers only while Android lets it run: when it has been in the background a while, a “tap to run” notification appears instead, and opening ARVO answers it. It can set alarms, timers and reminders, flip the phone's switches, play music and look things up — it never messages anyone else or reads your phone.",
+                "WhatsApp never notifies you about your own messages, so your “Message yourself” chat can't reach NEX on this phone (the PC's linked WhatsApp can). To chat with it here, give NEX its own number — WhatsApp Business with a second number on this phone works — and list your main number above. NEX answers only while Android lets it run: when it has been in the background a while, a “tap to run” notification appears instead, and opening NEX answers it. It can set alarms, timers and reminders, flip the phone's switches, play music and look things up — it never messages anyone else or reads your phone.",
               )}
             </More>
           </div>
@@ -1631,19 +1636,19 @@ export default function Settings({
         checked={calendarSync}
         onChange={(on) => {
           setCalendarSync(on);
-          // Ask here, not mid-action: at the moment JARVIS is adding an
+          // Ask here, not mid-action: at the moment NEX is adding an
           // event it is also launching the calendar, and the permission
           // dialog would lose that race.
           if (on) void requestCalendarPermission();
         }}
         hint={t(
-          "Items show up in Google Calendar and on your other devices. Turn off to keep the agenda inside ARVO.",
+          "Items show up in Google Calendar and on your other devices. Turn off to keep the agenda inside NEX.",
         )}
       />
       <div className="sp-field">
         <More label={t("If you decline calendar permission")}>
           {t(
-            "ARVO opens the calendar's own new-event screen instead, so you can still add the item yourself.",
+            "NEX opens the calendar's own new-event screen instead, so you can still add the item yourself.",
           )}
         </More>
       </div>
@@ -1658,7 +1663,7 @@ export default function Settings({
       </div>
       <Field
         hint={t(
-          "ARVO can list this folder and read the text files in it. It can never write, move or delete anything.",
+          "NEX can list this folder and read the text files in it. It can never write, move or delete anything.",
         )}
       >
         <button type="button" className="sp-btn" onClick={chooseFolder}>
@@ -1668,19 +1673,19 @@ export default function Settings({
     </Group>
   ) : (
     <>
-      <Group title={t("Where ARVO saves things")}>
+      <Group title={t("Where NEX saves things")}>
         <Field hint={t("Images, recordings and documents go into subfolders here.")}>
           <input
             type="text"
             className="sp-input sp-mono"
             value={storageDir}
             onChange={(e) => setStorageDir(e.target.value)}
-            placeholder="C:\Users\you\ARVO"
+            placeholder="C:\Users\you\NEX"
             spellCheck={false}
           />
         </Field>
       </Group>
-      <Group title={t("Folders ARVO can read")}>
+      <Group title={t("Folders NEX can read")}>
         <Field
           hint={t(
             "It can list these and read files inside, asking you each time. It can never run, write, move or delete anything.",
@@ -1689,7 +1694,7 @@ export default function Settings({
           <div className="dirlist">
             {dirs.length === 0 && (
               <StateMessage variant="empty" icon="folder" title={t("No folders yet")}>
-                {t("Add one to let ARVO read files from it.")}
+                {t("Add one to let NEX read files from it.")}
               </StateMessage>
             )}
             {dirs.map((d) => (
@@ -1951,7 +1956,7 @@ export default function Settings({
               </select>
             </Field>
             <div className="sp-desc">
-              {t("ARVO speaks and answers in the language you choose here.")}
+              {t("NEX speaks and answers in the language you choose here.")}
             </div>
           </Group>
         ),
@@ -1960,7 +1965,7 @@ export default function Settings({
         id: "models",
         title: t("Intelligence"),
         icon: "spark",
-        desc: t("Where ARVO thinks, and with which model."),
+        desc: t("Where NEX thinks, and with which model."),
         words: "model provider llm vertex gemini groq auto level مدل ارائه‌دهنده هوش",
         value: model !== "auto" ? model : PROVIDER_NAME[providerMode] || providerMode,
         tone: "on",
@@ -2008,7 +2013,7 @@ export default function Settings({
         id: "voice",
         title: t("Voice"),
         icon: "volume",
-        desc: t("How ARVO sounds, wakes up and speaks up on its own."),
+        desc: t("How NEX sounds, wakes up and speaks up on its own."),
         words: "wake word speech tts hey jarvis صدا بیدار",
         value: IS_MOBILE
           ? wakeWordOn
@@ -2023,7 +2028,7 @@ export default function Settings({
         title: t("Activities & gestures"),
         icon: "camera",
         desc: t(
-          "Control ARVO with your hands. Try a pose, practice and choose its action.",
+          "Control NEX with your hands. Try a pose, practice and choose its action.",
         ),
         words: "hand gesture camera practice motion hands free recognition poses read reading steps activities ژست دست دوربین",
         value: gestureControls.status.running ? t("Camera on") : t("Camera off"),
@@ -2108,7 +2113,7 @@ export default function Settings({
         id: "files",
         title: t("Files"),
         icon: "folder",
-        desc: t("Where ARVO keeps files, and what it may read."),
+        desc: t("Where NEX keeps files, and what it may read."),
         words: "storage folder documents پوشه فایل",
         value: IS_MOBILE
           ? grantedFolder?.name || t("No folder")

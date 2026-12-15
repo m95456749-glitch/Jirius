@@ -29,7 +29,7 @@ import java.util.concurrent.TimeUnit
  * home with two routers is two such networks.
  *
  * Arriving = a home Wi-Fi network becoming available after the phone was last seen
- * away. A PendingIntent network callback catches the first part while JARVIS is closed;
+ * away. A PendingIntent network callback catches the first part while NEX is closed;
  * a 15-minute sampler ([ArrivalSampleWorker]) records home/away, so a Wi-Fi blip at
  * home never counts as arriving. The callback is one-shot (see [listen]), so the
  * sampler arms it again whenever it finds the phone away, and counts home-after-away

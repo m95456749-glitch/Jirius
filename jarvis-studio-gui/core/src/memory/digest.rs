@@ -21,7 +21,7 @@ const MAX_SEEN: usize = 3000;
 #[derive(Debug, Clone, Deserialize)]
 pub struct Turn {
     pub role: String,
-    /// Truthy for turns JARVIS made itself (a routine run).
+    /// Truthy for turns NEX made itself (a routine run).
     #[serde(default)]
     pub external: bool,
     /// The turn's text, already `String`-coerced.
@@ -29,7 +29,7 @@ pub struct Turn {
     pub content: String,
 }
 
-/// The user's own words, without turns JARVIS made itself (a routine run).
+/// The user's own words, without turns NEX made itself (a routine run).
 pub fn user_texts(messages: &[Turn]) -> Vec<String> {
     messages
         .iter()

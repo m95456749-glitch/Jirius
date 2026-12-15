@@ -1,6 +1,6 @@
 //! The `memory` domain. Operations are called as `"memory.<name>"` (see `bridge::call`).
 //!
-//! "Memory" is three different things in JARVIS, and they stay separate here:
+//! "Memory" is three different things in NEX, and they stay separate here:
 //!
 //! * [`keyword`] — keyword recall and the fact/tombstone/clip decisions of the
 //!   on-device store (`memory/store.ts`),

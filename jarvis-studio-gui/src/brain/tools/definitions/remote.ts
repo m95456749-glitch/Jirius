@@ -34,7 +34,7 @@ export const PC_TOOLS: ToolDef[] = [
     name: "pc_task",
     description:
       "Run a WHOLE task on the user's paired Windows PC (desktop apps or the " +
-      "web) via the remote JARVIS. Use for anything that belongs on the " +
+      "web) via the remote NEX. Use for anything that belongs on the " +
       "computer rather than the phone. Give the complete task. For a " +
       "screenshot of the PC/laptop use pc_screenshot.",
     params: {

@@ -1,7 +1,7 @@
 [package]
 name = "jirius-studio-gui"
 version = "3.1.0"
-description = "ARVO — local AI voice assistant (Persian edition of JARVIS)"
+description = "NEX — local AI voice assistant with a Persian-first experience"
 edition = "2021"
 
 [lib]

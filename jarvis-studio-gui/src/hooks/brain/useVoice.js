@@ -1,4 +1,4 @@
-/* JARVIS's voice, both ways (WebView speech, platform/webspeech.ts + stt.ts).
+/* NEX's voice, both ways (WebView speech, platform/webspeech.ts + stt.ts).
  *
  * useSpeech — talking: mute, stop, and `speak` for lines outside a turn.
  * useVoice  — listening: push/tap-to-talk (mic → Groq Whisper / Vertex Chirp → brain),
@@ -447,9 +447,9 @@ export function useVoice({
     else startListen({ autoSend: true });
   }, [startListen, finishListen, listeningRef]);
 
-  // A voice request that comes while JARVIS is busy (the assistant button, "Hey Jarvis"):
+  // A voice request that comes while NEX is busy (the assistant button, "Hey Jarvis"):
   // a reply being spoken stops, so the request can be heard; a turn still working says
-  // so, and the request is dropped, never queued. True once JARVIS is free to listen.
+  // so, and the request is dropped, never queued. True once NEX is free to listen.
   const freeToListen = useCallback(async () => {
     webSpeechTTS.stop(); // over a spoken reply: stop talking and listen
     if (busyRef.current) await new Promise((resolve) => setTimeout(resolve, 200));
@@ -457,7 +457,7 @@ export function useVoice({
     return !busyRef.current;
   }, [busyRef, pushWarning]);
 
-  // The phone's assistant button (AssistInbox.kt): JARVIS comes forward already listening,
+  // The phone's assistant button (AssistInbox.kt): NEX comes forward already listening,
   // as a sheet over the app the user was in (`assistCompact`). The sheet is polled from
   // the first frame; the press waits for the Keystore keys, or a cold start would say
   // there's no voice key. Native drops a press after 20 s, and so does this.
@@ -465,7 +465,7 @@ export function useVoice({
   const assistPressRef = useRef(0);
   useEffect(() => {
     const tick = async () => {
-      // Native leaves the sheet whenever JARVIS leaves the screen (MainActivity.onStop).
+      // Native leaves the sheet whenever NEX leaves the screen (MainActivity.onStop).
       if (document.visibilityState !== "visible") return setAssistCompact(false);
       const { pressed, compact } = await pollAssist();
       setAssistCompact(compact);

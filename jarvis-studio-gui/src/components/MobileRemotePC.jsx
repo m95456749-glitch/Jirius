@@ -12,7 +12,7 @@ const QrScanner = lazy(() => import("./QrScanner"));
 /* ANDROID FORK — Remote-PC pairing (Phase 3).
  *
  * Pairs the phone to the user's Windows PC so "do X on my PC" runs the whole task
- * on the PC's JARVIS backend over a WebSocket. Pairing is two steps: scan the QR the
+ * on the PC's NEX backend over a WebSocket. Pairing is two steps: scan the QR the
  * desktop shows (Settings → Remote Access), then type the 6-digit PIN shown beside it.
  * The QR carries public identity material only (host, host_id/fingerprint/public_key,
  * one-use challenge id, scopes) — the PIN is kept OUT of the QR so a shoulder-surfer or
@@ -83,7 +83,7 @@ export default function MobileRemotePC({
       parsed = JSON.parse(text);
     } catch {
       setScanError(
-        t("That QR code isn't a ARVO pairing code — try the one shown in the ARVO window."),
+        t("That QR code isn't a NEX pairing code — try the one shown in the NEX window."),
       );
       return;
     }
@@ -235,7 +235,7 @@ export default function MobileRemotePC({
                   ? t("Scan a fresh pairing code to reconnect this phone.")
                   : online
                     ? t("Confirm on this phone when asked. Progress and the result appear in chat.")
-                    : t("ARVO will try to reconnect before sending. Keep the PC and Tailscale on.")
+                    : t("NEX will try to reconnect before sending. Keep the PC and Tailscale on.")
               }
             >
               <form onSubmit={(event) => {
@@ -263,7 +263,7 @@ export default function MobileRemotePC({
           <ActionRow
             icon="camera"
             title={paired ? t("Scan a new pairing code") : t("Scan the code on your PC")}
-            desc={t("On the PC: ARVO, Settings, Remote Access.")}
+            desc={t("On the PC: NEX, Settings, Remote Access.")}
             onClick={() => {
               setScanError("");
               setScanning(true);
@@ -276,7 +276,7 @@ export default function MobileRemotePC({
           )}
           <div className="sp-field">
             <More label={t("How pairing works")}>
-              {t("The code carries the PC's address and an expiring identity challenge, never a password. When Tailscale is set up it includes that address too, so ARVO reaches the PC from any network. Keep Tailscale connected on both devices.")}
+              {t("The code carries the PC's address and an expiring identity challenge, never a password. When Tailscale is set up it includes that address too, so NEX reaches the PC from any network. Keep Tailscale connected on both devices.")}
               {paired && pcConfig.hostFingerprint && (
                 <> {t("This PC's identity: {f}", { f: pcConfig.hostFingerprint.slice(0, 24) })}…</>
               )}
@@ -308,7 +308,7 @@ export default function MobileRemotePC({
           </div>
           <Field
             label={t("TV's IP address")}
-            hint={t("On the TV: Settings, Network shows it. Two routers at home? Add the TV's Tailscale address after a comma; ARVO uses whichever answers.")}
+            hint={t("On the TV: Settings, Network shows it. Two routers at home? Add the TV's Tailscale address after a comma; NEX uses whichever answers.")}
           >
             <div className="sp-inline">
               <input

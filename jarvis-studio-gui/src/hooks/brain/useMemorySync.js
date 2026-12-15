@@ -124,7 +124,7 @@ export function useMemorySync({
   }, [syncMemoryRef]);
 
   // The nightly memory digest (brain/memory/digest.ts): the first idle moment after
-  // 03:00 that JARVIS is open, one call on the active model; new facts reach the PC
+  // 03:00 that NEX is open, one call on the active model; new facts reach the PC
   // with the next memory sync.
   useEffect(() => {
     if (!secretsReady) return undefined;

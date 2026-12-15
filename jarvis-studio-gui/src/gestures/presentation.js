@@ -41,12 +41,12 @@ export const ACTIVITIES = {
     icon: "hand",
     description: "Control your phone’s sound, flashlight and screen brightness.",
     prompt:
-      "No PC needed. Start music in its app, then return to JARVIS to control it. Keep JARVIS visible for hand gestures.",
+      "No PC needed. Start music in its app, then return to NEX to control it. Keep NEX visible for hand gestures.",
   },
   voice: {
     name: "Voice",
     icon: "mic",
-    description: "Talk to JARVIS with your hands.",
+    description: "Talk to NEX with your hands.",
     prompt: "Voice controls.",
   },
   media: {
@@ -59,13 +59,13 @@ export const ACTIVITIES = {
     name: "Slides",
     icon: "screen",
     description: "Move through a presentation on your PC.",
-    prompt: "Keep JARVIS visible and give the presentation window focus.",
+    prompt: "Keep NEX visible and give the presentation window focus.",
   },
   reading: {
     name: "Read",
     icon: "note",
     description: "Read at your own pace. Turn pages or listen aloud.",
-    prompt: "Paste something to read, or use JARVIS’s latest reply.",
+    prompt: "Paste something to read, or use NEX’s latest reply.",
   },
   photo: {
     name: "Photo",
@@ -95,12 +95,12 @@ export const ACTIVITIES = {
     name: "Microphone",
     icon: "mic",
     description: "Control the system microphone where supported.",
-    prompt: "Keep JARVIS visible. Check which microphone your meeting app uses.",
+    prompt: "Keep NEX visible. Check which microphone your meeting app uses.",
   },
   hud: {
     name: "Point & pinch",
     icon: "cursor",
-    description: "Move around JARVIS with your hand.",
+    description: "Move around NEX with your hand.",
     prompt: "Point to move. Pinch and release on a safe button or card.",
   },
   custom: {

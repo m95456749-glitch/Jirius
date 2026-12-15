@@ -51,7 +51,7 @@ export interface WakeTarget {
 }
 
 /** How long `wake` waits for the PC to come back online. From sleep it's seconds;
- *  from shut down it's a boot, a sign-in and JARVIS starting with Windows. */
+ *  from shut down it's a boot, a sign-in and NEX starting with Windows. */
 export const PC_WAKE_WAIT_MS = 60_000;
 
 /** One raw backend event, forwarded to the HUD (step feed, status, warnings…). */

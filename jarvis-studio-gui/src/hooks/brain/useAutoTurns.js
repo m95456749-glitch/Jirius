@@ -1,5 +1,5 @@
 /* Turns that start without anyone typing: timed routines (and taps on their
- * notifications), and links shared to JARVIS from other apps. Both poll (§5) and
+ * notifications), and links shared to NEX from other apps. Both poll (§5) and
  * both wait for the Keystore keys and an idle brain before they start a turn. */
 
 import { useEffect, useRef } from "react";
@@ -26,7 +26,7 @@ export function useAutoTurns({
 }) {
   // Timed routines. Fires from here because this is the only place a brain turn can
   // run; the trade-off is it only happens while the WebView is awake (see routines.ts).
-  // While JARVIS is closed a native alarm posts a notification instead, and a tap on it
+  // While NEX is closed a native alarm posts a notification instead, and a tap on it
   // lands here too (each tap's seq handled once). Skips while a turn or recording is in
   // flight and retries on the next tick, so a due routine never talks over the user.
   // Waits for the Keystore keys and for a network: a cold start from the notification ticks
@@ -66,10 +66,10 @@ export function useAutoTurns({
     };
   }, [sendMessage, secretsReady, busyRef, listeningRef, brainRef]);
 
-  // Share → JARVIS (ShareInbox.kt): a YouTube or Netflix link shared from another app
+  // Share → NEX (ShareInbox.kt): a YouTube or Netflix link shared from another app
   // plays on the TV through dispatch, so the reply says what really happened. No model
   // turn: the rest of a share is another app's or web page's words, not the user's.
-  // Polled (§5) whenever JARVIS comes forward — which a share makes it do — and every
+  // Polled (§5) whenever NEX comes forward — which a share makes it do — and every
   // few seconds while it's in front.
   useEffect(() => {
     if (!secretsReady) return undefined;
@@ -82,7 +82,7 @@ export function useAutoTurns({
       kv.set(SHARE_KEY, key);
       const link = parseLink(share.text);
       if (!link) {
-        pushWarning("Shared with JARVIS: only a YouTube or Netflix link can be played on the TV.");
+        pushWarning("Shared with NEX: only a YouTube or Netflix link can be played on the TV.");
       } else if (!tvSetUp) {
         pushWarning("Set up your TV under Remote PC & TV to play shared links on it.");
       } else {

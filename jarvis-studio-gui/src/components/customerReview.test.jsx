@@ -71,20 +71,20 @@ it("defaults to Sound and Settings without Search or branding", async () => {
   const view = await render(<MobileQuickControls onMute={mute} onSettings={settings} />);
   // the fixed ☰, Sound, Settings
   expect(view.root.findAllByType("button")).toHaveLength(3);
-  // idle says nothing: the status only shows while JARVIS is doing something
+  // idle says nothing: the status only shows while NEX is doing something
   expect(view.root.findAllByProps({ role: "status" })).toHaveLength(0);
   expect(button(view.root, "Command palette")).toBeUndefined();
-  expect(text(view.root)).not.toContain("JARVIS");
-  await act(async () => button(view.root, "Mute JARVIS").props.onClick());
+  expect(text(view.root)).not.toContain("NEX");
+  await act(async () => button(view.root, "Mute NEX").props.onClick());
   await act(async () => button(view.root, "Settings").props.onClick());
   expect(mute).toHaveBeenCalledOnce();
   expect(settings).toHaveBeenCalledOnce();
   await act(async () => view.update(<MobileQuickControls muted onMute={mute} />));
-  expect(button(view.root, "Unmute JARVIS").props["aria-pressed"]).toBe(true);
+  expect(button(view.root, "Unmute NEX").props["aria-pressed"]).toBe(true);
   await act(async () => view.unmount());
 });
 
-it("leaves what JARVIS is doing, and Stop, to the bar at the bottom of the home", async () => {
+it("leaves what NEX is doing, and Stop, to the bar at the bottom of the home", async () => {
   for (const [status, taskActive] of [
     ["listening", false],
     ["thinking", false],
@@ -93,7 +93,7 @@ it("leaves what JARVIS is doing, and Stop, to the bar at the bottom of the home"
   ]) {
     const view = await render(<MobileQuickControls status={status} taskActive={taskActive} />);
     expect(view.root.findAllByProps({ role: "status" })).toHaveLength(0);
-    expect(button(view.root, "Stop JARVIS")).toBeUndefined();
+    expect(button(view.root, "Stop NEX")).toBeUndefined();
     await act(async () => view.unmount());
   }
 });
@@ -171,7 +171,7 @@ it("edits button order, status and labels live and can reset without losing acce
   await act(async () => button(add(), "Tasks").props.onClick());
   expect(button(add(), "Menu").props.disabled).toBeUndefined();
   await act(async () => button(view.root, "Move Tasks left").props.onClick());
-  expect(actions()).toEqual(["Mute JARVIS", "Tasks", "Settings"]);
+  expect(actions()).toEqual(["Mute NEX", "Tasks", "Settings"]);
   await act(async () => button(view.root, "Remove Sound").props.onClick());
   await act(async () => button(add(), "Menu").props.onClick());
   expect(button(view.root, "Remove Settings").props.disabled).toBe(false);
@@ -185,8 +185,8 @@ it("edits button order, status and labels live and can reset without losing acce
   expect(view.root.findAllByProps({ role: "status" })).toHaveLength(0);
   expect(text(view.root.findByProps({ "aria-label": "Quick controls" }))).toBe("TasksMenu");
   await act(async () => button(view.root, "Reset top bar").props.onClick());
-  expect(actions()).toEqual(["Mute JARVIS", "Settings"]);
-  // idle says nothing: the status only shows while JARVIS is doing something
+  expect(actions()).toEqual(["Mute NEX", "Settings"]);
+  // idle says nothing: the status only shows while NEX is doing something
   expect(view.root.findAllByProps({ role: "status" })).toHaveLength(0);
   await act(async () => view.unmount());
 });
@@ -326,14 +326,14 @@ it("offers provider setup inside a pending conversation and preserves its draft"
     providerRequired: true,
   };
   const view = await render(<ChatOverlay {...props} />);
-  const input = view.root.findByProps({ "aria-label": "Message JARVIS" });
+  const input = view.root.findByProps({ "aria-label": "Message NEX" });
   await act(async () => input.props.onChange({ target: { value: "Keep this draft" } }));
   await act(async () => button(view.root, "Set up an AI provider").props.onClick());
   expect(setup).toHaveBeenCalledOnce();
   await act(async () => view.update(<ChatOverlay {...props} open={false} />));
   expect(view.root.findAllByType("input")).toHaveLength(0);
   await act(async () => view.update(<ChatOverlay {...props} providerRequired={false} />));
-  expect(view.root.findByProps({ "aria-label": "Message JARVIS" }).props.value).toBe(
+  expect(view.root.findByProps({ "aria-label": "Message NEX" }).props.value).toBe(
     "Keep this draft",
   );
   expect(text(view.root)).toContain("Plan a short walk");

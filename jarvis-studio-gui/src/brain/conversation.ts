@@ -33,7 +33,7 @@ export function traceOf(results: ToolResult[], keep = 6): ToolTrace[] | undefine
  * calls to tools offered this turn are replayed; earlier turns' calls carry no thought
  * signature, which Gemini checks only within the current turn. A trace is replayed only
  * right after a user message: Gemini 400s on a function call that follows anything else
- * ("function call turn comes immediately after a user turn"), and the 12-turn window can
+ * ("function call turn comes immediately after a user turn"), and the bounded history window can
  * open on an answer, or put two answers in a row once pending and external turns are
  * left out (`MemoryStore.recentTurns`). Such an answer keeps its words alone.
  */

@@ -745,7 +745,7 @@ pub fn parse_limit(message: Option<&str>) -> Option<Limit> {
         })
 }
 
-/// A spoken-language ETA. JARVIS talks, so "4 minutes" beats "243000ms".
+/// A spoken-language ETA. NEX talks, so "4 minutes" beats "243000ms".
 pub fn format_eta(ms: Option<f64>) -> String {
     let Some(ms) = ms.filter(|ms| ms.is_nan() || *ms > 0.0) else {
         return "shortly".into();

@@ -1,6 +1,6 @@
-// JarvisDocs.jsx — ☰ ▸ Docs: how to use JARVIS, in the app. A searchable list of topics by
+// JarvisDocs.jsx — ☰ ▸ Docs: how to use NEX, in the app. A searchable list of topics by
 // section, each opening as an article (docsContent.js, drawn by DocumentView) with requests
-// to try, which go to JARVIS as if typed, and related topics.
+// to try, which go to NEX as if typed, and related topics.
 import { useMemo, useState } from "react";
 import Sheet, { ActionRow, Group } from "../Sheet";
 import Icon from "../Icon";
@@ -21,7 +21,7 @@ function ArticleRow({ article, onOpen }) {
   );
 }
 
-/** `onTry(text)`: ask JARVIS the example (the sheet closes first). */
+/** `onTry(text)`: ask NEX the example (the sheet closes first). */
 export default function JarvisDocs({ open, onClose, onTry }) {
   const [articleId, setArticleId] = useState(null);
   const [query, setQuery] = useState("");
@@ -57,7 +57,7 @@ export default function JarvisDocs({ open, onClose, onTry }) {
                   key={text}
                   icon="play"
                   title={`“${text}”`}
-                  desc={t("Ask ARVO now")}
+                  desc={t("Ask NEX now")}
                   onClick={() => {
                     close();
                     onTry(text);
@@ -85,8 +85,8 @@ export default function JarvisDocs({ open, onClose, onTry }) {
     <Sheet
       key="index"
       open
-      title={t("ARVO Docs")}
-      sub={t("How to use everything ARVO can do")}
+      title={t("NEX Docs")}
+      sub={t("How to use everything NEX can do")}
       onClose={close}
       className="docs-sheet"
     >

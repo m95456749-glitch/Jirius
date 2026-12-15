@@ -82,6 +82,10 @@ class WakeWordManager(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     /** Recording + inference. Ours, so [stop] can wait for it before closing the models. */
     private var job: Job? = null
+    @Volatile private var microphoneActive = false
+    /** True only after AudioRecord has entered RECORDSTATE_RECORDING. */
+    val isListening: Boolean
+        get() = job?.isActive == true && microphoneActive
     private var processor: AudioProcessor? = null
     private var runner: OnnxModelRunner? = null
     private val ring = PreRollRing(PRE_ROLL_SAMPLES)
@@ -118,7 +122,7 @@ class WakeWordManager(
      *  didn't come up, so the caller can tell a genuine mic/permission problem
      *  apart from e.g. a one-off model-asset failure instead of blaming
      *  "microphone access" for everything indiscriminately. */
-    var lastError: String? = null
+    @Volatile var lastError: String? = null
         private set
 
     fun start(): Boolean {
@@ -167,7 +171,9 @@ class WakeWordManager(
                         }
                     } catch (e: Exception) {
                         if (!isActive) break
-                        android.util.Log.w(TAG, "microphone hiccup: ${e.message}")
+                        microphoneActive = false
+                        lastError = e.message ?: e.javaClass.simpleName
+                        android.util.Log.w(TAG, "microphone hiccup: ${lastError}")
                     }
                     delay(500L)
                 }
@@ -198,6 +204,11 @@ class WakeWordManager(
             check(rec.state == AudioRecord.STATE_INITIALIZED) { "Failed to initialize AudioRecord" }
             val buf = ShortArray(CHUNK)
             rec.startRecording()
+            check(rec.recordingState == AudioRecord.RECORDSTATE_RECORDING) {
+                "AudioRecord did not enter the recording state"
+            }
+            lastError = null
+            microphoneActive = true
             while (currentCoroutineContext().isActive) {
                 val n = rec.read(buf, 0, CHUNK)
                 // A negative read (e.g. ERROR_DEAD_OBJECT after the audio server restarts)
@@ -206,12 +217,14 @@ class WakeWordManager(
                 if (n > 0) emit(buf.copyOf(n))
             }
         } finally {
+            microphoneActive = false
             if (rec.recordingState == AudioRecord.RECORDSTATE_RECORDING) rec.stop()
             rec.release()
         }
     }.flowOn(Dispatchers.IO)
 
     fun stop() {
+        microphoneActive = false
         // Stopped mid-command (the toggle, a recycle): hand over what was heard rather than
         // lose it with the loop.
         advanceCapture(null, loud = false, force = true)?.let { onClip(it.audio(), it.speech) }

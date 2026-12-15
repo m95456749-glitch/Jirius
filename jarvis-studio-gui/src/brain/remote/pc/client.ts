@@ -552,7 +552,7 @@ export class RemotePC {
         "seconds. If it was shut down it may still be starting — ask again in a minute. " +
         "Otherwise: Wake-on-LAN has to be on in the PC's BIOS and in its network adapter " +
         "(Device Manager → adapter → Power Management → Allow this device to wake the " +
-        "computer), the phone has to be on the same network as the PC, and JARVIS has to " +
+        "computer), the phone has to be on the same network as the PC, and NEX has to " +
         "start with Windows.",
     };
   }
@@ -588,7 +588,7 @@ export class RemotePC {
       const why =
         this._state === "unauthorized"
           ? "the phone identity or host pins were rejected — scan a fresh pairing QR."
-          : "open JARVIS on the PC and check Tailscale is connected on both devices.";
+          : "open NEX on the PC and check Tailscale is connected on both devices.";
       return {
         ok: false,
         summary: `I can't reach your PC, sir — ${why}`,

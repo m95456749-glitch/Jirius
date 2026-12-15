@@ -83,7 +83,7 @@ export function useBrain() {
   const brainRef = useRef(null);
   // The core: send a user turn to the in-app brain and append its reply.
   const busyRef = useRef(false);
-  // True once the user has actively used JARVIS this run (not just the auto-greeting)
+  // True once the user has actively used NEX this run (not just the auto-greeting)
   // — used to gate the one-time "draw over other apps" permission prompt so it never
   // fires on the launch greeting, only after a real interaction.
   const userInteractedRef = useRef(false);

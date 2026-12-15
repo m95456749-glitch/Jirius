@@ -209,7 +209,7 @@ class JarvisAccessibilityService : AccessibilityService() {
         }
     }
 
-    /** Where JARVIS's floating STOP sits on screen, or null when it isn't showing. A
+    /** Where NEX's floating STOP sits on screen, or null when it isn't showing. A
      *  coordinate gesture there would press it and cancel the task driving the gesture. */
     fun stopOverlayRect(): Rect? {
         val view = stopOverlayView ?: return null
@@ -220,7 +220,7 @@ class JarvisAccessibilityService : AccessibilityService() {
 
     private fun onStopOverlay(x: Int, y: Int): ActionReceipt? =
         if (stopOverlayRect()?.contains(x, y) == true) {
-            ActionReceipt(false, "That spot is JARVIS's own STOP button, not part of the app — never tap it.", "policy_blocked", screenGeneration.get())
+            ActionReceipt(false, "That spot is NEX's own STOP button, not part of the app — never tap it.", "policy_blocked", screenGeneration.get())
         } else null
 
     fun hideStopOverlay() {
@@ -260,7 +260,7 @@ class JarvisAccessibilityService : AccessibilityService() {
                 .sortedWith(compareByDescending<android.view.accessibility.AccessibilityWindowInfo> { it.isActive }
                     .thenByDescending { it.isFocused })
                 .mapNotNull { it.root }
-                // JARVIS's own floating STOP (an overlay window) is not part of the app being
+                // NEX's own floating STOP (an overlay window) is not part of the app being
                 // driven. Listed, it read as a "STOP" button: on "stop the stopwatch" the
                 // operator clicked it and cancelled its own task (2026-09-25 20:39).
                 .filter { it.packageName?.toString() != packageName || it.windowId == activeRoot?.windowId }
@@ -600,7 +600,7 @@ class JarvisAccessibilityService : AccessibilityService() {
     fun openQuickSettings(done: (ActionReceipt) -> Unit) =
         performGlobalNavigation(GLOBAL_ACTION_QUICK_SETTINGS, "Quick settings", done)
 
-    /** A task that ended in the quick-settings panel left it drawn over JARVIS (live) — close it. */
+    /** A task that ended in the quick-settings panel left it drawn over NEX (live) — close it. */
     fun dismissShadeIfOpen() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
         if (rootInActiveWindow?.packageName?.toString() != "com.android.systemui") return
@@ -824,7 +824,7 @@ class JarvisAccessibilityService : AccessibilityService() {
                     try {
                         val stream = ByteArrayOutputStream()
                         val bounded = boundedScreenshotBitmap(bitmap)
-                        // Paint JARVIS's own STOP out of the picture: the model took the red
+                        // Paint NEX's own STOP out of the picture: the model took the red
                         // "STOP" circle for the app's Stop button and tapped it — and then took
                         // a black box there for one too. Fill it with the background beside it.
                         val masked = stopOverlayRect()?.let { r ->

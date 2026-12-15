@@ -1,4 +1,4 @@
-// AssistSheet.jsx — JARVIS as a sheet over the app the user was in, opened by the phone's
+// AssistSheet.jsx — NEX as a sheet over the app the user was in, opened by the phone's
 // assistant gesture (AssistInbox.kt makes the window see-through). App hides the full UI
 // while it shows (html.assist-compact); approval and question prompts still show over it,
 // so a request that needs a tap is never stranded behind the sheet.
@@ -16,7 +16,7 @@ const TITLE = {
   working: "Working on it…",
   speaking: "Speaking",
 };
-/** How long an answer stays up once JARVIS has finished saying it. */
+/** How long an answer stays up once NEX has finished saying it. */
 export const CLOSE_AFTER_MS = 5000;
 /** How long it waits, idle, when nothing has been asked. */
 export const IDLE_CLOSE_MS = 8000;
@@ -28,7 +28,7 @@ const plain = (text) =>
 const latest = (items, role) => [...items].reverse().find((m) => m.role === role);
 
 /**
- * `onClose(full)`: full opens the whole app, otherwise JARVIS steps back to the app it
+ * `onClose(full)`: full opens the whole app, otherwise NEX steps back to the app it
  * covered. It steps back by itself CLOSE_AFTER_MS after an answer, or IDLE_CLOSE_MS when
  * nothing was asked, unless the user has touched it or a prompt or warning is showing.
  */
@@ -78,13 +78,13 @@ export default function AssistSheet({
       <button
         type="button"
         className="as-backdrop"
-        aria-label={t("Close ARVO")}
+        aria-label={t("Close NEX")}
         onClick={() => onClose(false)}
       />
       <section
         className={`as-card as-card--${status}`}
         role="dialog"
-        aria-label={t("ARVO")}
+        aria-label={t("NEX")}
         onPointerDown={() => setTouched(true)}
       >
         {title && (
@@ -103,7 +103,7 @@ export default function AssistSheet({
         {warning && <p className="as-warn">{warning.text}</p>}
         <div className="as-actions">
           <button type="button" className="as-open" onClick={() => onClose(true)}>
-            {t("Open ARVO")}
+            {t("Open NEX")}
           </button>
           <button
             type="button"

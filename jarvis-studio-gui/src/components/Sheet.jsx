@@ -162,7 +162,7 @@ export function Warn({ children }) {
 /**
  * A tappable row inside a Group: icon, title, one-line description, and on the right
  * either a live readout (with a status lamp) or a trailing icon. `leaves` marks a
- * row that opens something outside JARVIS (an Android settings screen).
+ * row that opens something outside NEX (an Android settings screen).
  */
 export function ActionRow({ icon, title, desc, readout, tone, leaves, danger, onClick, disabled }) {
   return (

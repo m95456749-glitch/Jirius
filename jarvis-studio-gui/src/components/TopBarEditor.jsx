@@ -104,7 +104,7 @@ export default function TopBarEditor({ value, onChange, onReplayIntro, showHeadi
           ))}
       </div>
       <p className="cz-note">
-        {t("Keep Settings or Menu so you can edit the bar later. Stop is in the bar at the bottom while ARVO works or speaks.")}
+        {t("Keep Settings or Menu so you can edit the bar later. Stop is in the bar at the bottom while NEX works or speaks.")}
       </p>
       <button
         type="button"

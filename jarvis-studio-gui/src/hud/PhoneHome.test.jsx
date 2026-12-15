@@ -32,7 +32,7 @@ it("asks the brain to warm up when the ask box is focused", async () => {
       <Composer Core={FakeOrb} status="idle" onSend={vi.fn()} onListen={vi.fn()} onWarm={onWarm} />,
     );
   });
-  await act(async () => view.root.findByProps({ "aria-label": "Ask JARVIS" }).props.onFocus());
+  await act(async () => view.root.findByProps({ "aria-label": "Ask NEX" }).props.onFocus());
   expect(onWarm).toHaveBeenCalledOnce();
 });
 
@@ -192,7 +192,7 @@ it("the + holds a photo, a web search for the next request, and the routines on 
 
   // while it's on, a chip in the bar says so and turns it off
   await act(async () => view.update(bar({ ...more, searchNext: true })));
-  expect(view.root.findByProps({ "aria-label": "Ask JARVIS" }).props.placeholder).toBe(
+  expect(view.root.findByProps({ "aria-label": "Ask NEX" }).props.placeholder).toBe(
     "Search the web for…",
   );
   await act(async () => button(/Turn it off/).props.onClick());

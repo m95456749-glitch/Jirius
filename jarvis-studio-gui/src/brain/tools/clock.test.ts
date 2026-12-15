@@ -1,7 +1,7 @@
 /**
  * Clock routing: everything time-based must reach the phone's real Clock app.
  *
- * The rule these pin down is "no internal timers" — JARVIS must not keep time in
+ * The rule these pin down is "no internal timers" — NEX must not keep time in
  * its own process, because such a timer is invisible to the user, uneditable, and
  * dies on reboot. So the checks assert the platform CLOCK calls happen, and that a
  * reminder still lands on the agenda alongside its alarm.

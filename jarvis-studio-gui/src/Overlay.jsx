@@ -8,7 +8,7 @@ import "./overlay.css";
 const IDLE_W = 120;
 const BUSY_W = 134;
 const WIN_H = 40;
-// Approve/Deny card (shown wherever the user is when JARVIS needs permission).
+// Approve/Deny card (shown wherever the user is when NEX needs permission).
 const PERM_W = 360;
 const PERM_H = 120;
 const BOTTOM_MARGIN = 10;
@@ -192,14 +192,14 @@ export default function Overlay() {
   const displayStatus = previewStatus || status;
   const busy = displayStatus !== "idle";
   // An Approve/Deny request OVERRIDES the normal show rules — hide-list, idle
-  // state, AND the on-JARVIS exclusion: the user MUST see it wherever they are.
+  // state, AND the on-NEX exclusion: the user MUST see it wherever they are.
   // This used to also exclude on_jarvis, deferring to the main HUD's modal — but
   // that modal is only force-surfaced when the overlay is DISABLED, so with the
-  // overlay enabled and the (≤1.5s-stale) foreground read coming back as a JARVIS
+  // overlay enabled and the (≤1.5s-stale) foreground read coming back as a NEX
   // window — e.g. while a slow app like BlueJ was still cold-booting and hadn't
   // grabbed focus — the pill HID itself (shouldShow also bails on on_jarvis) and
   // the prompt was invisible in BOTH windows, silently stalling the task. The
-  // pill is always-on-top, so showing the card is safe even over JARVIS's own
+  // pill is always-on-top, so showing the card is safe even over NEX's own
   // windows; a redundant HUD modal (if its window is visible) is harmless.
   const permPending = !!permissionRequest && overlay?.enabled !== false;
   const visible = permPending || shouldShow(activeApp, overlay);
@@ -249,7 +249,7 @@ export default function Overlay() {
           role="alertdialog"
           aria-label={t("Permission required")}
         >
-          <div className="perm-card-kicker">{t("⚠ ARVO — authorisation required")}</div>
+          <div className="perm-card-kicker">{t("⚠ NEX — authorisation required")}</div>
           <div className="perm-card-desc">
             {t("Wants to")} <strong>{permissionRequest.description}</strong>
           </div>
@@ -277,7 +277,7 @@ export default function Overlay() {
       <div
         className={`pill pill--${displayStatus}${busy ? " is-busy" : ""}`}
         style={{ color: accent, "--pill-rgb": accentRgb }}
-        title={busy ? displayStatus : t("Tap to talk to ARVO")}
+        title={busy ? displayStatus : t("Tap to talk to NEX")}
         onClick={busy ? undefined : handleListen}
       >
         <div className="pill-face">
@@ -287,7 +287,7 @@ export default function Overlay() {
 
           {displayStatus === "idle" && (
             <div className="pill-brand" aria-hidden="true">
-              {t("ARVO")}
+              {t("NEX")}
             </div>
           )}
 

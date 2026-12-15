@@ -1,5 +1,5 @@
-// BrowserPanel.jsx — JARVIS companion side panel.
-// Sits on the right edge of the screen while JARVIS drives its browser on the left.
+// BrowserPanel.jsx — NEX companion side panel.
+// Sits on the right edge of the screen while NEX drives its browser on the left.
 // Shows the active browser task, live steps, and page screenshots.
 
 import { useEffect, useRef, useMemo, useState } from "react";
@@ -153,7 +153,7 @@ export default function BrowserPanel() {
                 ◆
               </span>
             </div>
-            <span className="bp-min-title">{t("ARVO")}</span>
+            <span className="bp-min-title">{t("NEX")}</span>
           </div>
           <div className="bp-hdr-actions">
             <span className={`bp-pill ${pill.cls}`}>{t(pill.label)}</span>
@@ -201,7 +201,7 @@ export default function BrowserPanel() {
             </span>
           </div>
           <div className="bp-title-block">
-            <span className="bp-title">{t("ARVO")}</span>
+            <span className="bp-title">{t("NEX")}</span>
             <span className="bp-subtitle">{t("Browser control")}</span>
           </div>
         </div>
@@ -311,7 +311,7 @@ export default function BrowserPanel() {
           </button>
         </form>
         <div className="bp-foot-text">
-          {t("ARVO pauses for your approval before anything destructive. This panel is read-only — what it did and saw.")}
+          {t("NEX pauses for your approval before anything destructive. This panel is read-only — what it did and saw.")}
         </div>
       </footer>
     </div>

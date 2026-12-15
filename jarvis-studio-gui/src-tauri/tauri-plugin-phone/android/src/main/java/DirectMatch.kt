@@ -202,7 +202,7 @@ internal object DirectMatch {
      * Is this notification title the person (or group)? Apps decorate it: "Mom (2
      * messages)", "Mom:". Exact after stripping that, never a substring — "Al" must not
      * reply to "Alice", and "Mom @ Family" is the Family group, not a chat with Mom.
-     * Deliberately not [fold]ed: this also decides whose WhatsApp commands JARVIS runs
+     * Deliberately not [fold]ed: this also decides whose WhatsApp commands NEX runs
      * (WhatsAppInbox.senderAllowed), so it stays exactly as strict as the saved name.
      */
     fun titleMatches(title: String, person: String): Boolean {

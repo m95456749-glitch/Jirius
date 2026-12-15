@@ -14,7 +14,7 @@
 
     <!-- ANDROID FORK: draw the cross-app floating STOP button over other apps when the
          accessibility service ISN'T enabled (voice-only users never turn it on, yet
-         still need a STOP reachable while JARVIS is speaking and they're in another
+         still need a STOP reachable while NEX is speaking and they're in another
          app). With the a11y service running we use a TYPE_ACCESSIBILITY_OVERLAY and
          this permission is unused; without it we fall back to TYPE_APPLICATION_OVERLAY,
          which requires this SYSTEM_ALERT_WINDOW ("draw over other apps") grant. -->
@@ -34,7 +34,7 @@
         <!-- Alarms/timers are handed to the user's real Clock app via the public
              AlarmClock intents (PhonePlugin.clockAction). Without these entries,
              resolveActivity() returns null on API 30+ even when a Clock app is
-             installed, so JARVIS would report "no clock app" on every phone. -->
+             installed, so NEX would report "no clock app" on every phone. -->
         <intent>
             <action android:name="android.intent.action.SET_ALARM" />
         </intent>
@@ -97,13 +97,13 @@
                 <!-- AndroidTV support -->
                 <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
             </intent-filter>
-            <!-- Lets the user pick JARVIS as the digital assistant app, so the phone's
+            <!-- Lets the user pick NEX as the digital assistant app, so the phone's
                  assistant gesture opens it listening (AssistInbox.kt). -->
             <intent-filter>
                 <action android:name="android.intent.action.ASSIST" />
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
-            <!-- Share → JARVIS: a YouTube or Netflix link to play on the TV (ShareInbox.kt). -->
+            <!-- Share → NEX: a YouTube or Netflix link to play on the TV (ShareInbox.kt). -->
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />
                 <category android:name="android.intent.category.DEFAULT" />

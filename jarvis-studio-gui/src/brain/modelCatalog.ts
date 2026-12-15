@@ -1,5 +1,5 @@
 /**
- * Curated model catalog: real benchmark scores for the model families JARVIS can
+ * Curated model catalog: real benchmark scores for the model families NEX can
  * reach, so smart routing doesn't depend on an LLM's guess.
  *
  * The table (`KNOWN`) and the scoring are Rust: `core/src/routing/catalog.rs`, which

@@ -1,7 +1,7 @@
 /* Cross-app floating STOP button — ANDROID FORK.
  *
  * The in-app HUD banner (App.jsx's `phone-control-banner`) only exists while the
- * JARVIS WebView itself is the foreground app. A phone_task's whole point is to
+ * NEX WebView itself is the foreground app. A phone_task's whole point is to
  * drive some OTHER app, so exactly when a runaway/undesired action most needs an
  * escape hatch, the in-app banner isn't on screen to provide it. This shows a
  * small always-on-top native overlay instead (TYPE_ACCESSIBILITY_OVERLAY, via the

@@ -24,7 +24,7 @@ export function useDevicePanels({ stored, setStored, pushWarning }) {
   useEffect(() => subscribeTelemetry(setTelemetry), []);
 
   // Is the accessibility service on (the operator's hands)? Read on launch and each
-  // time JARVIS comes back to the front — turning it on happens in Android Settings.
+  // time NEX comes back to the front — turning it on happens in Android Settings.
   const [appControlOn, setAppControlOn] = useState(null);
   useEffect(() => {
     const read = () => {

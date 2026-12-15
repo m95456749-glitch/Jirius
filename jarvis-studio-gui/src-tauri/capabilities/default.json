@@ -1,6 +1,6 @@
 {
   "identifier": "default",
-  "description": "Default capability for JARVIS. windows includes a '*' wildcard so it binds on Android — Tauri-mobile's single WebView can report a label other than 'main', which would otherwise leave http permissions unbound and make every network call CORS-fail ('Failed to fetch'). The native device-control command set (phone:default) is NOT granted here — see phone-main-only.json — since overlay/browser-panel/control-overlay never call it and don't need it.",
+  "description": "Default capability for NEX. windows includes a '*' wildcard so it binds on Android — Tauri-mobile's single WebView can report a label other than 'main', which would otherwise leave http permissions unbound and make every network call CORS-fail ('Failed to fetch'). The native device-control command set (phone:default) is NOT granted here — see phone-main-only.json — since overlay/browser-panel/control-overlay never call it and don't need it.",
   "windows": ["main", "overlay", "browser-panel", "control-overlay", "*"],
   "permissions": [
     "core:default",

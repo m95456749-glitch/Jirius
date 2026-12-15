@@ -229,7 +229,7 @@ class OperatorCoreTest {
         assertTrue(dev.actions.isEmpty())
     }
 
-    // ── JARVIS's own screen ──
+    // ── NEX's own screen ──
 
     @Test fun neverActsOnJarvisItselfButMayLeaveIt() {
         val self = screen(node(5, "STOP"), app = "com.arvo.app")
@@ -250,7 +250,7 @@ class OperatorCoreTest {
             ).run()
         }
         assertEquals(listOf("openApp:Settings", "tap:0"), dev.actions)
-        assertTrue(out.steps[0].contains("JARVIS's own screen"))
+        assertTrue(out.steps[0].contains("NEX's own screen"))
         assertTrue(out.summary, out.ok)
     }
 
@@ -315,7 +315,7 @@ class OperatorCoreTest {
         }
         assertTrue(out.summary, out.ok)
         assertEquals(listOf("openApp:Clock", "tap:3"), dev.actions)
-        assertEquals(2, m.prompts.size) // no call spent deciding open_app on JARVIS's own screen
+        assertEquals(2, m.prompts.size) // no call spent deciding open_app on NEX's own screen
         assertTrue(m.prompts[0].contains("FIRST STEP")) // the plan is asked on the app's screen instead
     }
 

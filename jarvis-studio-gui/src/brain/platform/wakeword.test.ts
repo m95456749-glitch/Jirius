@@ -1,10 +1,10 @@
 /**
  * Wake word: stuck-listener recovery, and the one-clip command flow.
  *
- * Recovery was prompted by "after a timer is set, JARVIS stopped responding to Hey
+ * Recovery was prompted by "after a timer is set, NEX stopped responding to Hey
  * Jarvis." The obvious mechanism (the Clock intent stealing foreground, so the microphone
  * foreground-service resume is refused) was measured on-device and RULED OUT —
- * EXTRA_SKIP_UI keeps JARVIS topResumedActivity and polling never pauses. The trigger is
+ * EXTRA_SKIP_UI keeps NEX topResumedActivity and polling never pauses. The trigger is
  * still unidentified, so these tests pin the property that makes the symptom survivable
  * whatever causes it: the listener must never stay wedged.
  */
@@ -31,6 +31,14 @@ import {
 function pollOf(l: WakeWordListener): () => Promise<void> {
   return (l as unknown as { poll: () => Promise<void> }).poll.bind(l);
 }
+function startCalls() {
+  return invokeMock.mock.calls.filter(([command]) => command === "plugin:phone|start_wake_word");
+}
+function requestStartOf(l: WakeWordListener): (resetUserStop?: boolean) => Promise<boolean> {
+  return (l as unknown as {
+    requestNativeStart: (resetUserStop?: boolean) => Promise<boolean>;
+  }).requestNativeStart.bind(l);
+}
 function setHandling(l: WakeWordListener, on: boolean, since: number): void {
   const priv = l as unknown as { handling: boolean; handlingSince: number };
   priv.handling = on;
@@ -50,7 +58,11 @@ function makeListener() {
 
 beforeEach(() => {
   invokeMock.mockReset();
-  invokeMock.mockResolvedValue({ seq: 0, listening: true });
+  invokeMock.mockImplementation(async (command: string) =>
+    command === "plugin:phone|start_wake_word"
+      ? { ok: true, summary: "listening" }
+      : { seq: 0, listening: true },
+  );
 });
 
 afterEach(() => {
@@ -66,7 +78,10 @@ describe("stuck-listener recovery", () => {
     await pollOf(l)();
 
     expect((l as unknown as { handling: boolean }).handling).toBe(false);
-    expect(invokeMock).toHaveBeenCalledWith("plugin:phone|start_wake_word");
+    expect(startCalls()[0]).toEqual([
+      "plugin:phone|start_wake_word",
+      { resetUserStop: false },
+    ]);
     expect(onError).toHaveBeenCalledWith(expect.stringMatching(/stuck/i));
   });
 
@@ -89,6 +104,105 @@ describe("stuck-listener recovery", () => {
     // Past CLIP_WAIT_MS (19 s) plus the last poll's own 3 s bound.
     await vi.advanceTimersByTimeAsync(25_000);
     await expect(pending).resolves.toBeUndefined();
+  });
+});
+
+describe("native wake recovery", () => {
+  it("delivers a pending wake even when the first poll establishes its sequence baseline", async () => {
+    const { l } = makeListener();
+    const onWake = vi
+      .spyOn(l as unknown as { onWake: (clip?: unknown) => Promise<void> }, "onWake")
+      .mockResolvedValue(undefined);
+    invokeMock.mockResolvedValue({ seq: 7, listening: true, pending: true });
+
+    await pollOf(l)();
+    await pollOf(l)();
+
+    expect((l as unknown as { lastSeq: number }).lastSeq).toBe(7);
+    expect(onWake).toHaveBeenCalledTimes(1);
+    expect(onWake).toHaveBeenCalledWith(undefined);
+  });
+
+  it("delivers a pending wake that appears after the first baseline poll", async () => {
+    const { l } = makeListener();
+    const onWake = vi
+      .spyOn(l as unknown as { onWake: (clip?: unknown) => Promise<void> }, "onWake")
+      .mockResolvedValue(undefined);
+    const states = [
+      { seq: 4, listening: true, pending: false },
+      { seq: 5, listening: true, pending: true },
+    ];
+    invokeMock.mockImplementation(async (command: string) =>
+      command === "plugin:phone|poll_wake_word" ? states.shift() : undefined,
+    );
+
+    await pollOf(l)();
+    await pollOf(l)();
+
+    expect(onWake).toHaveBeenCalledTimes(1);
+    expect((l as unknown as { lastSeq: number }).lastSeq).toBe(5);
+  });
+
+  it("does not restart after the user stops listening from the notification", async () => {
+    const { l } = makeListener();
+    invokeMock.mockResolvedValue({
+      seq: 2,
+      listening: false,
+      pending: false,
+      stoppedByUser: true,
+    });
+
+    await pollOf(l)();
+
+    expect(startCalls()).toHaveLength(0);
+  });
+
+  it("single-flights native starts", async () => {
+    const { l } = makeListener();
+    let finish!: (result: { ok: boolean; summary: string }) => void;
+    invokeMock.mockImplementationOnce(
+      () => new Promise((resolve) => (finish = resolve)),
+    );
+    const request = requestStartOf(l);
+
+    const first = request(false);
+    const second = request(false);
+    await Promise.resolve();
+
+    expect(second).toBe(first);
+    expect(startCalls()).toHaveLength(1);
+    expect(startCalls()[0]).toEqual([
+      "plugin:phone|start_wake_word",
+      { resetUserStop: false },
+    ]);
+    finish({ ok: true, summary: "listening" });
+    await expect(first).resolves.toBe(true);
+  });
+
+  it("backs off failed retries and clears the backoff only for an explicit foreground start", async () => {
+    vi.useFakeTimers();
+    const { l } = makeListener();
+    invokeMock.mockResolvedValue({ ok: false, summary: "service recovering" });
+    const request = requestStartOf(l);
+
+    await expect(request(false)).resolves.toBe(false);
+    await expect(request(false)).resolves.toBe(false);
+    expect(startCalls()).toHaveLength(1);
+    expect(startCalls()[0]).toEqual([
+      "plugin:phone|start_wake_word",
+      { resetUserStop: false },
+    ]);
+
+    await vi.advanceTimersByTimeAsync(500);
+    await expect(request(false)).resolves.toBe(false);
+    expect(startCalls()).toHaveLength(2);
+
+    await expect(request(true)).resolves.toBe(false);
+    expect(startCalls()).toHaveLength(3);
+    expect(startCalls()[2]).toEqual([
+      "plugin:phone|start_wake_word",
+      { resetUserStop: true },
+    ]);
   });
 });
 

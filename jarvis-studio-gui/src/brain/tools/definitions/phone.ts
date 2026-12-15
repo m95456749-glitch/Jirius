@@ -106,7 +106,7 @@ export const PHONE_TOOLS: ToolDef[] = [
       "name or number (a reply goes through the notification when one is showing, so " +
       "nothing opens). WhatsApp unless the user " +
       "says text/SMS or names another app. Call it straight away — don't ask in chat " +
-      "first: JARVIS shows its own on-screen confirmation with the exact person, number " +
+      "first: NEX shows its own on-screen confirmation with the exact person, number " +
       "and text. Other apps (Telegram, Instagram…) only work as a reply to a " +
       "notification from that person.",
     params: {
@@ -127,7 +127,7 @@ export const PHONE_TOOLS: ToolDef[] = [
     name: "call_contact",
     description:
       "Call a contact (by name) or a number: a phone call, or a WhatsApp voice/video " +
-      "call. Call it straight away: JARVIS shows its own on-screen confirmation first.",
+      "call. Call it straight away: NEX shows its own on-screen confirmation first.",
     params: {
       to: str("Who: the contact's name, or a phone number."),
       app: str("'phone' (default) or 'whatsapp'.", ["phone", "whatsapp"]),
@@ -187,7 +187,7 @@ export const PHONE_TOOLS: ToolDef[] = [
   },
   {
     name: "open_saved_file",
-    description: "Open a file JARVIS saved (recording, screenshot, QR…).",
+    description: "Open a file NEX saved (recording, screenshot, QR…).",
     params: { name: str("Which saved file.") },
     required: ["name"],
     group: "files",
@@ -243,7 +243,7 @@ export const PHONE_CONTROL_TOOLS: ToolDef[] = [
         "true when the user wants to END UP in that app — media playing, a chat or " +
           "page left open to look at — and nothing else in the request comes after it. " +
           "Omit or false when they want something found, checked or done and reported " +
-          "back, or when another step follows: JARVIS then returns to the front and " +
+          "back, or when another step follows: NEX then returns to the front and " +
           "tells them the result.",
       ),
     },
@@ -254,7 +254,7 @@ export const PHONE_CONTROL_TOOLS: ToolDef[] = [
   {
     name: "enable_phone_control",
     description:
-      "Open Android's Accessibility settings so the user can switch JARVIS on for " +
+      "Open Android's Accessibility settings so the user can switch NEX on for " +
       "on-phone app control. Use when phone control is off or the user asks to enable it.",
     native: true,
     lower: () => ({ type: "open_a11y_settings" }),

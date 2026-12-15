@@ -5,11 +5,11 @@
 
 export type WhatsAppMode = "off" | "pc_off" | "always";
 
-/** How old a command may be and still run: older ones arrived while JARVIS was asleep. */
+/** How old a command may be and still run: older ones arrived while NEX was asleep. */
 export const WA_STALE_MS = 15 * 60_000;
 
 export const WA_ASLEEP_REPLY =
-  "That came in while JARVIS was asleep on the phone, so I didn't run it. Send it again if you still want it.";
+  "That came in while NEX was asleep on the phone, so I didn't run it. Send it again if you still want it.";
 
 /**
  * "leave": the PC answers it (mode "pc_off" while the link to the PC is up);

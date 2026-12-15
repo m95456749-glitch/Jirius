@@ -30,7 +30,7 @@ export const ACTIVE_TASK_STATES = new Set([
 ]);
 
 /** [icon, label] for the STOP pill: what is actually running. Anything that isn't a phone,
- *  TV or PC task is JARVIS's own request (a message waiting to send, a lookup); every one of
+ *  TV or PC task is NEX's own request (a message waiting to send, a lookup); every one of
  *  those used to be labelled "PC task active" (2026-11-29). */
 export function activeTaskBanner(tasks) {
   const running = (kind) => tasks.some((t) => t.kind === kind && ACTIVE_TASK_STATES.has(t.status));

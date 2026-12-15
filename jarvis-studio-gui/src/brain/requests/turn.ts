@@ -93,7 +93,7 @@ export async function turn(
   }
 
   // ponytail: the photo itself isn't kept (localStorage would fill in a few photos), so a
-  // follow-up works from JARVIS's own description of it. Keep the last one in memory if
+  // follow-up works from NEX's own description of it. Keep the last one in memory if
   // follow-ups about details turn out to matter.
   if (scope?.consultation) return { reply, toolResults, status };
   const external = scope?.external ? { external: true } : {};

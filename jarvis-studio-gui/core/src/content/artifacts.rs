@@ -25,7 +25,7 @@ impl Kind {
                 "Write ONE complete, self-contained HTML file: inline <style> and <script>, libraries only \
                  from https CDNs (cdnjs.cloudflare.com, cdn.jsdelivr.net, unpkg.com). It opens full-screen \
                  on a phone: include the viewport meta tag, design for a portrait screen about 400px wide \
-                 with controls big enough to tap, and make it look polished. It can't reach JARVIS, the \
+                 with controls big enough to tap, and make it look polished. It can't reach NEX, the \
                  phone or any files: keep its data in the page or in localStorage. Reply with only the \
                  file, from <!DOCTYPE html> to </html>."
             }
@@ -77,7 +77,7 @@ pub fn writer_messages(
         format!("a {}", kind.noun())
     };
     let current = current.filter(|c| !c.is_empty());
-    let mut system = format!("You write {what} for JARVIS's user. {}", kind.ask());
+    let mut system = format!("You write {what} for NEX's user. {}", kind.ask());
     if current.is_some() {
         system.push_str(
             " You are changing an existing version: reply with the WHOLE new version with the \
@@ -243,7 +243,7 @@ pub fn file_name(a: &NamedArtifact) -> String {
 }
 
 /// Shows a page's errors on the page: a blank screen otherwise tells the user nothing
-/// to ask JARVIS to fix. Capture phase, so a library that failed to load (offline)
+/// to ask NEX to fix. Capture phase, so a library that failed to load (offline)
 /// shows too.
 const ERROR_BAR: &str = "<script>addEventListener(\"error\",function(e){var d=document.createElement(\"div\");\
 d.textContent=\"\\u26a0 \"+(e.message||(\"Couldn't load \"+((e.target&&(e.target.src||e.target.href))||\"part of the page\")));\
@@ -301,7 +301,7 @@ mod tests {
         assert_eq!(m.len(), 2);
         assert!(m[0]
             .content
-            .starts_with("You write source code for JARVIS's user."));
+            .starts_with("You write source code for NEX's user."));
         assert_eq!(
             m[1].content,
             "Build source code: \"Sorter\".\n\nsort a list"

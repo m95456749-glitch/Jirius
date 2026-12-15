@@ -20,7 +20,7 @@ import java.util.concurrent.ConcurrentHashMap
  * with nothing opening on screen. Enabled by the user in Settings ▸ Notification
  * access (a restricted setting for sideloaded installs). Never posts or dismisses
  * arbitrary notifications; timer stop uses the Clock's own Cancel action.
- * WhatsAppInbox reads the WhatsApp ones as they arrive, for commands to JARVIS.
+ * WhatsAppInbox reads the WhatsApp ones as they arrive, for commands to NEX.
  */
 class JarvisNotificationListener : NotificationListenerService() {
 
@@ -80,7 +80,7 @@ class JarvisNotificationListener : NotificationListenerService() {
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
         sbn?.let { changedAt[it.key] = SystemClock.elapsedRealtime() }
-        // A WhatsApp message for JARVIS from a listed contact (Settings ▸ PC & WhatsApp).
+        // A WhatsApp message for NEX from a listed contact (Settings ▸ PC & WhatsApp).
         try {
             sbn?.let { WhatsAppInbox.offer(this, it) }
         } catch (e: Exception) {
@@ -92,7 +92,7 @@ class JarvisNotificationListener : NotificationListenerService() {
         sbn?.let { changedAt[it.key] = SystemClock.elapsedRealtime() }
     }
 
-    /** What a person would see in the shade: not JARVIS's own, not ongoing (music,
+    /** What a person would see in the shade: not NEX's own, not ongoing (music,
      *  downloads, the wake-word service), not group summaries, not empty. Newest first. */
     fun items(): List<Item> {
         val pm = packageManager

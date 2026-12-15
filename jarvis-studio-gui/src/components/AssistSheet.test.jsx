@@ -103,7 +103,7 @@ it("opens the whole app on request and shows a warning raised while it was up", 
   );
   expect(text()).toContain("Add a Groq key");
   expect(text()).not.toContain("Old warning");
-  const open = view.root.findAllByType("button").find((b) => b.children.includes("Open JARVIS"));
+  const open = view.root.findAllByType("button").find((b) => b.children.includes("Open NEX"));
   await act(async () => open.props.onClick());
   expect(onClose).toHaveBeenCalledWith(true);
 });

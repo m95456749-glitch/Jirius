@@ -17,11 +17,11 @@ import androidx.annotation.RequiresApi
 
 /**
  * The phone's assistant gesture (corner swipe, long-press Home or side key, whichever the
- * phone maps to it) with JARVIS set as the digital assistant app: open and start listening.
+ * phone maps to it) with NEX set as the digital assistant app: open and start listening.
  * MainActivity hands every intent here for the same reason as [ShareInbox]: a press that
- * launches JARVIS arrives before PhonePlugin exists. JS takes it with `poll_assist`.
+ * launches NEX arrives before PhonePlugin exists. JS takes it with `poll_assist`.
  *
- * A press also turns JARVIS into a see-through sheet over the app the user was in
+ * A press also turns NEX into a see-through sheet over the app the user was in
  * ([setCompact]), the way the phone's own assistant pops up. It goes back to the full app
  * when it leaves the screen (MainActivity.onStop) or when JS asks (`assist_close`).
  */
@@ -38,18 +38,18 @@ object AssistInbox {
 
     private var wakeAt = 0L
 
-    /** JARVIS is showing as a sheet over another app, not as the full app. */
+    /** NEX is showing as a sheet over another app, not as the full app. */
     @Volatile
     var compact = false
         private set
 
-    /** True when [intent] is an assistant press JARVIS should answer. */
+    /** True when [intent] is an assistant press NEX should answer. */
     fun take(context: Context, intent: Intent?): Boolean {
         if (intent?.action != Intent.ACTION_ASSIST) return false
         intent.action = null          // a config change re-delivers the intent: take it once
         if ((intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) return false
         // Any app can send ASSIST to an exported activity, and this one opens the mic:
-        // only honour it once the user has made JARVIS their assistant.
+        // only honour it once the user has made NEX their assistant.
         // ponytail: Android 9 and older have no RoleManager to ask.
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
             context.getSystemService(RoleManager::class.java)?.isRoleHeld(RoleManager.ROLE_ASSISTANT) != true
@@ -64,11 +64,11 @@ object AssistInbox {
     }
 
     /**
-     * "Hey Jarvis" heard while JARVIS is off screen: bring it up as the sheet. JS's own
+     * "Hey Jarvis" heard while NEX is off screen: bring it up as the sheet. JS's own
      * wake handling then takes the command and answers; the WebView, paused about a
-     * minute after JARVIS left the screen, resumes with it. Not on a locked or dark
+     * minute after NEX left the screen, resumes with it. Not on a locked or dark
      * screen, and not while a phone task drives another app: there the wake runs unseen,
-     * as before. Process-local, so no other app can open JARVIS listening this way.
+     * as before. Process-local, so no other app can open NEX listening this way.
      * Android allows the start from the background while app control (the accessibility
      * service) is on; otherwise it's refused and nothing changes.
      */
@@ -108,7 +108,7 @@ object AssistInbox {
 
     /**
      * See-through (on) or the normal opaque app. Needs Android 11 (`setTranslucent` is
-     * public from API 30); below that, and if Android refuses, JARVIS stays the full app.
+     * public from API 30); below that, and if Android refuses, NEX stays the full app.
      * Main thread only. Never finish() or recreate() here: tao ends the process with the
      * activity.
      */
@@ -126,7 +126,7 @@ object AssistInbox {
     }
 
     /**
-     * A JARVIS already in Recents comes back showing its last frame, the full app, until
+     * A NEX already in Recents comes back showing its last frame, the full app, until
      * JS polls the press and hides it: the full HUD flashed before the sheet (2026-11-29).
      * Hide the WebView, give the page the sheet class here, and show it again once that
      * state is ready to draw (Android's documented INVISIBLE → onComplete → VISIBLE).

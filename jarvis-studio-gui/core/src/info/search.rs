@@ -14,7 +14,7 @@ use serde_json::{json, Value};
 /// shell owns the clock and locale); `place` is where the user is, or empty.
 pub fn grounded_system_prompt(today: &str, place: &str) -> String {
     let mut bits = vec![
-        "You are JARVIS. Answer the user's question directly and concisely from live web \
+        "You are NEX. Answer the user's question directly and concisely from live web \
          search results. State figures and names precisely; don't hedge."
             .to_string(),
         format!(

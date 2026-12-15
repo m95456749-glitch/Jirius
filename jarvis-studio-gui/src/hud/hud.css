@@ -117,7 +117,7 @@ html.app-mobile--overlay-open body {
   background: color-mix(in oklab, var(--ac) 22%, transparent);
 }
 
-/* ═════════════ Memory — what JARVIS has stored (dock → MEMORY) ═════════════ */
+/* ═════════════ Memory — what NEX has stored (dock → MEMORY) ═════════════ */
 .memx {
   position: absolute;
   inset: 0;

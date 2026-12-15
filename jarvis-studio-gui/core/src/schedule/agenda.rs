@@ -158,7 +158,7 @@ fn iso_weekday(get_day: u8) -> &'static str {
 /// The key a spoken or typed day files under. `today`/`tomorrow` (and a blank) become
 /// real weekday names, from the `getDay()` of today and of tomorrow.
 ///
-/// Blank counts as "today", not as a day named "": that is the "JARVIS said it added it
+/// Blank counts as "today", not as a day named "": that is the "NEX said it added it
 /// but the agenda is empty" bug. `manage_schedule` lowers to a spec with
 /// `day: a.day ?? ""`, so a model that omits the optional `day` (the common case: "add
 /// gym to my agenda") arrives with an EMPTY STRING, which `?? "today"` does not catch.

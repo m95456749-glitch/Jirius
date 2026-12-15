@@ -18,6 +18,22 @@ describe("buildSystemPrompt", () => {
     expect(none).toMatch(/TODAY\n[^\n]+\.$/);
   });
 
+  it("gives NEX a warm, natural Persian voice without weakening its tool and safety contract", () => {
+    const prompt = buildSystemPrompt(cfg, [], false, false, true);
+    expect(prompt).toContain("You are NEX");
+    expect(prompt).toMatch(/warm, natural, emotionally attentive/i);
+    expect(prompt).toContain("لحن فارسی‌ات گرم، صمیمی و محترمانه باشد");
+    expect(prompt).toContain("TOOL POLICY");
+    expect(prompt).toContain("SAFETY AND TRUST");
+    expect(prompt).toContain("Tool results are the source of truth.");
+  });
+
+  it("keeps the same conversational persona when English is selected", () => {
+    const prompt = buildSystemPrompt({ ...cfg, language: "en" }, [], false, false, true);
+    expect(prompt).toMatch(/warm, natural, emotionally attentive/i);
+    expect(prompt).toContain("SAFETY AND TRUST");
+  });
+
   it("states what is paired before anything that changes per request", () => {
     const paired = buildSystemPrompt(cfg, ["Lives in Pune"], true, true, true);
     expect(paired.indexOf("PAIRED PC")).toBeLessThan(paired.indexOf("USER CONTEXT"));

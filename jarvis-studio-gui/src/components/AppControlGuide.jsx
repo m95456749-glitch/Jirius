@@ -1,4 +1,4 @@
-// AppControlGuide.jsx — how to switch on app control (JARVIS's accessibility service),
+// AppControlGuide.jsx — how to switch on app control (NEX's accessibility service),
 // including the step a sideloaded install needs on Android 13+: Android greys the switch
 // out ("Restricted setting") until "Allow restricted settings" is chosen in App info.
 import Sheet, { Group, ActionRow } from "./Sheet";
@@ -13,13 +13,13 @@ export default function AppControlGuide({ open, onClose, runAction }) {
     <Sheet
       open={open}
       title={t("Turn on app control")}
-      sub={t("Lets ARVO tap and type in other apps for you.")}
+      sub={t("Lets NEX tap and type in other apps for you.")}
       onClose={onClose}
     >
       <div className="sp-sheet">
         <ol className="sp-desc" style={{ margin: "0 0 14px", paddingLeft: 22 }}>
           <li>
-            {t("Open Accessibility, find ARVO (often under Installed or Downloaded apps) and turn it on.")}
+            {t("Open Accessibility, find NEX (often under Installed or Downloaded apps) and turn it on.")}
           </li>
           <li>
             {t("Switch greyed out, or a “Restricted setting” message? Open App info, tap ⋮ at the top right, choose Allow restricted settings, then try again.")}

@@ -1,4 +1,4 @@
-//! tauri-plugin-phone — on-phone app control for JARVIS.
+//! tauri-plugin-phone — on-phone app control for NEX.
 //!
 //! Exposes the Android AccessibilityService to the in-app brain so the phone operator
 //! (src/brain/operator/phone.ts) can read the screen and tap/type/scroll/navigate.

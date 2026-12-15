@@ -29,7 +29,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * Photos, videos and screenshots saved since JARVIS started, counted off the media store's
+ * Photos, videos and screenshots saved since NEX started, counted off the media store's
  * change notifications — a capture's only proof, since a camera's viewfinder looks the same
  * after the shutter. Needs no storage permission: only that a new item appeared is seen,
  * never what it is. Registered once per process, from PhonePlugin.load.
@@ -220,7 +220,7 @@ object NativeOperator {
             run.outcome = final
             notifyResult(app, final)
             // The spoken summary is produced by the (by now paused) WebView, so until the
-            // user reopens JARVIS they hear nothing — measured 2026-09-23: the answer came
+            // user reopens NEX they hear nothing — measured 2026-09-23: the answer came
             // 0.5s after foregrounding, and never before. Bring it back unless the user
             // wanted to end up in the app (media, an open chat) or stopped the task.
             if (final.error != "cancelled" && !(final.ok && stayInApp)) bringToFront(app)
@@ -240,7 +240,7 @@ object NativeOperator {
         try {
             launchIntent(context)?.let(context::startActivity)
         } catch (e: RuntimeException) {
-            Log.w(TAG, "couldn't bring JARVIS back: ${e.message}")
+            Log.w(TAG, "couldn't bring NEX back: ${e.message}")
         }
     }
 
@@ -310,7 +310,7 @@ object NativeOperator {
             }
             val n = NotificationCompat.Builder(context, PhonePlugin.REMINDER_CHANNEL_ID)
                 .setSmallIcon(android.R.drawable.ic_dialog_info)
-                .setContentTitle(if (outcome.ok) "JARVIS finished" else "JARVIS stopped")
+                .setContentTitle(if (outcome.ok) "NEX finished" else "NEX stopped")
                 .setContentText(outcome.summary)
                 .setStyle(NotificationCompat.BigTextStyle().bigText(outcome.summary))
                 .setAutoCancel(true)
@@ -362,7 +362,7 @@ object NativeOperator {
             val (screenW, screenH) = screenSize()
             val hardware = mapOf("model" to Build.MODEL, "manufacturer" to Build.MANUFACTURER,
                 "android_version" to Build.VERSION.RELEASE, "sdk" to Build.VERSION.SDK_INT.toString())
-            // JARVIS's own screen is never acted on (only left, with open_app), and its
+            // NEX's own screen is never acted on (only left, with open_app), and its
             // WebView is the biggest tree on the phone: walking it cost 0.9–3s per task
             // start, and its ~5k chars slowed the first model call too.
             if (s.rootInActiveWindow?.packageName?.toString() == context.packageName) {
@@ -453,7 +453,7 @@ object NativeOperator {
         private suspend fun act(
             block: (JarvisAccessibilityService, (JarvisAccessibilityService.ActionReceipt) -> Unit) -> Unit,
         ): OpResult {
-            val s = svc() ?: return OpResult(false, "The JARVIS accessibility service isn't enabled.", "service_off")
+            val s = svc() ?: return OpResult(false, "The NEX accessibility service isn't enabled.", "service_off")
             val r = withTimeoutOrNull(ACTION_TIMEOUT_MS) {
                 suspendCancellableCoroutine<JarvisAccessibilityService.ActionReceipt> { cont ->
                     block(s) { rec -> if (cont.isActive) cont.resume(rec) }
@@ -870,7 +870,7 @@ internal object LauncherApps {
 
 /** The launchable app the goal's FIRST part names ("open Spotify and…"), or null when that part
  *  names none, or several without saying which to open — the matching is OperatorCore's
- *  [appToOpenFirst], unit-tested on the JVM. JARVIS itself never counts. */
+ *  [appToOpenFirst], unit-tested on the JVM. NEX itself never counts. */
 internal fun appNamedInGoal(context: Context, goal: String): String? {
     val labels = LauncherApps.all(context).filter { it.packageName != context.packageName }.map { it.label }
     return appToOpenFirst(goal, labels).also { Log.i("JarvisOperator", "app the goal's first part names: $it") }

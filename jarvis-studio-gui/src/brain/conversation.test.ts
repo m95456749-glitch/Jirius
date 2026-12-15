@@ -4,7 +4,7 @@ import { conversationObjective, traceOf, withToolTrace } from "./conversation";
 
 const objective = "Open Settings and freshly read both IMEI numbers from the phone screen";
 const blocked =
-  "I couldn't finish. (failed) Call request_tool_access for this tool, then enable JARVIS in Android Accessibility settings. Still unconfirmed: read both IMEI numbers.";
+  "I couldn't finish. (failed) Call request_tool_access for this tool, then enable NEX in Android Accessibility settings. Still unconfirmed: read both IMEI numbers.";
 const messages = (reply: string, followup = "Done"): ChatMessage[] => [
   { role: "user", content: objective },
   { role: "assistant", content: reply },
@@ -22,7 +22,7 @@ describe("conversation objective", () => {
     expect(
       conversationObjective(
         messages(
-          "I can't control your phone, and I haven't done anything. Turn JARVIS off and on again in Accessibility, then ask again.",
+          "I can't control your phone, and I haven't done anything. Turn NEX off and on again in Accessibility, then ask again.",
         ),
       ),
     ).toBe(objective);
@@ -99,7 +99,7 @@ describe("withToolTrace", () => {
   });
 
   it("replays a trace only right after a user message", () => {
-    // Seen live: the 12-turn window opened on a traced answer, so Gemini's contents began
+    // Seen live: a bounded history window opened on a traced answer, so Gemini's contents began
     // with a function call and it 400'd ("function call turn comes immediately after a
     // user turn"). Two answers in a row (a pending turn left out between them) likewise.
     const answer = history[1]!;

@@ -315,7 +315,7 @@ describe("Android Task Center reducer", () => {
 });
 
 describe("activeTaskBanner", () => {
-  it("names what is running, and never calls JARVIS's own request a PC task", () => {
+  it("names what is running, and never calls NEX's own request a PC task", () => {
     const t = (kind: string, status = "running") => ({ kind, status });
     expect(activeTaskBanner([t("workflow")])).toEqual(["spark", "Working on it"]);
     expect(activeTaskBanner([t("workflow"), t("phone")])[1]).toBe("Phone task active");

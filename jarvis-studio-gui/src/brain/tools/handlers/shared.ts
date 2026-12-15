@@ -73,7 +73,7 @@ export interface DispatchDeps {
   tv?: TvShell | null;
   /** Optional activity feed sink. Receives agent_* shaped events. */
   onAgentEvent?: (ev: { event: string; data?: Record<string, unknown> }) => void;
-  /** JARVIS driving its OWN HUD: a `control_interface` action → the React layer
+  /** NEX driving its OWN HUD: a `control_interface` action → the React layer
    *  (App.jsx's uiCommand effect) opens/closes panels, toggles mute, etc. */
   onUiCommand?: (cmd: string) => void;
   /** Fired whenever the primary LLM tier fails and a reply came from the fallback
@@ -88,7 +88,7 @@ export interface DispatchDeps {
   signal?: AbortSignal;
   /** Asks the user, UP FRONT, to approve a phone task whose goal has an external
    *  side effect (send, share, post, call). It can only be asked before the task
-   *  starts: afterwards JARVIS's UI is behind the app being driven. Without this
+   *  starts: afterwards NEX's UI is behind the app being driven. Without this
    *  hook such tasks are refused. R3 (payments, credentials, deletion, security)
    *  is never pre-approved — the native operator suspends at that step instead. */
   authorizePhoneAction?: (request: PhonePolicyRequest) => Promise<PhoneApprovalDecision>;
@@ -96,7 +96,7 @@ export interface DispatchDeps {
    *
    *  dispatch() has two callers — the HUD's own action buttons and the brain's tool
    *  loop — and everything cross-cutting used to be wired only to the first. So the
-   *  activity log recorded button presses and nothing JARVIS did by voice, and a
+   *  activity log recorded button presses and nothing NEX did by voice, and a
    *  spoken "make the HUD red" persisted without re-rendering. Hanging those
    *  concerns here instead of on one call site is what stops that recurring. */
   onDispatched?: (spec: ActionSpec, result: ToolResult) => void;

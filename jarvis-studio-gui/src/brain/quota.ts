@@ -322,7 +322,7 @@ export function soonestReset(): number | null {
   return ms == null ? null : Number(ms);
 }
 
-/** A spoken-language ETA. JARVIS talks, so "4 minutes" beats "243000ms". */
+/** A spoken-language ETA. NEX talks, so "4 minutes" beats "243000ms". */
 export function formatEta(ms: number | null): string {
   return coreCall("routing.format_eta", ms == null ? null : wire(ms));
 }

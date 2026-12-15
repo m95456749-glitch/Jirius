@@ -1,6 +1,6 @@
 {
   "identifier": "main-controls-control-overlay",
-  "description": "Let the main HUD show and position the JARVIS-controlling overlay",
+  "description": "Let the main HUD show and position the NEX-controlling overlay",
   "platforms": ["linux", "macOS", "windows"],
   "windows": ["main"],
   "permissions": [

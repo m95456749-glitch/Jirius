@@ -319,7 +319,7 @@ describe("webSearch — Keenable backs up after Tavily", () => {
     expect(JSON.parse(String(call[1]))).toEqual({ query: "who won", max_results: 5 });
     expect((call[2] as { headers: Record<string, string> }).headers["X-API-Key"]).toBe("kee-1");
     expect((call[2] as { headers: Record<string, string> }).headers["X-Keenable-Title"]).toBe(
-      "JARVIS",
+      "NEX",
     );
   });
 

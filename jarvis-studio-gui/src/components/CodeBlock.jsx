@@ -1,7 +1,7 @@
 // CodeBlock.jsx — a fenced code block in a reply or a document: the code, Copy, and for
-// HTML or SVG a Preview. A preview never runs in JARVIS's WebView: it goes to the native
+// HTML or SVG a Preview. A preview never runs in NEX's WebView: it goes to the native
 // viewer (ArtifactViewer.kt) exactly as an artifact's Run does, a WebView with no way
-// back into JARVIS (docs/SECURITY.md).
+// back into NEX (docs/SECURITY.md).
 import { useMemo, useState } from "react";
 import Icon from "./Icon";
 import { isPreviewableCode, previewPage } from "../brain/formatting";

@@ -80,7 +80,7 @@ export default function QrScanner({ onResult, onCancel }) {
       } catch (e) {
         setError(
           t(
-            "Couldn't open the camera — check ARVO has camera permission in Android Settings, or enter the details manually instead. ({error})",
+            "Couldn't open the camera — check NEX has camera permission in Android Settings, or enter the details manually instead. ({error})",
             { error: e?.message || e },
           ),
         );
@@ -161,7 +161,7 @@ export default function QrScanner({ onResult, onCancel }) {
       </div>
 
       <div style={{ padding: 16, color: "#9fb2c8", fontSize: 13, textAlign: "center" }}>
-        Point your camera at the code shown in the JARVIS window on your PC.
+        Point your camera at the code shown in the NEX window on your PC.
       </div>
     </div>
   );

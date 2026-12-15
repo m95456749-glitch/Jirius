@@ -1,6 +1,6 @@
 /**
  * The nightly memory digest — the phone's half of the desktop's memory_digest.py,
- * which documents the rules: once a night (the first chance after 03:00 that JARVIS is
+ * which documents the rules: once a night (the first chance after 03:00 that NEX is
  * open and idle) one model call reads the user's OWN messages not digested yet and
  * keeps at most five new facts. Facts only, through memory.remember, so they're
  * ordinary facts — listed in Memory, forgettable, and synced to the PC
@@ -64,7 +64,7 @@ export function digestDue(now: Date = new Date()): boolean {
   );
 }
 
-/** The user's own words, without turns JARVIS made itself (a routine run). */
+/** The user's own words, without turns NEX made itself (a routine run). */
 export function userTexts(messages: ChatMessage[]): string[] {
   return coreCall(
     "memory.user_texts",

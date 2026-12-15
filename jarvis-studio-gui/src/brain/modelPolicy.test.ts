@@ -85,7 +85,7 @@ describe("model policy", () => {
   });
 
   it("only sends actual image-creation requests to image generation", () => {
-    expect(isImageGenerationRequest("Create a neon JARVIS wallpaper for my phone")).toBe(true);
+    expect(isImageGenerationRequest("Create a neon NEX wallpaper for my phone")).toBe(true);
     expect(isImageGenerationRequest("Can you make a logo for my coffee shop?")).toBe(true);
     expect(isImageGenerationRequest("How do I create a logo in Photoshop?")).toBe(false);
     expect(isImageGenerationRequest("What is an image model?")).toBe(false);

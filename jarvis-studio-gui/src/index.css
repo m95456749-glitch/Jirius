@@ -10,7 +10,7 @@
   --bg-base: #04070d;
   --bg-surface: #0e1116;
   --bg-elevated: #151a21;
-  --accent: #00e5ff; /* JARVIS cyan */
+  --accent: #00e5ff; /* NEX cyan */
   --accent-soft: #6fe9ff;
   /* Derived, not fixed: a literal here stayed cyan while --accent changed. */
   --accent-dim: color-mix(in srgb, var(--accent) 70%, #04070d);
@@ -1504,7 +1504,7 @@ html.app-mobile .state-msg-title {
   color: #ffd596;
   box-shadow: 0 0 12px rgba(255, 182, 72, 0.35);
 }
-/* Tap-to-cut "stop speaking" button: pulses while JARVIS is talking */
+/* Tap-to-cut "stop speaking" button: pulses while NEX is talking */
 .hud-fixed-btn--silence {
   background: rgba(255, 84, 104, 0.12);
   border-color: rgba(255, 84, 104, 0.45);
@@ -1536,7 +1536,7 @@ html.app-mobile .state-msg-title {
   color: #b6f7df;
   box-shadow: 0 0 12px rgba(34, 227, 154, 0.4);
 }
-/* Browser-open toggle: amber-hot when JARVIS's browser is live */
+/* Browser-open toggle: amber-hot when NEX's browser is live */
 /* "This is on": conversation log open, browser open, PC paired and online, a task
    running. It was a pulsing red — the same treatment as the stop-speaking button —
    so "Remote PC: online" read as an error, and it ran an infinite animation to say
@@ -1611,7 +1611,7 @@ html.app-mobile .state-msg-title {
   color: #fff;
 }
 /* Mouse/keyboard control is LIVE — louder than the browser banner, with a solid
-   STOP kill-switch so the user can always let JARVIS off their machine. */
+   STOP kill-switch so the user can always let NEX off their machine. */
 .hud-armed-banner--control {
   color: #fff;
   font-weight: 600;
@@ -1692,7 +1692,7 @@ html.app-mobile .state-msg-title {
   white-space: nowrap;
 }
 
-/* ── "JARVIS is controlling your phone" banner + STOP (phone_task interrupt) ──
+/* ── "NEX is controlling your phone" banner + STOP (phone_task interrupt) ──
    One pill just above the home screen's bottom bar and its mic: in reach of a
    thumb, and clear of both the header's controls and .hud-warns under them. */
 .phone-control-banner {

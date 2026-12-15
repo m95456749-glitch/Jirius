@@ -55,7 +55,7 @@ export function SkillsOverlay({
     <Sheet
       open={open}
       title={t("Skills")}
-      sub={t("Quick tools ARVO can run for you right now")}
+      sub={t("Quick tools NEX can run for you right now")}
       onClose={onClose}
     >
       <div className="sp-sheet">
@@ -147,7 +147,7 @@ export function SkillsOverlay({
               ))}
               <div className="sp-field">
                 <span className="sp-desc">
-                  {t("Runs until you switch it off. Saved to your ARVO storage folder.")}
+                  {t("Runs until you switch it off. Saved to your NEX storage folder.")}
                 </span>
               </div>
             </Group>
@@ -177,12 +177,12 @@ export function SkillsOverlay({
                 </div>
               </Field>
             </Group>
-            <Group title={t("Folders ARVO can read")}>
+            <Group title={t("Folders NEX can read")}>
               <Field hint={t("It can list these and read files inside, asking you each time. It can never run, write, move or delete anything.")}>
                 <div className="dirlist">
                   {allowedDirs.length === 0 && (
                     <StateMessage variant="empty" icon="folder" title={t("No folders yet")}>
-                      {t("Add one to let ARVO read files from it.")}
+                      {t("Add one to let NEX read files from it.")}
                     </StateMessage>
                   )}
                   {allowedDirs.map((d) => (
@@ -416,7 +416,7 @@ export function CapabilitiesOverlay({ open, onClose, onTry, status, runAction, o
             type="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder={t("Search what ARVO can do…")}
+            placeholder={t("Search what NEX can do…")}
             aria-label={t("Search capabilities")}
           />
         </label>
@@ -434,7 +434,7 @@ export function CapabilitiesOverlay({ open, onClose, onTry, status, runAction, o
             {onTry && (
               <button type="button" className="btn btn--sm" onClick={() => onTry(query.trim())}>
                 <Icon name="send" size={13} />
-                {t("Ask ARVO anyway")}
+                {t("Ask NEX anyway")}
               </button>
             )}
           </div>
@@ -474,7 +474,7 @@ export function CapabilitiesOverlay({ open, onClose, onTry, status, runAction, o
   );
 }
 
-/* ───────── Memory overlay — everything JARVIS has stored, with forget ─────────
+/* ───────── Memory overlay — everything NEX has stored, with forget ─────────
    Port of the desktop's MemoryOverlay. The phone has no "learned routines" tab:
    verified workflows live in the Playbooks list with their status. */
 const MEM_KINDS = [
@@ -483,14 +483,14 @@ const MEM_KINDS = [
     kind: "fact",
     label: "About you",
     color: "var(--ac)",
-    note: "ARVO reads these before every reply.",
+    note: "NEX reads these before every reply.",
   },
   {
     key: "playbooks",
     kind: "playbook",
     label: "Playbooks",
     color: "#6ee7a8",
-    note: "Step-by-step recipes ARVO learned for tasks. Not your routines: those are on the home screen. A playbook runs on its own only after three verified successes.",
+    note: "Step-by-step recipes NEX learned for tasks. Not your routines: those are on the home screen. A playbook runs on its own only after three verified successes.",
   },
   {
     key: "conversations",
@@ -507,7 +507,7 @@ const MEM_KINDS = [
           kind: "phrasing",
           label: "Learned phrasings",
           color: "#e8b86e",
-          note: "Ways you say a quick command that ARVO learned from its AI model's answers. Once the model has answered one the same way twice, it runs instantly with no model. Forget one if it does the wrong thing.",
+          note: "Ways you say a quick command that NEX learned from its AI model's answers. Once the model has answered one the same way twice, it runs instantly with no model. Forget one if it does the wrong thing.",
         },
       ]
     : []),
@@ -643,7 +643,7 @@ export function MemoryOverlay({
         <header className="memx-hd">
           <div className="memx-hd-txt">
             <span className="memx-kicker">{t("MEMORY")}</span>
-            <h2 className="memx-title">{IS_MOBILE ? t("Memory") : t("What ARVO knows")}</h2>
+            <h2 className="memx-title">{IS_MOBILE ? t("Memory") : t("What NEX knows")}</h2>
             <p className="memx-loc">{t("Kept on this phone and your paired PC.")}</p>
           </div>
           <div className="memx-hd-tools">
@@ -718,7 +718,7 @@ export function MemoryOverlay({
             {IS_MOBILE && (
               <p className="memx-lede">
                 {t(
-                  "What ARVO knows. Facts and routines are shared with your paired PC, and forgetting one there or here is permanent on both.",
+                  "What NEX knows. Facts and routines are shared with your paired PC, and forgetting one there or here is permanent on both.",
                 )}
               </p>
             )}
@@ -733,7 +733,7 @@ export function MemoryOverlay({
                   value={draft}
                   onChange={(e) => setDraft(e.target.value)}
                   aria-label={t("New fact")}
-                  placeholder={t("Something ARVO should always know — e.g. I'm vegetarian")}
+                  placeholder={t("Something NEX should always know — e.g. I'm vegetarian")}
                   maxLength={300}
                 />
                 <button type="submit" disabled={!draft.trim()}>
@@ -794,12 +794,12 @@ export function MemoryOverlay({
               <p className="memx-empty">
                 {t(
                   {
-                    facts: "Nothing yet. Tell ARVO “remember that…”, or add something above.",
+                    facts: "Nothing yet. Tell NEX “remember that…”, or add something above.",
                     playbooks: "No playbooks. Teach one by saying “learn a playbook called…”.",
                     conversations:
                       "No saved chats. Starting a new chat saves the current one here.",
                     phrasings:
-                      "Nothing learned yet. When the AI model answers a quick command said your own way, ARVO notes it here.",
+                      "Nothing learned yet. When the AI model answers a quick command said your own way, NEX notes it here.",
                   }[tab],
                 )}
               </p>
@@ -895,7 +895,7 @@ function networkReadout(label) {
 
 export function PowerOverlay({ open, onClose, runAction, d = {}, appControlOn, onOpenAppControl }) {
   const [note, setNote] = useState(null); // result of an action that stays in the sheet
-  // Rows that open an Android settings screen leave JARVIS — close first.
+  // Rows that open an Android settings screen leave NEX — close first.
   const openSettings = (target) => {
     onClose();
     runAction({ type: "system", target });
@@ -1008,7 +1008,7 @@ export function PowerOverlay({ open, onClose, runAction, d = {}, appControlOn, o
           <ActionRow
             icon="hand"
             title={t("App control")}
-            desc={t("Lets ARVO tap and type in other apps. Turn on ARVO in Accessibility.")}
+            desc={t("Lets NEX tap and type in other apps. Turn on NEX in Accessibility.")}
             readout={appControlOn == null ? undefined : appControlOn ? t("On") : t("Off")}
             tone={appControlOn ? "on" : "warn"}
             leaves
@@ -1090,11 +1090,11 @@ const ChatMessage = memo(function ChatMessage({
   const user = m.role === "user";
   return (
     <div className={`cv-msg cv-msg--${user ? "user" : "jarvis"} cv-msg--${pos}`}>
-      <span className="sp-sr">{user ? t("You:") : t("ARVO:")}</span>
+      <span className="sp-sr">{user ? t("You:") : t("NEX:")}</span>
       {!user && pos === "start" && (
         <div className="cv-who" aria-hidden="true">
           <span className="cv-orb" />
-          ARVO
+          NEX
         </div>
       )}
       <div className={`cv-bubble${m.streaming ? " cv-bubble--live" : ""}`}>
@@ -1542,9 +1542,9 @@ export function ChatOverlay({
               placeholder={
                 agentMode && activeAgent !== "auto"
                   ? t("Message the {name} agent", { name: agentById(activeAgent).name })
-                  : t("Message ARVO (@ for agents)")
+                  : t("Message NEX (@ for agents)")
               }
-              aria-label={t("Message ARVO")}
+              aria-label={t("Message NEX")}
             />
             {busy && onStop ? (
               <button
@@ -1632,7 +1632,7 @@ export function ChatOverlay({
           <div
             className={`cv-msg cv-msg--jarvis ${messages.at(-1)?.role === "jarvis" ? "cv-msg--cont" : "cv-msg--start"}`}
           >
-            <span className="sp-sr">{t("ARVO is thinking")}</span>
+            <span className="sp-sr">{t("NEX is thinking")}</span>
             <div className="cv-typing" aria-hidden="true">
               <span className="cv-orb cv-orb--live" />
               <span className="cv-typing-label">{t("Thinking")}</span>

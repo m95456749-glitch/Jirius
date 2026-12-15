@@ -10,7 +10,7 @@ import { inTauri } from "../brain/tools/httpClient";
 import { t } from "../i18n";
 import "./onboarding.css";
 
-/* ANDROID FORK first-run setup. Step 1 picks how ARVO reaches a model (free keys,
+/* ANDROID FORK first-run setup. Step 1 picks how NEX reaches a model (free keys,
  * or a Google Cloud service account); step 2 takes the credentials and checks each
  * one against its provider as it is pasted, so a bad key shows up here instead of
  * as a failed first conversation. */
@@ -29,7 +29,7 @@ const PROVIDERS = {
   },
 };
 
-// The phone's browser, not ARVO's own WebView (same command as the update notice).
+// The phone's browser, not NEX's own WebView (same command as the update notice).
 function openExternal(e, url) {
   if (!inTauri()) return; // browser preview: the link's own target=_blank opens it
   e.preventDefault();
@@ -208,7 +208,7 @@ export default function MobileOnboarding({ onSave, onExplore }) {
           ? isVertex
             ? t("Add your service account")
             : t("Add a key to continue")
-          : t("Start ARVO");
+          : t("Start NEX");
 
   const start = async () => {
     if (!canStart) return;
@@ -232,15 +232,15 @@ export default function MobileOnboarding({ onSave, onExplore }) {
         <div className="ob-inner ob-inner--intro">
           <header className="ob-hero">
             <div className="ob-orb">
-              <Orb label="ARVO" />
+              <Orb label="NEX" />
             </div>
-            <div className="ob-word">ARVO</div>
+            <div className="ob-word">NEX</div>
             <h1 id="ob-title" className="ob-title">
               {t("Let's get you set up")}
             </h1>
             <p className="ob-lede">
               {t(
-                "ARVO thinks with a cloud AI model. Connect one and it can talk with you, use your apps, and run your PC and TV.",
+                "NEX thinks with a cloud AI model. Connect one and it can talk with you, use your apps, and run your PC and TV.",
               )}
             </p>
           </header>
@@ -303,7 +303,7 @@ export default function MobileOnboarding({ onSave, onExplore }) {
         <p className="ob-lede">
           {isVertex
             ? t("Paste or pick the JSON key of a service account that has the Vertex AI User role.")
-            : t("One is enough to start. With both, ARVO gets voice, chat and web search.")}
+            : t("One is enough to start. With both, NEX gets voice, chat and web search.")}
         </p>
 
         {isVertex ? (
@@ -359,14 +359,14 @@ export default function MobileOnboarding({ onSave, onExplore }) {
               <p className="ob-hint">
                 <Icon name="mic" size={15} />
                 {t(
-                  "Without a Groq key ARVO can't hear you, so you'll type instead. You can add one later in Settings.",
+                  "Without a Groq key NEX can't hear you, so you'll type instead. You can add one later in Settings.",
                 )}
               </p>
             )}
             <p className="ob-hint">
               <Icon name="info" size={15} />
               {t(
-                "Got several keys? Put one per line. Free limits count per key, so ARVO moves to the next when one runs out.",
+                "Got several keys? Put one per line. Free limits count per key, so NEX moves to the next when one runs out.",
               )}
             </p>
           </>

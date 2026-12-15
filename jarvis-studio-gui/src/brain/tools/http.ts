@@ -312,7 +312,7 @@ function keenableSearch(q: string, keys: string[]): Promise<ToolResult> {
         headers: {
           "Content-Type": "application/json",
           "X-API-Key": key,
-          "X-Keenable-Title": "JARVIS",
+          "X-Keenable-Title": "NEX",
         },
         timeoutMs: 15000,
       },
@@ -354,7 +354,7 @@ async function geminiSearch(q: string, ctx: HttpToolCtx): Promise<ToolResult> {
       // charged against that same ceiling, and a grounded search thinks hard — the
       // 800 this was ported with got spent before a single answer token was written,
       // so the reply came back as a candidate with no parts and finishReason
-      // MAX_TOKENS. That is the whole "JARVIS can't web search" bug: the request
+      // MAX_TOKENS. That is the whole "NEX can't web search" bug: the request
       // succeeded, the extraction below found no text, and every search reported "I
       // couldn't find a clear answer". The system instruction already asks for a
       // concise answer.

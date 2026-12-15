@@ -1,8 +1,8 @@
-/* Artifacts: web pages, documents and code that JARVIS makes for the user to open, keep and
+/* Artifacts: web pages, documents and code that NEX makes for the user to open, keep and
  * share (the make_artifact tool). The chat model writes only a brief; a second model call
  * writes the content. So a page's code never rides in a tool call's JSON (where escaping a
  * long HTML file is where providers fail) or in the history that is resent every turn.
- * A page runs only in ArtifactViewer.kt, a WebView with no bridge to JARVIS, never in the
+ * A page runs only in ArtifactViewer.kt, a WebView with no bridge to NEX, never in the
  * app's own WebView (docs/SECURITY.md).
  *
  * The pure parts (the writer's prompt, cleaning its reply, receipts, file names, the
@@ -86,7 +86,7 @@ async function inStore<T>(
 }
 
 /** Fired on `globalThis` with the id whenever one is saved, so an open editor shows a
- *  change JARVIS just made. */
+ *  change NEX just made. */
 export const ARTIFACT_SAVED = "jarvis-artifact-saved";
 
 export async function saveArtifact(artifact: Artifact): Promise<void> {
@@ -236,7 +236,7 @@ export async function makeArtifact(
   };
 }
 
-// ── The editor: changing one in place, by the user (ArtifactSheet) or by JARVIS ──
+// ── The editor: changing one in place, by the user (ArtifactSheet) or by NEX ──
 
 /** The one open on screen (ArtifactSheet): what edit_artifact changes when given no id. */
 let onScreen: string | null = null;
@@ -278,7 +278,7 @@ async function saveContent(a: Artifact, content: string, now: number): Promise<T
   };
 }
 
-/** The user's own edit (ArtifactSheet's Save). Read fresh, so a change JARVIS made while
+/** The user's own edit (ArtifactSheet's Save). Read fresh, so a change NEX made while
  *  they typed becomes the version theirs replaces, kept in the history, not lost. */
 export async function saveDraft(
   id: string,
@@ -301,7 +301,7 @@ export interface EditRequest {
   from: number;
 }
 
-/** The edit_artifact tool: the editor JARVIS drives. It reads one (the chat model never
+/** The edit_artifact tool: the editor NEX drives. It reads one (the chat model never
  *  saw the text: a writer call made it), or changes one exact part of it in place. No
  *  writer call, so it's quick and the rest stays word for word. */
 export async function editArtifact(ask: EditRequest, now = Date.now()): Promise<ToolResult> {

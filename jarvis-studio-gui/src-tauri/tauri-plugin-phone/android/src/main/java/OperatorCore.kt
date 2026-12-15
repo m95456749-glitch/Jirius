@@ -7,7 +7,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * The on-phone operator — JARVIS's "do a whole task in an app" loop.
+ * The on-phone operator — NEX's "do a whole task in an app" loop.
  *
  *     observe (the screen's node tree) → ask a model for ONE JSON command →
  *     execute it → repeat … until {"do":"done"} / {"do":"fail"} / the budget runs out.
@@ -16,7 +16,7 @@ import org.json.JSONObject
  * is backgrounded by definition — it drives some other app — and on-device Chromium
  * pauses a hidden WebView's whole task queue ~60s after it leaves the foreground
  * (measured 2026-09-23: a 1s setInterval ticked 0 times for 90s; a pending invoke
- * resolved only when JARVIS came back). Every task longer than that stalled. Running
+ * resolved only when NEX came back). Every task longer than that stalled. Running
  * here, in the app process kept alive by AutonomySupervisorService, it doesn't.
  *
  * This file is deliberately free of Android APIs: the device, the model and the
@@ -157,14 +157,14 @@ interface OperatorJournal {
 data class OperatorOptions(
     val taskId: String,
     val goal: String,
-    /** The user approved this task's external side effect (R2) up front, while JARVIS
+    /** The user approved this task's external side effect (R2) up front, while NEX
      *  was still on screen. R3 is never pre-authorised. */
     val preAuthorizedR2: Boolean = false,
     val maxSteps: Int = OperatorLoop.DEFAULT_MAX_STEPS,
     val deadlineMs: Long = OperatorLoop.DEFAULT_DEADLINE_MS,
     /** Ask for a short plan alongside the FIRST command (no extra model call). */
     val plan: Boolean = true,
-    /** JARVIS's own package: its screen is never acted on (see execute). */
+    /** NEX's own package: its screen is never acted on (see execute). */
     val selfPackage: String = "",
     val now: () -> Long = System::currentTimeMillis,
     val sleep: suspend (Long) -> Unit = { delay(it) },
@@ -439,7 +439,7 @@ class OperatorLoop(
                 if (!fresh.ready) {
                     return OperatorOutcome(
                         false,
-                        "The accessibility service dropped — please re-enable JARVIS in Accessibility settings.",
+                        "The accessibility service dropped — please re-enable NEX in Accessibility settings.",
                         "accessibility_disabled",
                         steps = steps,
                     )
@@ -450,7 +450,7 @@ class OperatorLoop(
             remember(cur)
 
             // Commands that need no model round-trip: the app the goal names, opened
-            // straight from JARVIS's own screen (that first call only ever said open_app),
+            // straight from NEX's own screen (that first call only ever said open_app),
             // and a chained follow-up, re-aimed at the same control on the fresh screen.
             val chained = queued?.let { q ->
                 queued = null
@@ -475,7 +475,7 @@ class OperatorLoop(
             // 2026-09-25), so vision goes out only when the element list can't carry the
             // step: it is nearly empty (Spotify's Search page hides its controls), the last
             // action failed, the screen is stuck, the model asked (`look`), or a coordinate
-            // tap needs checking. Never of JARVIS itself — the only move there is open_app.
+            // tap needs checking. Never of NEX itself — the only move there is open_app.
             // ...and when the screen has controls the app never labelled (Samsung Clock's
             // Start/Lap are bare `#stopwatch_startButton`s whose meaning AND state — Start,
             // Stop, Resume — are only in the pixels): on the first look at that app, and
@@ -507,7 +507,7 @@ class OperatorLoop(
                     opts.goal, steps, cur, plan, findings,
                     askPlan = askPlan,
                     replan = replanning,
-                    // On JARVIS itself don't invite a `look` — the only move there is open_app.
+                    // On NEX itself don't invite a `look` — the only move there is open_app.
                     screenshot = if (model.wantsImages && cur.app != opts.selfPackage) images.isNotEmpty() else null,
                     // Once a play part that isn't the goal's last has been heard, "nothing audible"
                     // is expected (the next app may pause it) and would only send the operator back.
@@ -581,7 +581,7 @@ class OperatorLoop(
                 continue
             }
             if (action in setOf("ask", "clarify", "ask_user", "question")) {
-                // Nobody can answer: JARVIS's own UI is behind the app being driven.
+                // Nobody can answer: NEX's own UI is behind the app being driven.
                 val q = firstString(cmd, "question", "text", "prompt").trim()
                 steps += "ask → skipped (no one to ask): ${q.take(60)}" +
                     " — make your best assumption and carry on, or fail honestly"
@@ -713,7 +713,7 @@ class OperatorLoop(
 
             val policy = classifyAction(opts.goal, cmd, cur)
             if (policy.risk == "R2" || policy.risk == "R3") {
-                // Mid-task approval is impossible: JARVIS's UI is behind the driven app.
+                // Mid-task approval is impossible: NEX's UI is behind the driven app.
                 // R2 passes only on the up-front consent; R3 always stops for a human.
                 if (!allowed(policy.risk)) {
                     journal.checkpoint("suspended", step, "approval:${policy.risk}:$action")
@@ -930,15 +930,15 @@ class OperatorLoop(
     private suspend fun execute(cmd: JSONObject, obs: OpObservation): OpResult {
         val target = { idx: Int -> obs.nodes.firstOrNull { it.index == idx } }
         val action = cmd.optString("do").lowercase()
-        // A task starts with JARVIS itself on screen, and the model will happily "use"
-        // its HUD — on-device it tapped JARVIS's own buttons, hit its own STOP and
-        // cancelled the task. JARVIS is never the target; only leaving it is allowed.
+        // A task starts with NEX itself on screen, and the model will happily "use"
+        // its HUD — on-device it tapped NEX's own buttons, hit its own STOP and
+        // cancelled the task. NEX is never the target; only leaving it is allowed.
         if (opts.selfPackage.isNotEmpty() && obs.app == opts.selfPackage &&
             action !in setOf("open_app", "launch", "open", "back", "home", "quick_settings")
         ) {
             return OpResult(
                 false,
-                "That's JARVIS's own screen, not a target — use open_app to open the app the goal needs.",
+                "That's NEX's own screen, not a target — use open_app to open the app the goal needs.",
                 "self_app",
             )
         }
@@ -1383,7 +1383,7 @@ internal fun chatTitle(obs: OpObservation, goal: String, message: String = ""): 
 /** Sent with EVERY step, so it is kept tight: the free Gemma tier is limited by tokens per
  *  minute, and each character here is paid on every step of every task. */
 internal const val SYSTEM_PROMPT =
-    "You are JARVIS, driving an Android phone through its accessibility service, one command " +
+    "You are NEX, driving an Android phone through its accessibility service, one command " +
         "per turn. You see the screen as a numbered element list.\n" +
         "Reply with EXACTLY ONE JSON object, nothing else:\n" +
         "{\"do\":\"open_app\",\"name\":\"<app>\"}  launch an app by name (never hunt through the home screen)\n" +
@@ -1424,7 +1424,7 @@ internal const val SYSTEM_PROMPT =
         "you don't know, search first. open_app always lands on the app's main screen.\n" +
         "- Nobody can answer questions mid-task: make the most reasonable assumption, or fail and say what " +
         "you'd need. If an approach fails twice, try another or fail honestly.\n" +
-        "- JARVIS's own screen is never the target (open_app first). JARVIS's floating STOP near the " +
+        "- NEX's own screen is never the target (open_app first). NEX's floating STOP near the " +
         "top-right edge (painted out of screenshots) ends YOUR task — never press it; use the app's buttons.\n" +
         "- Coordinate taps run only in low-risk tasks; anything that sends, pays, buys or deletes needs the " +
         "user's up-front approval. After one you get a fresh screenshot: check it landed.\n" +
@@ -2323,7 +2323,7 @@ internal fun playbackIsLastPart(goal: String): Boolean {
  * The app to open before any model call: the one the goal's FIRST part names ("Search YouTube for
  * lofi and send the link to Priya on WhatsApp" → YouTube, not WhatsApp). Null when that part names
  * none ("take a selfie and send it on WhatsApp": the camera isn't named), or several without saying
- * which one to open — the model decides. [labels]: the launcher's app labels, JARVIS excluded.
+ * which one to open — the model decides. [labels]: the launcher's app labels, NEX excluded.
  */
 internal fun appToOpenFirst(goal: String, labels: List<String>): String? {
     // "on my phone, check Settings…" names the DEVICE, not Samsung's Phone app — counted as

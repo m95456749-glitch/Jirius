@@ -1,5 +1,5 @@
 /**
- * ARVO's language — Persian by default, English available.
+ * NEX's language — Persian by default, English available.
  *
  * This is the single source of truth for the UI/assistant language. The stored config
  * carries it (`language`), the brain reads it through `BrainConfig`, and the UI reads it
@@ -8,7 +8,7 @@
 
 export type AppLanguage = "fa" | "en";
 
-/** ARVO is a Persian edition: an absent or unknown value is Persian, never English. */
+/** NEX is a Persian edition: an absent or unknown value is Persian, never English. */
 export const DEFAULT_LANGUAGE: AppLanguage = "fa";
 
 export interface LanguageOption {

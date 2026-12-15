@@ -42,25 +42,25 @@ export default function UpdateDialog({ updater }) {
       <section className="update-dialog" ref={panel} role="dialog" aria-modal="true" aria-labelledby="update-title" aria-describedby="update-description" onClick={(event) => event.stopPropagation()}>
         <header className="update-header">
           <span className="update-symbol"><Icon name="download" size={25} /></span>
-          <span className="update-kicker">{t("ARVO UPDATES")}</span>
+          <span className="update-kicker">{t("NEX UPDATES")}</span>
           <button className="update-close" type="button" aria-label={t("Remind me tomorrow")} onClick={close}><Icon name="close" size={20} /></button>
         </header>
         <div className="update-content">
           <h2 id="update-title">{release ? t("A new update is available") : busy ? t("Checking for updates…") : state.error ? t("Couldn't check for updates") : t("You're up to date")}</h2>
           <p id="update-description" className="update-meta">
-            {release ? <>{t("ARVO")} {release.versionName}{release.channel === "beta" && <span className="update-beta">{t("Beta")}</span>}{release.asset && ` · ${formatUpdateBytes(release.asset.size)}`}</> : t("Installed: ARVO {version}", { version: state.currentVersion || "…" })}
+            {release ? <>{t("NEX")} {release.versionName}{release.channel === "beta" && <span className="update-beta">{t("Beta")}</span>}{release.asset && ` · ${formatUpdateBytes(release.asset.size)}`}</> : t("Installed: NEX {version}", { version: state.currentVersion || "…" })}
           </p>
           {release && <>
             <h3>{featureSummary(features)}</h3>
             <ul className="update-features">{highlights.map((item) => <li key={item.id}><Icon name="spark" size={17} /><div><strong>{item.title}</strong>{item.description && <p>{item.description}</p>}</div></li>)}</ul>
             {(features.length > 4 || fixes.length > 0) && <button className="update-link" type="button" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>{expanded ? t("Show highlights") : t("See all changes")}</button>}
             {expanded && fixes.length > 0 && <><h3>{t("Fixes and improvements")}</h3><ul className="update-fixes">{fixes.map((item) => <li key={item.id}><strong>{item.title}</strong>{item.description && <p>{item.description}</p>}</li>)}</ul></>}
-            {release.legacy && <p className="update-note">{t("This release uses the original download page. Future releases include feature highlights and downloads inside ARVO.")}</p>}
+            {release.legacy && <p className="update-note">{t("This release uses the original download page. Future releases include feature highlights and downloads inside NEX.")}</p>}
             {release.incompatible && <p className="update-note">{t("This release doesn't support your device or Android version.")}</p>}
           </>}
           {downloading && <div className="update-transfer"><div className="update-progress" role="progressbar" aria-label={t("Update download")} aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress ?? undefined}><span style={{ width: `${progress ?? 0}%` }} /></div><p>{progress === null ? t("Waiting for network…") : `${progress}% · ${formatUpdateBytes(state.downloaded)} ${t("of")} ${formatUpdateBytes(state.total)}`}</p></div>}
-          {ready && <p className="update-note">{state.phase === "awaiting_permission" ? t("Allow ARVO to install updates in Android settings, then tap Install update again.") : t("Download verified. Android will ask you to confirm installation.")}</p>}
-          {installing && <p className="update-note">{t("Continue in Android's installer. If ARVO is in the background, tap the installation notification.")}</p>}
+          {ready && <p className="update-note">{state.phase === "awaiting_permission" ? t("Allow NEX to install updates in Android settings, then tap Install update again.") : t("Download verified. Android will ask you to confirm installation.")}</p>}
+          {installing && <p className="update-note">{t("Continue in Android's installer. If NEX is in the background, tap the installation notification.")}</p>}
           <div aria-live="polite">{state.error && <p className="update-error" role="alert">{state.error}</p>}</div>
           {!release && Boolean(state.retryAt) && <p className="update-note">{t("Next retry after {time}", { time: new Date(state.retryAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) })}</p>}
         </div>

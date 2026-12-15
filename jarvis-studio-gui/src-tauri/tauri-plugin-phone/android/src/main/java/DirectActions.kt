@@ -43,7 +43,7 @@ import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
 
 /**
- * One-step Android actions: what Gemini does in one call and JARVIS used to send
+ * One-step Android actions: what Gemini does in one call and NEX used to send
  * through the operator loop (Quick Settings, a Settings search, typing into WhatsApp).
  *
  * The rule that runs through every function here: the reply describes the state
@@ -206,7 +206,7 @@ internal object DirectActions {
         open(ctx, Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS))
         return res(
             false,
-            "I need Do Not Disturb access first. I've opened the screen: switch JARVIS on there, then ask again.",
+            "I need Do Not Disturb access first. I've opened the screen: switch NEX on there, then ask again.",
             "needs_access",
         )
     }
@@ -225,13 +225,13 @@ internal object DirectActions {
         val word = if (on) "on" else "off"
         if (reached) return res(true, "Do Not Disturb is $word.")
         // Android 15+ (for apps targeting 35+): setInterruptionFilter only toggles an
-        // app-owned rule, "Do Not Disturb (JARVIS)". Turning on works (the strictest rule
+        // app-owned rule, "Do Not Disturb (NEX)". Turning on works (the strictest rule
         // wins); turning off ends only ours, never one the user or a schedule started.
         // Seen live 2026-10-18. Quick Settings can still end it, so hand that to phone_task.
         if (!on && Build.VERSION.SDK_INT >= 35) {
             return res(
                 false,
-                "Do Not Disturb is still on: it was turned on outside JARVIS (Quick Settings or a schedule), " +
+                "Do Not Disturb is still on: it was turned on outside NEX (Quick Settings or a schedule), " +
                     "and Android only lets an app switch off its own. Use phone_task to turn it off from Quick Settings.",
                 "dnd_not_ours",
             )
@@ -301,7 +301,7 @@ internal object DirectActions {
      *  was reported, while playing. Nothing is guessed without notification access. */
     fun mediaNow(ctx: Context): JSObject {
         if (!JarvisNotificationListener.enabled(ctx)) {
-            return res(false, "Turn on notification access for JARVIS so I can see what's playing.", "no_access")
+            return res(false, "Turn on notification access for NEX so I can see what's playing.", "no_access")
         }
         val all = sessions(ctx)
         val s = all.firstOrNull { it.playbackState?.state == PlaybackState.STATE_PLAYING } ?: all.firstOrNull()
@@ -365,7 +365,7 @@ internal object DirectActions {
         open(ctx, Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:${ctx.packageName}")))
         return res(
             false,
-            "I need permission to change system settings first. I've opened the screen: allow JARVIS there, then ask again.",
+            "I need permission to change system settings first. I've opened the screen: allow NEX there, then ask again.",
             "needs_access",
         )
     }
@@ -400,11 +400,11 @@ internal object DirectActions {
 
     private fun lockScreen(): JSObject {
         val svc = JarvisAccessibilityService.instance
-            ?: return res(false, "Locking the screen needs JARVIS's accessibility service switched on.", "accessibility_disabled")
+            ?: return res(false, "Locking the screen needs NEX's accessibility service switched on.", "accessibility_disabled")
         return if (svc.lockScreen()) res(true, "Screen locked.") else res(false, "Android didn't lock the screen.")
     }
 
-    // The destination goes in as data (Uri.encode) and JARVIS builds the URI itself, so
+    // The destination goes in as data (Uri.encode) and NEX builds the URI itself, so
     // a model-written string can never become a deep link — open_url's http-only rule
     // stays intact.
     private fun navigate(ctx: Context, destination: String, mode: String): JSObject {
@@ -483,7 +483,7 @@ internal object DirectActions {
             waitFor(7_000) { am.isMusicActive }
         }
         if (!started) {
-            val hint = if (access) "" else " (turn on notification access for JARVIS and I can start it directly)"
+            val hint = if (access) "" else " (turn on notification access for NEX and I can start it directly)"
             return res(
                 false,
                 "I asked $name to play \"$q\", but nothing started playing$hint. phone_task can search and play it in the app.",
@@ -566,7 +566,7 @@ internal object DirectActions {
             if (!askOnce(act, android.Manifest.permission.READ_CONTACTS, 110)) openAppSettings(act)
             return res(
                 false,
-                "I need access to your contacts to find $who. Allow Contacts for JARVIS, then ask again.",
+                "I need access to your contacts to find $who. Allow Contacts for NEX, then ask again.",
                 "needs_permission",
             )
         }
@@ -691,7 +691,7 @@ internal object DirectActions {
         if (svc == null) {
             return res(
                 false,
-                "I opened your WhatsApp chat with $name with the message typed. Tap Send (switch on JARVIS's accessibility service and I can send it myself).",
+                "I opened your WhatsApp chat with $name with the message typed. Tap Send (switch on NEX's accessibility service and I can send it myself).",
                 "typed_not_sent",
             )
         }
@@ -713,7 +713,7 @@ internal object DirectActions {
         if (number.isBlank()) return res(false, "I don't have a phone number for $name.", "not_found")
         if (!granted(act, android.Manifest.permission.SEND_SMS)) {
             if (askOnce(act, android.Manifest.permission.SEND_SMS, 111)) {
-                return res(false, "I need permission to send texts. Allow SMS for JARVIS, then ask again.", "needs_permission")
+                return res(false, "I need permission to send texts. Allow SMS for NEX, then ask again.", "needs_permission")
             }
             // Still not granted (declined, or a restricted setting on this install): hand
             // it to the Messages app with the text typed, and say that it isn't sent.
@@ -773,7 +773,7 @@ internal object DirectActions {
             else res(false, "The phone app wouldn't start the call.")
         }
         if (askOnce(act, android.Manifest.permission.CALL_PHONE, 112)) {
-            return res(false, "I need permission to place calls. Allow Phone for JARVIS, then ask again.", "needs_permission")
+            return res(false, "I need permission to place calls. Allow Phone for NEX, then ask again.", "needs_permission")
         }
         val dial = Intent(Intent.ACTION_DIAL, tel)
         dial.resolveActivity(act.packageManager)?.packageName?.let { if (suspended(act, it)) return pausedApp("The phone app") }
@@ -805,7 +805,7 @@ internal object DirectActions {
         val am = audio(act)
         val kind = if (video) "video call" else "call"
         // Every wait below stays inside the JS side's 15 s ceiling (PHONE_INVOKE_TIMEOUT_MS).
-        // JARVIS's own mic puts the phone in the same mode (seen in the audio log
+        // NEX's own mic puts the phone in the same mode (seen in the audio log
         // 2026-10-18), so only a change INTO call mode counts as the call starting.
         val wasInCommunication = am.mode == AudioManager.MODE_IN_COMMUNICATION
         val inCall = { ms: Long ->
@@ -816,7 +816,7 @@ internal object DirectActions {
                 .setDataAndType(ContentUris.withAppendedId(ContactsContract.Data.CONTENT_URI, rowId), mime)
                 .setPackage(pkg)
             // WhatsApp guards this activity: live 2026-10-18 it was a "Permission Denial"
-            // for JARVIS (only privileged callers like the system assistant get in). A
+            // for NEX (only privileged callers like the system assistant get in). A
             // refused start falls through to the chat's own call button below.
             if (open(act, intent)) {
                 return if (inCall(8_000)) res(true, "WhatsApp $kind to $name started.")
@@ -825,7 +825,7 @@ internal object DirectActions {
         }
         // Open the chat by the official link and press its call button.
         val svc = JarvisAccessibilityService.instance
-            ?: return res(false, "A WhatsApp $kind needs JARVIS's accessibility service switched on.", "accessibility_disabled")
+            ?: return res(false, "A WhatsApp $kind needs NEX's accessibility service switched on.", "accessibility_disabled")
         if (svc.isDeviceLocked()) return res(false, "The phone is locked, so I can't start that call.", "device_locked")
         if (!open(act, Intent(Intent.ACTION_VIEW, Uri.parse("https://api.whatsapp.com/send?phone=$digits")).setPackage(pkg))) {
             return res(false, "WhatsApp wouldn't open.")
@@ -861,7 +861,7 @@ internal object DirectActions {
             open(act, intent)
             return@guarded res(
                 false,
-                "I need notification access first. I've opened the screen: switch JARVIS on there, then ask again.",
+                "I need notification access first. I've opened the screen: switch NEX on there, then ask again.",
                 "needs_access",
             )
         }

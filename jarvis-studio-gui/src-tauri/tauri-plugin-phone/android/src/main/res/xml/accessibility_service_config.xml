@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Capabilities JARVIS's accessibility service requests:
+<!-- Capabilities NEX's accessibility service requests:
      - retrieve window content (read the node tree)
      - retrieve interactive windows + view ids (better node targeting)
      - perform gestures (taps / swipes via dispatchGesture)

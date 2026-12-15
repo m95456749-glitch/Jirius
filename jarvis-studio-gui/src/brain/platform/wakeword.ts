@@ -51,6 +51,8 @@ const CLIP_WAIT_MS = 19000;
 const POLL_MS = 140; // how often JS asks the native engine "any new detection?" — low
 // enough that a wake is picked up almost immediately (the poll is a cheap atomic read).
 const POLL_STUCK_MS = 3000; // a poll unanswered this long is presumed dropped
+const START_RETRY_BASE_MS = 500;
+const START_RETRY_MAX_MS = 8000;
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -96,7 +98,7 @@ export interface WakeWordOpts {
   /** `prompt: ""` asks for no vocabulary prompt (the wake check needs an unbiased ear). */
   transcribe?: (blob: Blob, o?: { prompt?: string }) => Promise<string>;
   isBusy: () => boolean;
-  /** A wake heard while isBusy(): true once JARVIS is free to take it (a reply being read
+  /** A wake heard while isBusy(): true once NEX is free to take it (a reply being read
    *  out was cut short), false to drop it, having told the user why. Never queues. */
   onBusy?: () => Promise<boolean>;
   onStatus?: (s: "listening" | "idle") => void;
@@ -109,10 +111,10 @@ export interface WakeWordOpts {
 }
 
 // ── Stuck-listener recovery ───────────────────────────────────────────────────
-// Reported live: "after a timer is set, JARVIS stopped responding to Hey Jarvis."
+// Reported live: "after a timer is set, NEX stopped responding to Hey Jarvis."
 // The obvious mechanism — the Clock intent stealing foreground and the mic
 // foreground-service resume being refused — was MEASURED AND RULED OUT:
-// EXTRA_SKIP_UI keeps JARVIS as topResumedActivity and polling never pauses.
+// EXTRA_SKIP_UI keeps NEX as topResumedActivity and polling never pauses.
 // The real trigger is still unidentified.
 //
 // What IS certain from the code is that this listener had two ways to wedge
@@ -160,6 +162,14 @@ export class WakeWordListener {
   private onVisible?: () => void;
   /** When the in-flight poll started (0 = none). See poll(). */
   private pollingSince = 0;
+  /** One native start at a time; transient failures back off instead of flooding IPC. */
+  private startAttempt: Promise<boolean> | null = null;
+  private startAttemptResetsUserStop = false;
+  private startRetryAt = 0;
+  private startRetryDelay = START_RETRY_BASE_MS;
+  private lastStartError = "";
+  /** A pending native detection can predate this WebView's first baseline poll. */
+  private pendingHandledSeq = -1;
 
   constructor(private opts: WakeWordOpts) {}
 
@@ -211,9 +221,9 @@ export class WakeWordListener {
    * every second without loss). So we poll a monotonic detection counter instead.
    */
   private boot(): void {
-    // Kick the engine (best-effort — its reply may be dropped by the bridge; the poll
-    // loop below confirms liveness and restarts it if it's ever down).
-    void invoke("plugin:phone|start_wake_word").catch(() => {});
+    // This is an explicit user-enabled start, so it may clear a notification Stop.
+    // Automatic recovery below always passes resetUserStop: false.
+    void this.requestNativeStart(true);
     this.pollTimer = setInterval(() => void this.poll(), POLL_MS);
 
     // Coming back to the foreground is the moment a resume is most likely to be
@@ -223,10 +233,66 @@ export class WakeWordListener {
     if (typeof document !== "undefined") {
       this.onVisible = () => {
         if (!this.on || this.handling || document.hidden) return;
-        void invoke("plugin:phone|start_wake_word").catch(() => {});
+        // Returning to NEX is an explicit foreground resume; only this path and the
+        // initial user-enabled start may clear a notification Stop.
+        void this.requestNativeStart(true);
       };
       document.addEventListener("visibilitychange", this.onVisible);
     }
+  }
+
+  /** Start the native service once, with bounded exponential recovery on failure. */
+  private requestNativeStart(resetUserStop = false): Promise<boolean> {
+    if (!this.on || !inTauri()) return Promise.resolve(false);
+
+    if (resetUserStop) {
+      this.startRetryAt = 0;
+      this.startRetryDelay = START_RETRY_BASE_MS;
+    }
+
+    if (this.startAttempt) {
+      // If an automatic start was already in flight when the user foregrounded NEX,
+      // let it settle before issuing the explicit start that may clear notification Stop.
+      if (resetUserStop && !this.startAttemptResetsUserStop) {
+        return this.startAttempt.then(() => this.requestNativeStart(true));
+      }
+      return this.startAttempt;
+    }
+    if (!resetUserStop && Date.now() < this.startRetryAt) return Promise.resolve(false);
+
+    this.startAttemptResetsUserStop = resetUserStop;
+    const attempt = Promise.resolve().then(async (): Promise<boolean> => {
+      try {
+        const result = await withTimeout(
+          invoke<{ ok: boolean; summary: string }>("plugin:phone|start_wake_word", {
+            resetUserStop,
+          }),
+          POLL_STUCK_MS,
+          "wake-word start",
+        );
+        if (!result?.ok) {
+          this.lastStartError = result?.summary || "Native wake-word start was refused.";
+          this.startRetryAt = Date.now() + this.startRetryDelay;
+          this.startRetryDelay = Math.min(this.startRetryDelay * 2, START_RETRY_MAX_MS);
+          return false;
+        }
+        this.lastStartError = "";
+        this.startRetryAt = 0;
+        this.startRetryDelay = START_RETRY_BASE_MS;
+        return true;
+      } catch (error) {
+        this.lastStartError = String((error as Error)?.message ?? error);
+        this.startRetryAt = Date.now() + this.startRetryDelay;
+        this.startRetryDelay = Math.min(this.startRetryDelay * 2, START_RETRY_MAX_MS);
+        return false;
+      } finally {
+        // There is a single-flight guard, so no newer attempt can replace this one.
+        this.startAttempt = null;
+        this.startAttemptResetsUserStop = false;
+      }
+    });
+    this.startAttempt = attempt;
+    return attempt;
   }
 
   /**
@@ -255,12 +321,14 @@ export class WakeWordListener {
       this.handling = false;
       this.opts.onStatus?.("idle");
       this.opts.onError?.("Wake word got stuck mid-command — restarting the listener.");
-      void invoke("plugin:phone|start_wake_word").catch(() => {});
+      void this.requestNativeStart(false);
       return;
     }
     type WakeState = {
       seq?: number;
       listening?: boolean;
+      pending?: boolean;
+      stoppedByUser?: boolean;
       pausedForSpeech?: boolean;
       preRoll?: string;
       speech?: boolean;
@@ -273,31 +341,51 @@ export class WakeWordListener {
     }
     if (!st || !this.on) return;
     const seq = typeof st.seq === "number" ? st.seq : 0;
-    if (st.pausedForSpeech) {
-      // Ignore stale detections gathered just before playback paused the recorder;
-      // they must not be transcribed as new user speech after ARVO finishes.
+    if (st.stoppedByUser) {
+      // The notification Stop is authoritative. Polling must never undo it; a
+      // foreground resume is the only automatic path allowed to clear this flag.
       if (this.lastSeq < 0 || seq > this.lastSeq) this.lastSeq = seq;
+      if (st.pending && seq > 0) this.pendingHandledSeq = seq;
       this.notListeningStreak = 0;
       return;
     }
+    if (st.pausedForSpeech) {
+      // Ignore stale detections gathered just before playback paused the recorder;
+      // they must not be transcribed as new user speech after NEX finishes.
+      if (this.lastSeq < 0 || seq > this.lastSeq) this.lastSeq = seq;
+      if (st.pending && seq > 0) this.pendingHandledSeq = seq;
+      this.notListeningStreak = 0;
+      return;
+    }
+
+    // A native detection can arrive while Android is resuming a cold WebView. In that
+    // case seq is already the first poll's baseline, so only the durable pending bit
+    // tells us there is still a clip waiting. Mark it before dispatch so repeated polls
+    // cannot deliver the same detection twice.
+    if (st.pending && seq > 0 && this.pendingHandledSeq !== seq) {
+      this.lastSeq = Math.max(this.lastSeq, seq);
+      this.pendingHandledSeq = seq;
+      void this.onWake(st.preRoll ? { wav: st.preRoll, speech: st.speech !== false } : undefined);
+      return;
+    }
     if (this.lastSeq < 0) {
-      this.lastSeq = seq; // first poll: baseline, don't react to pre-existing detections
+      this.lastSeq = seq; // first poll: baseline, don't react to consumed detections
     } else if (seq > this.lastSeq) {
       this.lastSeq = seq;
+      this.pendingHandledSeq = seq;
       void this.onWake(st.preRoll ? { wav: st.preRoll, speech: st.speech !== false } : undefined);
       return;
     }
     if (st.listening) {
       this.notListeningStreak = 0;
     } else {
-      // Engine isn't up — (re)start it. On a fresh cold start the first attempts may
-      // race the bridge; only surface a fatal if it stays down for a sustained stretch
-      // (~6s), which points at a genuine mic/asset failure rather than a startup blip.
+      // Engine isn't up — request a single-flight start with backoff. Only surface a
+      // fatal if it stays down for a sustained stretch (~6s), not during a cold start.
       this.notListeningStreak += 1;
-      void invoke("plugin:phone|start_wake_word").catch(() => {});
+      void this.requestNativeStart(false);
       if (this.notListeningStreak === 20) {
         this.opts.onFatal?.(
-          "Could not start on-device wake word — check that JARVIS has microphone access.",
+          "Could not start on-device wake word — check that NEX has microphone access.",
         );
       }
     }
@@ -308,7 +396,7 @@ export class WakeWordListener {
     this.handling = true;
     this.handlingSince = Date.now();
     try {
-      // Native has already beeped and buzzed, so a wake heard while JARVIS is busy can't
+      // Native has already beeped and buzzed, so a wake heard while NEX is busy can't
       // just be dropped: that reads as "it heard me and ignored me" (2026-12-04). onBusy
       // says why, or makes room by cutting a spoken reply short.
       if (this.opts.isBusy() && !(await this.opts.onBusy?.())) return;
@@ -326,7 +414,7 @@ export class WakeWordListener {
       let text = "";
       try {
         const wav = new Blob([base64ToBytes(c.wav)], { type: "audio/wav" });
-        // The hint is the name alone, never the command prompt's "Hey JARVIS": Whisper can
+        // The hint is the name alone, never the command prompt's "Hey Jarvis": Whisper can
         // echo its prompt, and an echo of "Jarvis" has no greeting, so it can't pass the
         // wake check on its own.
         text = await this.transcribeBlob(wav, { prompt: "Jirius" });
@@ -353,20 +441,12 @@ export class WakeWordListener {
       this.handling = false;
       // The engine keeps running through a command; this only revives one that died.
       if (this.on) {
-        try {
-          await invoke("plugin:phone|start_wake_word");
-        } catch (e) {
-          // Never silent. A resume can legitimately be refused while the app is
-          // backgrounded (Android blocks starting a microphone foreground service
-          // from there) — that case is expected and the visibilitychange handler
-          // above will retry, so only bother the user when we ARE visible and it
-          // still failed, which means the engine is genuinely down.
-          const hidden = typeof document !== "undefined" && document.hidden;
-          if (!hidden) {
-            this.opts.onError?.(
-              `Couldn't restart wake-word listening: ${String((e as Error)?.message ?? e)}`,
-            );
-          }
+        const restarted = await this.requestNativeStart(false);
+        // Android can refuse a microphone FGS start while its app is backgrounded;
+        // visibilitychange retries explicitly when NEX returns to the foreground.
+        const hidden = typeof document !== "undefined" && document.hidden;
+        if (!restarted && !hidden && this.lastStartError) {
+          this.opts.onError?.(`Couldn't restart wake-word listening: ${this.lastStartError}`);
         }
       }
     }

@@ -1,4 +1,4 @@
-//! Curated model catalog: real benchmark scores for the model families JARVIS can
+//! Curated model catalog: real benchmark scores for the model families NEX can
 //! reach, so smart routing doesn't depend on an LLM's guess.
 //! Port of `src/brain/modelCatalog.ts` (`modelRanker.test.ts` runs against it).
 //!
@@ -11,7 +11,7 @@
 //! 3.8 Flash (real: 30 vs 41). The table is the ground truth; the ranker asks an LLM
 //! only about models that aren't in it.
 //!
-//! Where AA lists several reasoning efforts, the score is the one JARVIS actually
+//! Where AA lists several reasoning efforts, the score is the one NEX actually
 //! runs at: Groq gpt-oss gets reasoning_effort=low; other providers use their
 //! default, taken as the middle of the published range. Older models AA no longer
 //! tracks sit below their tracked successor (marked "older").

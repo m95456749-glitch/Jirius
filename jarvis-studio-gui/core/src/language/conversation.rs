@@ -128,7 +128,7 @@ mod tests {
 
     const OBJECTIVE: &str =
         "Open Settings and freshly read both IMEI numbers from the phone screen";
-    const BLOCKED: &str = "I couldn't finish. (failed) Call request_tool_access for this tool, then enable JARVIS in Android Accessibility settings. Still unconfirmed: read both IMEI numbers.";
+    const BLOCKED: &str = "I couldn't finish. (failed) Call request_tool_access for this tool, then enable NEX in Android Accessibility settings. Still unconfirmed: read both IMEI numbers.";
 
     fn convo(reply: &str, followup: &str) -> Vec<ChatMessage> {
         vec![

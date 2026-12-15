@@ -1,6 +1,6 @@
 ## Default Permission
 
-Allows the JARVIS brain to drive the phone via the AccessibilityService.
+Allows the NEX brain to drive the phone via the AccessibilityService.
 
 #### This default permission set includes the following:
 

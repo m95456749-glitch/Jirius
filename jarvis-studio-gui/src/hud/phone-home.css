@@ -1,8 +1,8 @@
 /* The phone home (PhoneHome.jsx). One quiet column of type, weighted to the bottom where
-   the thumb is; one bar below it. Cyan (--ac) is reserved for JARVIS itself: the orb and
+   the thumb is; one bar below it. Cyan (--ac) is reserved for NEX itself: the orb and
    the glow behind the bar. Type scale: 14 / 16 / 22 / 30 / 34, Inter. */
 
-/* The theme's glow sits behind the bar, where JARVIS is, not mid-screen where the big
+/* The theme's glow sits behind the bar, where NEX is, not mid-screen where the big
    orb used to be. */
 .home--phone:not(.home--bg-aurora) .home-bg::after {
   background: radial-gradient(
@@ -31,7 +31,7 @@
   padding: 28px 0 18px;
   transition: opacity 0.4s ease;
 }
-/* While JARVIS listens, the screen steps back and the bar's glow is the only thing lit. */
+/* While NEX listens, the screen steps back and the bar's glow is the only thing lit. */
 .ph--hushed {
   opacity: 0.32;
 }

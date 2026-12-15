@@ -1,4 +1,4 @@
-/* The HUD's own state: JARVIS driving it (uiCommand), today's agenda, the terminal's
+/* The HUD's own state: NEX driving it (uiCommand), today's agenda, the terminal's
  * command log and the screen look (Customize) — and `onDispatched`, what must happen
  * after any action, whoever dispatched it. */
 
@@ -13,7 +13,7 @@ import { loadCommands, saveCommands } from "./storage";
 import { uid } from "./shared";
 
 export function useHud({ syncMemoryRef }) {
-  // JARVIS driving its own HUD (control_interface tool). App.jsx watches uiCommand.nonce.
+  // NEX driving its own HUD (control_interface tool). App.jsx watches uiCommand.nonce.
   const [uiCommand, setUiCommand] = useState(null);
   const emitUiCommand = useCallback((cmd) => {
     if (cmd) setUiCommand({ cmd, nonce: uid() });
@@ -46,7 +46,7 @@ export function useHud({ syncMemoryRef }) {
     });
   }, []);
 
-  // Terminal ▸ Clear. The log is display-only, so clearing it forgets nothing JARVIS uses.
+  // Terminal ▸ Clear. The log is display-only, so clearing it forgets nothing NEX uses.
   const clearCommands = useCallback(() => {
     setCommands([]);
     saveCommands([]);

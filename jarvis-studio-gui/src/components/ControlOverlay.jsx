@@ -1,15 +1,15 @@
-// ControlOverlay.jsx — the floating "JARVIS CONTROLLING" HUD shown DURING desktop
+// ControlOverlay.jsx — the floating "NEX CONTROLLING" HUD shown DURING desktop
 // computer control.
 //
 // Compact bar by default (LIVE/PAUSED + timer, Stop / Pause-Resume / Minimize, and
-// a CORRECTION textbox to steer JARVIS mid-task). EXPAND it to watch the whole
-// process live: the PLAN, the scrolling step log, and the screenshots JARVIS is
+// a CORRECTION textbox to steer NEX mid-task). EXPAND it to watch the whole
+// process live: the PLAN, the scrolling step log, and the screenshots NEX is
 // taking. Minimize it to a tiny LIVE pill.
 //
-// It's its own Tauri window (label "control-overlay") because while JARVIS drives
+// It's its own Tauri window (label "control-overlay") because while NEX drives
 // the desktop the controlled app is in front, not the main HUD. It never covers the
-// screen, so it can't block JARVIS's own clicks; the window TITLE is "JARVIS", so
-// computer._guard() treats it as JARVIS's own and won't actuate while you type here.
+// screen, so it can't block NEX's own clicks; the window TITLE is "NEX", so
+// computer._guard() treats it as NEX's own and won't actuate while you type here.
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { t } from "../i18n";
@@ -217,7 +217,7 @@ export default function ControlOverlay() {
 
       <div className="co-bar">
         <span className="co-dot" aria-hidden="true" />
-        <span className="co-title">{t("ARVO CONTROLLING")}</span>
+        <span className="co-title">{t("NEX CONTROLLING")}</span>
         <span className={`co-live${paused ? " co-live--paused" : ""}`}>
           {paused ? t("PAUSED") : t("LIVE")}
         </span>
@@ -266,7 +266,7 @@ export default function ControlOverlay() {
             {lastShot?.image && (
               <div className="co-shot">
                 <span className="co-shot-label">{t("SEEN")}</span>
-                <img src={lastShot.image} alt={t("what ARVO sees")} />
+                <img src={lastShot.image} alt={t("what NEX sees")} />
               </div>
             )}
             <div className="co-steps" ref={stepsRef} aria-live="polite">
@@ -304,7 +304,7 @@ export default function ControlOverlay() {
             ▸
           </span>
           <span className="co-status-txt">
-            {lastStep || (paused ? t("Paused — ARVO is holding.") : t("Working…"))}
+            {lastStep || (paused ? t("Paused — NEX is holding.") : t("Working…"))}
           </span>
         </div>
       )}
@@ -318,7 +318,7 @@ export default function ControlOverlay() {
           onKeyDown={(e) => {
             if (e.key === "Enter") sendCorr();
           }}
-          placeholder={t("Tell ARVO what to fix…")}
+          placeholder={t("Tell NEX what to fix…")}
         />
         <button className="co-btn co-send" title={t("Send correction")} onClick={sendCorr}>
           ➤

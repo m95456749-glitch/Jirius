@@ -71,7 +71,7 @@
   line-height: 1.6;
   overflow-wrap: anywhere;
 }
-/* Who is speaking: the JARVIS orb and name, once per run of replies. */
+/* Who is speaking: the NEX orb and name, once per run of replies. */
 .cv-who {
   display: flex;
   align-items: center;
@@ -114,7 +114,7 @@
     opacity: 1;
   }
 }
-/* You: a luminous accent bubble, flat corner toward the speaker. JARVIS: a quiet
+/* You: a luminous accent bubble, flat corner toward the speaker. NEX: a quiet
    glass card with a hairline accent edge, so long answers, code and tables sit on it. */
 .cv-msg--user .cv-bubble {
   max-width: min(82%, 520px);
@@ -312,7 +312,7 @@
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
-/* Row action under a JARVIS reply. */
+/* Row action under a NEX reply. */
 .cv-copy {
   display: inline-flex;
   align-items: center;

@@ -1,6 +1,6 @@
 //! # jirius-core — the brain's functional core
 //!
-//! JARVIS's brain is split in two (docs/ARCHITECTURE.md §10):
+//! NEX's brain is split in two (docs/ARCHITECTURE.md §10):
 //!
 //! * **This crate** holds the *decisions*: pure functions from facts to answers —
 //!   which model class a request needs, whether a provider error means "spent" or

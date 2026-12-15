@@ -28,8 +28,8 @@ import type { ChatRequestContext } from "../index";
 import { buildSystemPrompt, userContext } from "./systemPrompt";
 import type { BrainContext, TurnScope } from "./context";
 
-/** Past turns sent with each chat request (storage keeps more). */
-const SENT_HISTORY_TURNS = 12;
+/** Recent messages sent with each request (storage keeps more; four user/assistant exchanges). */
+export const SENT_HISTORY_TURNS = 8;
 
 // A spoken question got a minute-long spoken essay with bullet lists (live 2026-11-29).
 const SPOKEN_REQUEST =
@@ -84,8 +84,8 @@ export async function buildTurnRequest(
       (!scope?.onlyTools || scope.onlyTools.has(t.name)) &&
       (!scope?.informationOnly || informationOnly(toSpec(t.name, {}))),
   );
-  // Storage keeps 40 turns; the model gets the last 12. Every turn is resent on
-  // every call (twice when a tool runs), against free-tier per-minute token caps.
+  // Storage keeps 40 messages; the model gets four recent user/assistant exchanges.
+  // Every message is resent on each call (twice when a tool runs), against token caps.
   const history = includeConversation
     ? await memory.recentTurns(
         SENT_HISTORY_TURNS,

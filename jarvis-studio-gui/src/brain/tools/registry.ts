@@ -1,5 +1,5 @@
 /**
- * Tool registry — every tool JARVIS has, the palette advertised to the model, and the
+ * Tool registry — every tool NEX has, the palette advertised to the model, and the
  * lowering of a tool call to the one ActionSpec the dispatcher runs.
  *
  * Each tool is defined once, in ./definitions/ (`ToolDef`: declaration, lowering, group,
@@ -58,7 +58,7 @@ const BY_NAME: ReadonlyMap<string, ToolDef> = new Map(TOOLS.map((tool) => [tool.
  * What this install can actually DO — derived from the credentials present, not
  * from whichever tier happens to be generating text.
  *
- * This was keyed on `tier` alone, which was the "JARVIS can't web search" bug.
+ * This was keyed on `tier` alone, which was the "NEX can't web search" bug.
  * `webSearch()` in tools/http.ts grounds through `config.keys.gemini[0]` and works
  * regardless of which model is answering — but resolveBrainConfig() returns tier
  * "groq" whenever a Groq key exists (including when BOTH keys are set), and
@@ -253,7 +253,7 @@ export const TOOL_GROUPS = {
     cue: /\b(schedule|agenda|calendar|meeting|appointment|routines?|playbooks?|every (?:day|morning|evening|night|week|weekday)|each (?:day|morning)|daily|weekdays?|weekends?|teach|recipe|alarms|timers|cancel|delete|dismiss|snooze|(?:stop|end|turn off|silence) (?:the |my |that )?(?:timer|alarm)|time left|how long left|(?:am i|are we) (?:free|busy)|what do i have|(?:get|come|arrive|i'?m) home|whenever i)\b/i,
   },
   hud: {
-    blurb: "JARVIS's own screen: theme, background, panels, opening its views, clearing the chat",
+    blurb: "NEX's own screen: theme, background, panels, opening its views, clearing the chat",
     cue: /\b(theme|colou?r|background|panels?|hud|layout|density|compact|interface|clear|reset|minimi[sz]e|expand|collapse|settings|memory|customi[sz]e|conversation mode|mute|unmute|new chat)\b/i,
   },
   create: {
@@ -262,7 +262,7 @@ export const TOOL_GROUPS = {
     cue: /\b(apps?|web ?pages?|websites?|html|css|javascript|code|scripts?|programs?|games?|calculators?|quiz(?:zes)?|documents?|docs?|essays?|reports?|letters?|notes|study (?:sheet|guide)|cheat ?sheet|artifacts?|python|java|c\+\+)\b/i,
   },
   // Never preloaded by the request's words, only by load_tools: the user wants the
-  // editor's tools offered when JARVIS asks for them, not resent on every turn.
+  // editor's tools offered when NEX asks for them, not resent on every turn.
   editor: {
     blurb:
       "the editor: read a document, page or code made earlier, and change exact parts of it in place",

@@ -13,21 +13,21 @@ import org.json.JSONArray
 
 /**
  * WhatsApp on the phone, for when the PC isn't there to answer (its own channel is a
- * linked device, desktop whatsapp_channel.py). JARVIS watches WhatsApp's notifications
+ * linked device, desktop whatsapp_channel.py). NEX watches WhatsApp's notifications
  * (JarvisNotificationListener) and answers through the notification's own reply button,
  * so nothing opens on screen.
  *
  * Who counts: a person's chat (never a group) whose title is a contact the user listed,
- * by name or number, with a message that starts with JARVIS's name ("Jarvis, set a
- * timer for 10 minutes"). WhatsApp doesn't notify the owner about their own messages,
- * so the "Message yourself" chat can't reach JARVIS this way: the user's own commands
+ * by name or number, with a message using the existing "Jarvis, ..." command prefix
+ * ("Jarvis, set a timer for 10 minutes"). WhatsApp doesn't notify the owner about their own messages,
+ * so the "Message yourself" chat can't reach NEX this way: the user's own commands
  * come from another number (a second number on WhatsApp Business on this phone works).
  *
  * Nothing is decided here. A command is queued with a `seq`; JS polls it (`poll_whatsapp`,
  * never the event bridge, ARCHITECTURE §5), runs it as an ordinary brain turn and sends
  * the answer back with `whatsapp_reply`. A hidden WebView is paused about a minute after
- * JARVIS leaves the screen, so when JS hasn't polled for a while a command also posts a
- * "tap to run" notification: opening JARVIS runs it. Nothing is answered for JS.
+ * NEX leaves the screen, so when JS hasn't polled for a while a command also posts a
+ * "tap to run" notification: opening NEX runs it. Nothing is answered for JS.
  */
 object WhatsAppInbox {
     private const val TAG = "WhatsAppInbox"
@@ -53,8 +53,8 @@ object WhatsAppInbox {
 
     private val NAME = Regex("""^\W*(?:(?:hey|hi|ok(?:ay)?|yo)\W+)?jarvis\b\W*""", RegexOption.IGNORE_CASE)
 
-    /** The command in a message that starts with JARVIS's name, without the name; null
-     *  when it doesn't (not for JARVIS). The desktop's whatsapp_channel.addressed. */
+    /** The command after the legacy "Jarvis" prefix; null when the prefix is absent.
+     *  Kept in step with the desktop's whatsapp_channel.addressed. */
     fun addressed(text: String): String? {
         val m = NAME.find(text) ?: return null
         return text.substring(m.range.last + 1).trim()
@@ -133,7 +133,7 @@ object WhatsAppInbox {
             val upTo = seenUpTo[sbn.key] ?: 0L
             val me = style.user
             val news = style.messages.filter { m ->
-                // The user's own messages (JARVIS's replies too) have no person, or the
+                // The user's own messages (NEX's replies too) have no person, or the
                 // style's user as theirs.
                 val who = m.person
                 val mine = who == null || (who.key != null && who.key == me.key) ||
@@ -156,7 +156,7 @@ object WhatsAppInbox {
         if (SystemClock.elapsedRealtime() - lastPoll > JS_ASLEEP_MS) notice(context, fresh.last())
     }
 
-    /** JARVIS isn't running its brain right now: say a command is waiting. */
+    /** NEX isn't running its brain right now: say a command is waiting. */
     private fun notice(context: Context, c: Command) {
         val open = context.packageManager.getLaunchIntentForPackage(context.packageName)?.apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
@@ -167,8 +167,8 @@ object WhatsAppInbox {
         )
         val n = NotificationCompat.Builder(context, PhonePlugin.REMINDER_CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_dialog_info)
-            .setContentTitle("WhatsApp for JARVIS from ${c.sender}")
-            .setContentText("“${c.text}” — tap and JARVIS answers it.")
+            .setContentTitle("WhatsApp for NEX from ${c.sender}")
+            .setContentText("“${c.text}” — tap and NEX answers it.")
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setAutoCancel(true)

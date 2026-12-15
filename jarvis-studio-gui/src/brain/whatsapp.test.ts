@@ -11,7 +11,7 @@ describe("whatsappDecision", () => {
     expect(whatsappDecision("always", "online", now, now)).toBe("run");
   });
 
-  it("doesn't run what came in while JARVIS was asleep", () => {
+  it("doesn't run what came in while NEX was asleep", () => {
     expect(whatsappDecision("always", "offline", now - WA_STALE_MS - 1, now)).toBe("stale");
     expect(whatsappDecision("always", "offline", now - WA_STALE_MS + 1_000, now)).toBe("run");
     // …unless the PC is there to have answered it.

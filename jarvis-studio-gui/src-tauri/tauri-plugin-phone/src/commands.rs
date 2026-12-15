@@ -126,7 +126,7 @@ phone_command!(finish_pcm_speech() -> ActionResponse);
 phone_command!(stop_speaking() -> ActionResponse);
 phone_command!(poll_speaking() -> crate::models::SpeakingStateResponse);
 phone_command!(ensure_microphone_permission() -> ActionResponse);
-phone_command!(start_wake_word() -> ActionResponse);
+phone_command!(start_wake_word(reset_user_stop: bool) -> ActionResponse, WakeWordStartRequest);
 phone_command!(stop_wake_word() -> ActionResponse);
 phone_command!(poll_wake_word() -> crate::models::WakeStateResponse);
 phone_command!(show_stop_overlay() -> ActionResponse);

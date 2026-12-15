@@ -31,7 +31,7 @@ export function useChatTurns({
 }) {
   // While the Remote Desktop live view is open, every command (typed OR spoken)
   // is meant for the PC on screen — so it goes STRAIGHT to the desktop's own
-  // JARVIS as a task, bypassing the phone brain's routing entirely. The phone
+  // NEX as a task, bypassing the phone brain's routing entirely. The phone
   // LLM deciding whether to forward was exactly how "open Windows Explorer"
   // got a "web-based tasks only" refusal: the desktop can do it, the phone
   // model just never handed it over. A mode flag, not a prop, so the mic
@@ -275,7 +275,7 @@ export function useChatTurns({
     pcCommandRef.current = runPcCommand;
   }, [runPcCommand, pcCommandRef]);
 
-  // A photo for JARVIS to look at, from the chat's attach button.
+  // A photo for NEX to look at, from the chat's attach button.
   // A photo, a PDF (read by Gemini) or a text file (read here). One place for the chat's
   // paperclip and the home bar's +.
   const sendUpload = useCallback(

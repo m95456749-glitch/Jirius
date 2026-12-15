@@ -1,6 +1,6 @@
 // CommandPalette.jsx — the desktop's Ctrl+K box (the header's search button on a
 // phone): one field that reaches every menu, setting page and quick action, and
-// otherwise sends what you typed to JARVIS as a message. App builds the commands
+// otherwise sends what you typed to NEX as a message. App builds the commands
 // (it owns the state they change).
 
 import { useState, useEffect, useRef, useMemo } from "react";
@@ -20,7 +20,7 @@ export default function CommandPalette({ commands, onClose, onAsk }) {
   const results = useMemo(() => {
     const ranked = rankCommands(commands, q);
     return q
-      ? [...ranked, { id: "__ask", label: t("Ask ARVO: “{q}”", { q }), group: "Chat", icon: "send" }]
+      ? [...ranked, { id: "__ask", label: t("Ask NEX: “{q}”", { q }), group: "Chat", icon: "send" }]
       : ranked;
   }, [commands, q]);
 
@@ -70,7 +70,7 @@ export default function CommandPalette({ commands, onClose, onAsk }) {
             placeholder={
               IS_MOBILE
                 ? t("Search menus and actions, or ask…")
-                : t("Search menus, settings and actions — or ask ARVO…")
+                : t("Search menus, settings and actions — or ask NEX…")
             }
             aria-label={t("Command")}
             aria-controls="cmdk-list"
@@ -93,7 +93,7 @@ export default function CommandPalette({ commands, onClose, onAsk }) {
         </div>
         <div className="cmdk-list" id="cmdk-list" role="listbox" ref={listRef}>
           {results.length === 0 && (
-            <div className="cmdk-empty">{t("Type to search, or to ask ARVO anything.")}</div>
+            <div className="cmdk-empty">{t("Type to search, or to ask NEX anything.")}</div>
           )}
           {results.map((c, i) => {
             // Group headers only for the unfiltered list; a search is one ranked list.

@@ -1,5 +1,5 @@
 /**
- * Core shared types for the JARVIS TypeScript brain (Android edition).
+ * Core shared types for the NEX TypeScript brain (Android edition).
  *
  * These mirror the shapes the Python backend passes around:
  *  - chat messages (the conversation the model sees),

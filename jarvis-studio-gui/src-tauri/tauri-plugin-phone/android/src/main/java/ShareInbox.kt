@@ -3,9 +3,9 @@ package com.jarvis.phone
 import android.content.Intent
 
 /**
- * Text shared to JARVIS from another app's Share sheet (a YouTube or Netflix link, to
+ * Text shared to NEX from another app's Share sheet (a YouTube or Netflix link, to
  * play on the TV). MainActivity hands every intent here, like a routine tap: Tauri
- * registers plugins only after the WebView starts, so a share that launches JARVIS
+ * registers plugins only after the WebView starts, so a share that launches NEX
  * would never reach PhonePlugin. JS polls [shared] (`poll_share`) — `seq` bumps once
  * per share — instead of the event bridge (ARCHITECTURE §5).
  */

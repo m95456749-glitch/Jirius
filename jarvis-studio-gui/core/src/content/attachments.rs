@@ -1,4 +1,4 @@
-//! A file the user attached for JARVIS to read: a PDF (sent to Gemini as the document
+//! A file the user attached for NEX to read: a PDF (sent to Gemini as the document
 //! itself) or plain text (read on the phone, any model). Port of `fileKind` and
 //! `fileNote` in `src/brain/attachments.ts`; `textFile` stays there (it holds the whole
 //! file as read, which may be far past the cap, and would cross the bridge whole).
@@ -25,7 +25,7 @@ pub struct AttachedFile {
 }
 
 /// By extension first: Android often reports .md and .csv as application/octet-stream.
-/// `"image"`, `"pdf"`, `"text"`, or nothing for a file JARVIS can't read.
+/// `"image"`, `"pdf"`, `"text"`, or nothing for a file NEX can't read.
 pub fn file_kind(name: &str, mime: &str) -> Option<&'static str> {
     if js::test(r"\.pdf$", "i", name) || mime == "application/pdf" {
         return Some("pdf");

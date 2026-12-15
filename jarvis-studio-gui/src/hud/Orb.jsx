@@ -1,4 +1,4 @@
-/* Orb.jsx — JARVIS's presence: the talk button on the phone bar, the centre of the
+/* Orb.jsx — NEX's presence: the talk button on the phone bar, the centre of the
    desktop home, and setup's first screen. A glass sphere lit from the top left with
    energy turning inside it, drawn by one WebGL fragment shader in the accent colour.
    It flows faster and brighter while listening or thinking and pulses while speaking.

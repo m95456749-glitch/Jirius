@@ -66,7 +66,7 @@ export function useWebSocket() {
   const [netInfo, setNetInfo] = useState(null); // local/public IP + location
   const [weather, setWeather] = useState(null); // current conditions + hourly
   const [schedule, setSchedule] = useState(null); // today's agenda items
-  const [uiCommand, setUiCommand] = useState(null); // {cmd, nonce} — JARVIS controlling the app
+  const [uiCommand, setUiCommand] = useState(null); // {cmd, nonce} — NEX controlling the app
   const [permissionRequest, setPermissionRequest] = useState(null); // {id, kind, description}
   const [clarifyRequest, setClarifyRequest] = useState(null); // {id, question} — autopilot mid-task question
   const [muted, setMutedState] = useState(false); // persistent mute toggle (speech off, text on)
@@ -78,7 +78,7 @@ export function useWebSocket() {
     title: "",
     available: false,
     approved: false,
-  }); // JARVIS's own web browser
+  }); // NEX's own web browser
   const [controlState, setControlState] = useState({
     armed: false,
     available: false,
@@ -483,7 +483,7 @@ export function useWebSocket() {
     wsSend({ type: "stop_speech" });
   }, [wsSend]);
 
-  // Panic stop for JARVIS's hands: disarm desktop mouse/keyboard control and
+  // Panic stop for NEX's hands: disarm desktop mouse/keyboard control and
   // revoke browser-autopilot consent immediately. Optimistically clears local
   // state; the backend confirms via control_state / browser_state.
   const stopControl = useCallback(() => {
@@ -591,7 +591,7 @@ export function useWebSocket() {
     [wsSend],
   );
 
-  // Open or close JARVIS's own web browser from the HUD toggle.
+  // Open or close NEX's own web browser from the HUD toggle.
   const setBrowserOpen = useCallback(
     (open) => {
       wsSend({ type: "browser_control", data: { open } });

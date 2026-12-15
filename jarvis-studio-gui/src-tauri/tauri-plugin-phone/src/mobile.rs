@@ -81,7 +81,7 @@ impl<R: Runtime> Phone<R> {
     mobile_command!(stop_speaking() -> ActionResponse, "stopSpeaking");
     mobile_command!(poll_speaking() -> crate::models::SpeakingStateResponse, "pollSpeaking");
     mobile_command!(ensure_microphone_permission() -> ActionResponse, "ensureMicrophonePermission");
-    mobile_command!(start_wake_word() -> ActionResponse, "startWakeWord");
+    mobile_command!(start_wake_word(payload: WakeWordStartRequest) -> ActionResponse, "startWakeWord");
     mobile_command!(stop_wake_word() -> ActionResponse, "stopWakeWord");
     mobile_command!(poll_wake_word() -> crate::models::WakeStateResponse, "pollWakeWord");
     mobile_command!(show_stop_overlay() -> ActionResponse, "showStopOverlay");

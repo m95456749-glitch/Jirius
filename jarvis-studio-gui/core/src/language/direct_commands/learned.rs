@@ -207,7 +207,7 @@ fn value(kind: Kind, words: &[&str]) -> Option<(Value, Vec<bool>)> {
 /// The phrasing to learn from `text`, which the model answered with the one direct command
 /// `name(args)`, or `None` when it shouldn't be learned: the matcher already knows it, it
 /// leans on the conversation, asks more than that one command, answers a question (`after`:
-/// JARVIS's reply before it, "Torch or Do Not Disturb?"), or the command's value can't be
+/// NEX's reply before it, "Torch or Do Not Disturb?"), or the command's value can't be
 /// read back from its words exactly as the model called it.
 pub fn learnable(text: &str, name: &str, args: &Args, after: &str, known: bool) -> Option<Learned> {
     if crate::js::trim_end(after).ends_with('?') {
@@ -409,7 +409,7 @@ mod tests {
         ] {
             assert_eq!(phrase(text, call.clone()), None, "{text}");
         }
-        // An answer to JARVIS's question means what was asked.
+        // An answer to NEX's question means what was asked.
         let (name, a) = device("flashlight_on");
         assert_eq!(learn("lumos", name, &a, "Torch or Do Not Disturb?"), None);
         assert!(learn("lumos", name, &a, "Flashlight off.").is_some());

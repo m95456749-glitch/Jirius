@@ -1,6 +1,6 @@
 /* widgets.jsx — the home screen's cards, in the desktop's card shell (its
    hud/widgets.jsx): each one collapses to a one-line summary in its header, and
-   JARVIS can expand/collapse them by voice too (App owns the open state). The phone
+   NEX can expand/collapse them by voice too (App owns the open state). The phone
    fills them with what a phone can read: Device instead of System (Android hides
    CPU load), Battery instead of Power, network estimates, plus the phone's own
    Status and Routines cards. Customize ▸ Gauges swaps bars for rings. */
@@ -483,7 +483,7 @@ export function AgendaWidget({ items, open, onToggle, runAction }) {
       <div className="ag">
         {list.length === 0 && editing !== "new" && (
           <div className="wd-empty">
-            {t("Nothing scheduled today. Ask ARVO to remind you and it shows up here.")}
+            {t("Nothing scheduled today. Ask NEX to remind you and it shows up here.")}
           </div>
         )}
         {list.map((it, i) =>
@@ -796,7 +796,7 @@ export function LogWidget({ commands = [], onClear, open, onToggle }) {
     >
       <div className="log" ref={bodyRef}>
         {commands.length === 0 && (
-          <div className="wd-empty">{t("Every action ARVO takes for you shows up here.")}</div>
+          <div className="wd-empty">{t("Every action NEX takes for you shows up here.")}</div>
         )}
         {commands.slice(-40).map((c, i) => (
           <div key={i} className={`log-row${c.ok === false ? " is-err" : ""}`}>
@@ -818,7 +818,7 @@ export function LogWidget({ commands = [], onClear, open, onToggle }) {
   );
 }
 
-/* ───────── Status (phone): what JARVIS can do right now ─────────
+/* ───────── Status (phone): what NEX can do right now ─────────
    Every request depends on one of these. A row that's off says so here, before a
    request fails on it, and tapping it goes to where it's fixed. */
 // A PC that's switched off isn't something to fix from the phone, so only a
@@ -967,7 +967,7 @@ function RoutineForm({ routine, onSaved, onCancel }) {
       {home ? (
         <p className="rt-note">
           {t(
-            "When the phone joins your home Wi-Fi you get a notification; tap it and ARVO runs this. Home is the Wi-Fi where your TV or PC answers.",
+            "When the phone joins your home Wi-Fi you get a notification; tap it and NEX runs this. Home is the Wi-Fi where your TV or PC answers.",
           )}
         </p>
       ) : (
@@ -1140,7 +1140,7 @@ export function RoutinesWidget({ status, runAction, onSend }) {
           {editing === true && <RoutineForm onSaved={saved} onCancel={cancel} />}
           <p className="rt-note">
             {t(
-              "Say a routine's name to run it. A timed one runs on its own, or notifies you if ARVO is closed.",
+              "Say a routine's name to run it. A timed one runs on its own, or notifies you if NEX is closed.",
             )}
           </p>
         </div>

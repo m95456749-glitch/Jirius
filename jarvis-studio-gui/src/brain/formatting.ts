@@ -59,7 +59,7 @@ function mathOf(whole: string, groups: Array<string | undefined>): MathSegment {
 }
 
 /**
- * Split the small, safe Markdown subset that JARVIS renders inline: emphasis, inline code
+ * Split the small, safe Markdown subset that NEX renders inline: emphasis, inline code
  * and TeX math. Structured [CHART]/[TABLE] blocks are handled by ResponseRenderer itself.
  * No HTML is ever interpreted; math is drawn by KaTeX with its trust option off.
  */

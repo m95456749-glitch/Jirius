@@ -36,7 +36,7 @@ import Icon from "./components/Icon";
 import { setLanguage, useLanguage, t } from "./i18n";
 import { pollTtsStatus, setTtsLanguage } from "./brain/platform/webspeech";
 
-// Section name (as JARVIS says it) → panels-state key. Module-scope constant —
+// Section name (as NEX says it) → panels-state key. Module-scope constant —
 // it never changes, so there's no reason to rebuild it on every render.
 const SECTION_KEY = {
   system: "system",
@@ -72,11 +72,11 @@ function ClarifyPrompt({ request, onRespond }) {
   const submit = () => onRespond(request.id, answer.trim(), request.taskId);
   return (
     <div className="perm-overlay">
-      <div className="perm-dialog" role="alertdialog" aria-label={t("ARVO needs your input")}>
+      <div className="perm-dialog" role="alertdialog" aria-label={t("NEX needs your input")}>
         <div className="perm-icon">
           <Icon name="help" size={26} />
         </div>
-        <div className="perm-kicker">{t("ARVO needs an answer")}</div>
+        <div className="perm-kicker">{t("NEX needs an answer")}</div>
         <div className="perm-desc">{request.question}</div>
         <input
           className="clarify-input"
@@ -209,7 +209,7 @@ export default function App() {
     warmUp,
   } = useAssistant();
 
-  // ARVO: the stored language drives the whole UI. Persian is the default; the brain's
+  // NEX: the stored language drives the whole UI. Persian is the default; the brain's
   // config getter reads the same value, so replies follow it too. Only the local assistant
   // carries it (the desktop WebSocket path does not), hence the guard. Subscribing here
   // re-renders the tree when the language changes.
@@ -231,7 +231,7 @@ export default function App() {
     taskCenterActive ?? unifiedTasks.some((task) => ACTIVE_TASK_STATES.has(task.status));
   const taskBanner = activeTaskBanner(unifiedTasks);
 
-  // App owns the overlay state so JARVIS can drive them via ui_action too.
+  // App owns the overlay state so NEX can drive them via ui_action too.
   const [chatOpen, setChatOpen] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [handsFreeOpen, setHandsFreeOpen] = useState(false);
@@ -293,7 +293,7 @@ export default function App() {
           tv: {
             ready: Boolean(tvConfig?.host),
             detail: tvConfig?.host
-              ? "Uses your paired TV. Keep JARVIS visible."
+              ? "Uses your paired TV. Keep NEX visible."
               : "Pair your TV before using playback gestures.",
             setupLabel: "Connect a TV",
             setup: () => {
@@ -352,7 +352,7 @@ export default function App() {
     return () => clearTimeout(t);
   }, [toast]);
 
-  // ARVO: keep the native TTS engine on the chosen language, and say so honestly when the
+  // NEX: keep the native TTS engine on the chosen language, and say so honestly when the
   // device has no Persian voice (rather than reading Persian with an English voice).
   useEffect(() => {
     if (!appLanguage) return;
@@ -367,7 +367,7 @@ export default function App() {
     });
   }, [appLanguage, notify]);
 
-  // Effective HUD config: the base preset recolored by the user/JARVIS screen
+  // Effective HUD config: the base preset recolored by the user/NEX screen
   // settings. Memoized so it keeps a stable identity across the many re-renders
   // driven by the websocket hot path (telemetry ~1.5s, stream_delta many/sec) —
   // otherwise a fresh object every render cascades new props through the whole
@@ -473,7 +473,7 @@ export default function App() {
   // ── Global Ctrl+Space (registered in Rust) → push-to-talk ───────────────────
   // Hold to talk: pressing emits "ptt-start" (begin recording, ignore silence),
   // releasing emits "ptt-stop" (finish + transcribe what was said). Works even
-  // when JARVIS is in the background. "trigger-listen" is kept as a back-compat
+  // when NEX is in the background. "trigger-listen" is kept as a back-compat
   // single-shot (tap-to-listen) in case an older binary emits it.
   useEffect(() => {
     const unlisteners = [];
@@ -495,7 +495,7 @@ export default function App() {
     };
   }, [pttStart, finishListen, triggerListen]);
 
-  // ── Bring JARVIS to the front when it needs your approval ───────────────────
+  // ── Bring NEX to the front when it needs your approval ───────────────────
   // FALLBACK only: the floating overlay pill now shows the Approve/Deny card
   // wherever the user is, so the main window doesn't need to steal focus. Only
   // when the overlay is disabled in Settings do we surface this window instead
@@ -529,7 +529,7 @@ export default function App() {
     syncBrowserPanel(browserPanelOpen, wsSend);
   }, [browserPanelOpen, wsSend]);
 
-  // ── "JARVIS CONTROLLING" overlay (shown during desktop computer control) ────
+  // ── "NEX CONTROLLING" overlay (shown during desktop computer control) ────
   // Driven from the main window (a hidden window can't reliably show itself).
   // Desktop-only secondary window — skip on mobile.
   const controlOverlayActive =
@@ -547,7 +547,7 @@ export default function App() {
     }
   }, [isConnected, sendLocation]);
 
-  // ── JARVIS controlling its own interface (ui_action events) ────────────────
+  // ── NEX controlling its own interface (ui_action events) ────────────────
   useEffect(() => {
     if (!uiCommand) return;
     const cmd = uiCommand.cmd;
@@ -718,16 +718,16 @@ export default function App() {
         },
         { keywords: "chat reset clear fresh" },
       ),
-      cmd("memory", "Menus", "Memory — what JARVIS knows", "memory", () => setMemoryOpen(true), {
+      cmd("memory", "Menus", "Memory — what NEX knows", "memory", () => setMemoryOpen(true), {
         keywords: "facts playbooks remember forget saved chats",
       }),
       cmd("skills", "Menus", "Skills", "skills", () => setSkillsOpen(true), {
         keywords: "qr clipboard tools",
       }),
-      cmd("caps", "Menus", "What can JARVIS do?", "caps", () => setCapsOpen(true), {
+      cmd("caps", "Menus", "What can NEX do?", "caps", () => setCapsOpen(true), {
         keywords: "capabilities ideas help features examples",
       }),
-      cmd("docs", "Menus", "JARVIS Docs — how to use it", "help", () => setDocsOpen(true), {
+      cmd("docs", "Menus", "NEX Docs — how to use it", "help", () => setDocsOpen(true), {
         keywords: "help guide manual documentation how to faq troubleshooting",
       }),
       cmd("activity", "Menus", "Tasks", "activity", () => setActivityOpen(true), {
@@ -780,13 +780,13 @@ export default function App() {
         cmd(
           `agent-${a.id}`,
           "Assistant",
-          a.id === "auto" ? "Agents: let JARVIS pick (Auto)" : `Agents: use the ${a.name} agent`,
+          a.id === "auto" ? "Agents: let NEX pick (Auto)" : `Agents: use the ${a.name} agent`,
           "route",
           () => {
             pickAgent(a.id);
             notify(
               a.id === "auto"
-                ? "Auto: JARVIS picks the agents"
+                ? "Auto: NEX picks the agents"
                 : `${agentById(a.id).name} agent: your requests go to it`,
             );
           },
@@ -805,7 +805,7 @@ export default function App() {
       cmd(
         "mute",
         "Voice",
-        muted ? "Unmute JARVIS" : "Mute JARVIS (text only)",
+        muted ? "Unmute NEX" : "Mute NEX (text only)",
         muted ? "volume" : "mute",
         () => setMute(!muted),
         { keywords: "sound silence voice", state: muted ? "Muted" : null },
@@ -908,7 +908,7 @@ export default function App() {
       (!exploring && (!isConnected || sysInfo.needs_setup)),
     ),
   });
-  // Unread (the ☰ dot) = a turn ran while JARVIS wasn't on screen (a wake word with the app
+  // Unread (the ☰ dot) = a turn ran while NEX wasn't on screen (a wake word with the app
   // in the background) and its reply is in. One asked from home is answered in place there,
   // so it isn't news. Keyed on the turn, not the message count: the restored conversation
   // and the launch greeting both arrive after mount.
@@ -980,8 +980,8 @@ export default function App() {
         {/* Persistent mute toggle: keeps speech off (text still shows) until untoggled */}
         <button
           className={`hud-fixed-btn ${muted ? "hud-fixed-btn--muted" : ""}`}
-          aria-label={muted ? t("Unmute ARVO") : t("Mute ARVO (text only)")}
-          title={muted ? t("Muted: replies show as text. Tap to unmute") : t("Mute ARVO (text only)")}
+          aria-label={muted ? t("Unmute NEX") : t("Mute NEX (text only)")}
+          title={muted ? t("Muted: replies show as text. Tap to unmute") : t("Mute NEX (text only)")}
           aria-pressed={muted}
           onClick={() => setMute(!muted)}
         >
@@ -1005,15 +1005,15 @@ export default function App() {
         )}
       </div>
       <div className="tb-group" role="group" aria-label={t("Tasks and your PC")}>
-        {/* JARVIS's own web browser: open / close */}
+        {/* NEX's own web browser: open / close */}
         {browserState.available && (
           <button
             className={`hud-fixed-btn ${browserState.open ? "hud-fixed-btn--armed" : ""}`}
-            aria-label={t("ARVO's web browser")}
+            aria-label={t("NEX's web browser")}
             title={
               browserState.open
-                ? t("ARVO's browser is open — tap to close it")
-                : t("Open ARVO's web browser")
+                ? t("NEX's browser is open — tap to close it")
+                : t("Open NEX's web browser")
             }
             aria-pressed={browserState.open}
             onClick={() => setBrowserOpen(!browserState.open)}
@@ -1187,7 +1187,7 @@ export default function App() {
               {controlState.armed && (
                 <div className="hud-armed-banner hud-armed-banner--control">
                   <span className="hud-armed-dot" />
-                  <span>{t("⌨ ARVO is controlling your mouse & keyboard")}</span>
+                  <span>{t("⌨ NEX is controlling your mouse & keyboard")}</span>
                   <button className="hud-armed-disarm hud-armed-disarm--stop" onClick={stopControl}>
                     {t("STOP")}
                   </button>
@@ -1215,11 +1215,11 @@ export default function App() {
             </div>
           )}
 
-        {/* JARVIS is actively driving the phone's own screen (phone_task) — the
+        {/* NEX is actively driving the phone's own screen (phone_task) — the
           desktop has an always-visible "controlling" overlay + STOP for this;
           the phone had neither, so a runaway/undesired task had no interrupt.
           Stays up through `status === "speaking"` too, not just the task's own
-          running flag — JARVIS keeps talking (reading out what it did) after the
+          running flag — NEX keeps talking (reading out what it did) after the
           task itself finishes, and the STOP control disappearing mid-sentence
           left no way to cut that off. */}
         {/* Not over the Send/Cancel prompt: its Cancel already stops it (2026-11-29). */}
@@ -1461,7 +1461,7 @@ export default function App() {
             </div>
             <div className="perm-kicker">{t("Needs your approval")}</div>
             <div className="perm-desc">
-              {t("ARVO wants to")} <strong>{permissionRequest.description}</strong>{t(".")}
+              {t("NEX wants to")} <strong>{permissionRequest.description}</strong>{t(".")}
             </div>
             {/* The v2 protocol accepts an exact signed approval from the task's
                 own source device (aura main.py handle_task_approval), verified
@@ -1541,7 +1541,7 @@ export default function App() {
                 {phoneApproval.risk === "R3" ? t("Critical action") : t("Confirm this action")}
               </div>
               <div className="perm-desc">
-                {t("ARVO wants to")} <strong>{phoneApproval.reason}</strong>{t(".")}
+                {t("NEX wants to")} <strong>{phoneApproval.reason}</strong>{t(".")}
               </div>
               <div className="perm-sub">
                 {phoneApproval.risk === "R3"

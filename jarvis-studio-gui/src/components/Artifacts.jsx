@@ -1,8 +1,8 @@
-// Artifacts.jsx — the pages, documents and code JARVIS makes (make_artifact,
+// Artifacts.jsx — the pages, documents and code NEX makes (make_artifact,
 // brain/artifacts.ts): the card in the chat, the artifact opened full screen, and the
 // Artifacts page in the ☰ menu. A page never runs here: Run (and Preview, for HTML or SVG
 // code) hands it to the native viewer (ArtifactViewer.kt), a WebView with no way back into
-// JARVIS. Edit opens the text in the editor; JARVIS edits the same text with edit_artifact
+// NEX. Edit opens the text in the editor; NEX edits the same text with edit_artifact
 // (loaded only when it asks for the editor tools), and the open sheet shows its change.
 import { useEffect, useState } from "react";
 import Sheet, { ActionRow, Group, HeaderButton } from "./Sheet";
@@ -56,7 +56,7 @@ function ArtifactSheet({ id, onClose, onBack }) {
         () => live && setArtifact(null),
       );
     load();
-    // A change JARVIS makes (edit_artifact) shows here as it lands.
+    // A change NEX makes (edit_artifact) shows here as it lands.
     const onSaved = (e) => e.detail === id && load();
     globalThis.addEventListener(ARTIFACT_SAVED, onSaved);
     return () => {
@@ -64,7 +64,7 @@ function ArtifactSheet({ id, onClose, onBack }) {
       globalThis.removeEventListener(ARTIFACT_SAVED, onSaved);
     };
   }, [id]);
-  // What JARVIS's editor changes when the user says "fix this" without naming one.
+  // What NEX's editor changes when the user says "fix this" without naming one.
   useEffect(() => showOnScreen(id), [id]);
 
   // Everything below acts on the version on screen.
@@ -169,7 +169,7 @@ function ArtifactSheet({ id, onClose, onBack }) {
           </button>
           {artifact && artifact.updated !== editing.base && (
             <p className="artifact-note" role="status">
-              {t("ARVO changed this while you were editing. Saving keeps its version in the history.")}
+              {t("NEX changed this while you were editing. Saving keeps its version in the history.")}
             </p>
           )}
           {note && (
@@ -284,7 +284,7 @@ export function ArtifactCard({ id, title, kind }) {
   );
 }
 
-/** ☰ ▸ Artifacts: everything JARVIS has made, newest first. */
+/** ☰ ▸ Artifacts: everything NEX has made, newest first. */
 export function ArtifactsPage({ open, onClose }) {
   const [items, setItems] = useState(null);
   const [openId, setOpenId] = useState(null);
@@ -299,11 +299,11 @@ export function ArtifactsPage({ open, onClose }) {
   // One sheet at a time: the artifact replaces the list, and Back returns to it.
   if (openId) return <ArtifactSheet id={openId} onClose={close} onBack={() => setOpenId(null)} />;
   return (
-    <Sheet open title={t("Artifacts")} sub={t("Pages, documents and code ARVO made")} onClose={close}>
+    <Sheet open title={t("Artifacts")} sub={t("Pages, documents and code NEX made")} onClose={close}>
       <div className="sp-page">
         {items?.length === 0 && (
           <p className="artifact-empty">
-            {t("Nothing yet. Ask ARVO to make something, like “make me a tip calculator” or “write my photosynthesis notes up as a document”.")}
+            {t("Nothing yet. Ask NEX to make something, like “make me a tip calculator” or “write my photosynthesis notes up as a document”.")}
           </p>
         )}
         {items?.length > 0 && (

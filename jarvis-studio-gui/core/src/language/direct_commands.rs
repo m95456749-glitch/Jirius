@@ -62,7 +62,7 @@ pub fn direct_command(text: &str, tv: bool, learned: &[Learned]) -> Option<Direc
 }
 
 /// The phrasing to learn from `text`, which the model answered with the one direct command
-/// `name(args)` after JARVIS said `after`, or `None` ([`learned::learnable`]). Nothing the
+/// `name(args)` after NEX said `after`, or `None` ([`learned::learnable`]). Nothing the
 /// matcher already reads.
 pub fn learnable(text: &str, name: &str, args: &Args, after: &str) -> Option<Learned> {
     let known = direct_command(text, false, &[]).is_some();

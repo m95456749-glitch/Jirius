@@ -35,7 +35,7 @@ second path.
 | `EdgeTtsAuth`, `EdgeTtsText`, `EdgeTtsWebSocket`, `EdgeMp3Decoder`, `PcmSpeechPlayer`, `AndroidPcmAudioSink` | Explicitly consented Edge Read Aloud WebSocket synthesis, bounded MP3 decoding, and shared PCM playback |
 | `AutonomyTaskStore`, `AutonomySupervisorService`, `ActiveTaskRegistry`, `NavigationWaitGate` | Room task journal, foreground task lifecycle, navigation verification gate |
 | `AutonomyBootReceiver`, `AutonomyRecoveryWorker` | Suspend uncertain tasks after reboot or upgrade; never replay them |
-| `RoutineAlarms`, `ArrivalWatcher`, `ShareInbox` | Timed routines while closed, "when I get home" routines, Share → JARVIS |
+| `RoutineAlarms`, `ArrivalWatcher`, `ShareInbox` | Timed routines while closed, "when I get home" routines, Share → NEX |
 | `TvAdb`, `TvFrame`, `WakeOnLan` | Network ADB to an Android TV, TV screenshots, magic packets |
 | `AppUpdates`, `UpdateManifest` | In-app updates from GitHub releases |
 | `EcosystemHealth` | Health status and sanitized diagnostics export |
@@ -99,7 +99,7 @@ From `src-tauri/gen/android`:
 ./gradlew :tauri-plugin-phone:connectedDebugAndroidTest    # device or emulator
 ```
 
-Operator control needs Settings → Accessibility → JARVIS. A phone task started without it
+Operator control needs Settings → Accessibility → NEX. A phone task started without it
 opens that screen. The operator budget is 20 steps and 3 minutes, extended while it is
 still progressing, up to 44 steps and 7 minutes.
 

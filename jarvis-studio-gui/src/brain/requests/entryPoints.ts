@@ -15,7 +15,7 @@ import { standalone } from "./standalone";
 import type { BrainContext } from "./context";
 
 const fromWhatsAppContext = (sender: string) =>
-  `THIS REQUEST CAME ON WHATSAPP\nFrom "${sender.slice(0, 60)}", a contact the user allowed to command JARVIS; your reply goes back to that chat. It may be the user on another number, or someone they trust. Answer briefly, as a text message. You can set alarms, timers and reminders, flip the phone's switches, play music and look things up; nothing else is available here (no messages, calls or reading the phone), so say so in one sentence if it needs more.`;
+  `THIS REQUEST CAME ON WHATSAPP\nFrom "${sender.slice(0, 60)}", a contact the user allowed to command NEX; your reply goes back to that chat. It may be the user on another number, or someone they trust. Answer briefly, as a text message. You can set alarms, timers and reminders, flip the phone's switches, play music and look things up; nothing else is available here (no messages, calls or reading the phone), so say so in one sentence if it needs more.`;
 
 const FROM_PC_CONTEXT =
   "THIS REQUEST CAME FROM THE USER'S PC\nThe paired PC sent it — said there, or sent to the PC on WhatsApp — so nobody may be looking at the phone. Do exactly what it asks with the tools you have (alarms, timers, reminders, the phone's switches, volume and music). Nothing else is available here: if it needs more, say so in one sentence. Reply in one or two short sentences saying what actually happened.";

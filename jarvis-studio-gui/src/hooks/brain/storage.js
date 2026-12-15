@@ -27,7 +27,7 @@ export const SHARE_KEY = "jarvis.android.share.v1";
 export const MEMORY_SYNC_KEY = "jarvis.android.memorysync.v1";
 const COMMANDS_KEY = "jarvis.android.commands.v1";
 
-// WhatsApp on the phone (brain/whatsapp.ts): when JARVIS answers commands itself.
+// WhatsApp on the phone (brain/whatsapp.ts): when NEX answers commands itself.
 export const WA_MODES = new Set(["off", "pc_off", "always"]);
 
 export const kv = makeKV();
@@ -166,7 +166,7 @@ export function toBrainConfig(stored) {
   return {
     ...cfg,
     conversationMode: Boolean(stored.conversationMode),
-    // ARVO defaults to Persian; an absent/legacy value is Persian, never English.
+    // NEX defaults to Persian; an absent/legacy value is Persian, never English.
     language: languageFromStored(stored),
     // Absent means on: mirroring is the default, opting out is the deliberate act.
     calendarSync: stored.calendarSync !== false,
