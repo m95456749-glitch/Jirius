@@ -5,6 +5,8 @@ on:
     branches: ["arena/758b37b1-jirius"]
     paths:
       - ".github/workflows/build-apk.yml"
+      - "jarvis-studio-gui/src/**"
+      - "jarvis-studio-gui/core/**"
       - "scripts/fetch-tts-fa.mjs"
       - "scripts/verify-stable-signing.py"
       - "jarvis-studio-gui/src-tauri/gen/android/signing/**"
