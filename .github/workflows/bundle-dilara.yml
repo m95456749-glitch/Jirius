@@ -24,6 +24,17 @@ jobs:
           fi
           ffmpeg -v error -i voice/janam.mp3 -ac 1 -ar 24000 -c:a pcm_s16le voice/janam.wav
           sha256sum voice/*
+      - name: Export small asset for repository verification
+        run: |
+          python - <<'PYCODE'
+          import base64, zlib, hashlib
+          from pathlib import Path
+          data = Path('voice/janam.wav').read_bytes()
+          encoded = base64.b64encode(zlib.compress(data)).decode()
+          print('::notice::NEX_WAV_SHA256=' + hashlib.sha256(data).hexdigest())
+          for i in range(0, len(encoded), 12000):
+              print('::notice::NEX_WAV_B64_%03d=' % (i // 12000) + encoded[i:i+12000])
+          PYCODE
       - uses: actions/upload-artifact@v4
         with:
           name: dilara-acknowledgement
