@@ -77,7 +77,7 @@ URLs; no API key is needed, and results remain untrusted source data. Network
 outages and absent/malformed results return failures rather than invented facts.
 
 The existing timed microphone-service CPU lease is still necessary during
-screen-off local inference. Removing parallel ONNX inference reduces work, but
+screen-off local inference. A lightweight adaptive-RMS gate now skips Vosk inference in quiet rooms, retaining an 80 ms onset buffer and a 1.5-second post-speech decoder tail. Removing parallel ONNX inference also reduces work, but
 continuous acoustic recognition CANNOT promise zero CPU, zero battery use or no
 heat. Redmi 13X thermal/battery and acoustic testing remains mandatory. Android
 can deny background activity launches; a secure keyguard is never bypassed.

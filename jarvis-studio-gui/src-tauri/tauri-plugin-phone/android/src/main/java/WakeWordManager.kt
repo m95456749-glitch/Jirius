@@ -132,25 +132,37 @@ class WakeWordManager(
                 try {
                     var lastFire = 0L
                     var matchingFrames = 0
+                    val decodeGate = WakeDecodeGate()
+                    var decoding = false
+                    var previousChunk: ShortArray? = null
                     // A mic hiccup must not end detection for good: pause briefly and
                     // re-open the microphone for as long as we're running.
                     while (isActive) {
                         try {
                             mic().collect { chunk ->
                                 ring.write(chunk)
-                                val now = System.currentTimeMillis()
+                                val now = android.os.SystemClock.elapsedRealtime()
                                 val loud = noise.loud(chunk)
                                 advanceCapture(if (acknowledging()) ShortArray(chunk.size) else chunk, loud && !acknowledging(), force = false)?.let { c ->
                                     withContext(Dispatchers.Main) { onClip(c.audio(), c.speech) }
                                 }
-                                val heard = if (!capturing && now - lastFire >= COOLDOWN_MS) {
-                                    try { persian.accept(chunk) }
+                                val decodeNow = decodeGate.active(now, loud) && !capturing && now - lastFire >= COOLDOWN_MS
+                                val heard = if (decodeNow) {
+                                    try {
+                                        if (!decoding) previousChunk?.let { persian.accept(it) }
+                                        persian.accept(chunk)
+                                    }
                                     catch (error: Exception) {
                                         android.util.Log.w(TAG, "Nex decode failed", error)
                                         persian.reset()
                                         false
                                     }
-                                } else false
+                                } else {
+                                    if (decoding) persian.reset()
+                                    false
+                                }
+                                decoding = decodeNow
+                                previousChunk = chunk
                                 matchingFrames = if (heard) matchingFrames + 1 else 0
                                 val sensitivity = threshold(context)
                                 val requiredFrames = if (sensitivity >= 0.6f) 3 else if (sensitivity >= 0.4f) 2 else 1
