@@ -1,0 +1,13 @@
+# Automatically generated - DO NOT EDIT!
+
+"$schema" = "../../schemas/schema.json"
+
+[[permission]]
+identifier = "allow-finish-pcm-speech"
+description = "Enables the finish_pcm_speech command without any pre-configured scope."
+commands.allow = ["finish_pcm_speech"]
+
+[[permission]]
+identifier = "deny-finish-pcm-speech"
+description = "Denies the finish_pcm_speech command without any pre-configured scope."
+commands.deny = ["finish_pcm_speech"]

@@ -1,9 +1,8 @@
-/* Web Speech TTS — ANDROID FORK (Milestone 1B).
+/* Native Android TTS bridge.
  *
- * Speaks JARVIS's replies using the WebView's SpeechSynthesis API, which on Android
- * is backed by the device's native TextToSpeech engine. This gives real on-device
- * spoken output with no custom Kotlin plugin. (A dedicated TextToSpeech plugin can
- * replace this later for finer voice control; the interface is the same.)
+ * Device TextToSpeech is the default. Optional Gemini and Edge paths are separately
+ * purpose-consented, stream native audio to Android AudioTrack, and share native STOP,
+ * completion polling, audio-focus ownership and wake-microphone pause/resume.
  *
  * Implements platform/index.ts `TextToSpeech`. `speak()` resolves when the utterance
  * finishes, errors, or a length-based safety timeout fires (so the caller's
@@ -11,8 +10,12 @@
  */
 
 import { invoke } from "@tauri-apps/api/core";
-import type { TextToSpeech } from "./index";
+import type { SpeechOptions, TextToSpeech } from "./index";
 import { inTauri } from "../tools/httpClient";
+import { bytesToBase64 } from "../tools/base64";
+import { hasGeminiTtsConsent, withGeminiTtsAuthorization } from "./geminiTtsConsent";
+import { hasEdgeTtsConsent, withEdgeTtsAuthorization } from "./edgeTtsConsent";
+import { splitTtsText, streamGeminiTtsAudio } from "../tts/geminiTts";
 import { stripMarkdownForSpeech } from "../formatting";
 import { getLanguage } from "../../i18n";
 import { speechLanguageTag, type AppLanguage } from "../language";
@@ -32,8 +35,14 @@ function synth(): SpeechSynthesis | null {
 }
 
 // A successful command means accepted, not spoken: poll completion/error separately.
-async function nativeSpeak(text: string): Promise<void> {
-  const result = await invoke("plugin:phone|speak", { text, language: getLanguage() }) as
+async function nativeSpeak(text: string, options: SpeechOptions = {}): Promise<void> {
+  const payload: Record<string, string> = {
+    text,
+    language: options.language || getLanguage(),
+  };
+  if (options.engine === "edge") payload.engine = "edge";
+  if (options.voice) payload.voice = options.voice;
+  const result = await invoke("plugin:phone|speak", payload) as
     { ok?: boolean; summary?: string } | undefined;
   if (result?.ok === false) throw new Error(result.summary || "Android speech request was rejected.");
 }
@@ -45,6 +54,7 @@ async function nativeSpeak(text: string): Promise<void> {
 // "speaking" status (and anything gated on it, like the phone-control STOP banner)
 // disappear early on longer replies whose real duration ran past the guess.
 let stopCurrent: (() => void) | null = null;
+let cloudSpeechAbort: AbortController | null = null;
 /** Bumped by every stop() (and every speak()). A STOP that lands while the native speak
  *  call is still in flight finds no `stopCurrent` to cut short, and the wait that started
  *  after it would never see speech begin: it sat out the whole length ceiling (minutes)
@@ -75,6 +85,10 @@ function queueNative<T>(command: () => Promise<T>): Promise<T> {
 function estimateMs(text: string): number {
   // Leave time for cold engine initialization even for a short greeting.
   return Math.min(180000, Math.max(30000, 10000 + text.length * 160));
+}
+function estimateEdgeMs(text: string): number {
+  // Network synthesis and MP3 decoding add latency beyond the on-device engine.
+  return Math.min(900000, Math.max(45000, 30000 + text.length * 220));
 }
 async function pollNativeSpeaking(): Promise<{ speaking: boolean; error?: string } | null> {
   try {
@@ -139,6 +153,8 @@ function pickVoice(s: SpeechSynthesis, language: AppLanguage = getLanguage()): S
  * A failed native STOP is not evidence that playback is silent; fail closed. */
 export async function stopTtsForCapture(): Promise<boolean> {
   generation++;
+  cloudSpeechAbort?.abort();
+  cloudSpeechAbort = null;
   if (stopCurrent) stopCurrent();
   if (inTauri()) {
     try {
@@ -156,45 +172,245 @@ export async function stopTtsForCapture(): Promise<boolean> {
   }
 }
 
+const PCM_BATCH_BYTES = 12_000; // 250 ms of 24 kHz mono signed 16-bit PCM.
+
+function checkedResponse(response: unknown, fallback: string): void {
+  const result = response as { ok?: boolean; summary?: string } | undefined;
+  if (result?.ok === false) throw new Error(result.summary || fallback);
+}
+
+async function waitForNativeSpeech(
+  clean: string,
+  mine: number,
+  signal?: AbortSignal,
+  provider = "Gemini",
+  timeoutMs = estimateMs(clean),
+): Promise<void> {
+  await new Promise<void>((resolve, reject) => {
+    let settled = false;
+    const finish = (error?: Error) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(safetyTimer);
+      clearInterval(poller);
+      signal?.removeEventListener("abort", onAbort);
+      if (stopCurrent === stop) stopCurrent = null;
+      if (error) reject(error); else resolve();
+    };
+    const stop = () => finish();
+    const onAbort = () => {
+      if (mine !== generation) {
+        finish();
+        return;
+      }
+      // Consent revocation must silence an already-buffered cloud utterance too.
+      void queueNative(() => invoke("plugin:phone|stop_speaking").catch(() => {}))
+        .finally(() => finish(new Error(`${provider} TTS was stopped because its separate consent changed.`)));
+    };
+    // A timeout is not proof that playback completed: stop and report it.
+    const safetyTimer = setTimeout(() => {
+      void queueNative(() => invoke("plugin:phone|stop_speaking").catch(() => {}));
+      finish(new Error("Android speech playback timed out."));
+    }, timeoutMs);
+    const poller = setInterval(() => {
+      void pollNativeSpeaking().then((state) => {
+        if (settled || !state) return;
+        if (state.error) finish(new Error(state.error));
+        else if (!state.speaking) finish();
+      });
+    }, SPEAK_POLL_MS);
+    stopCurrent = stop;
+    signal?.addEventListener("abort", onAbort, { once: true });
+    if (signal?.aborted) onAbort();
+  });
+}
+
+async function speakWithGemini(clean: string, options: SpeechOptions, mine: number): Promise<void> {
+  const controller = new AbortController();
+  cloudSpeechAbort = controller;
+  let began = false;
+  let sentAudio = false;
+  // Keep the JS-side PCM buffer bounded too. One incomplete byte may carry over
+  // between provider deltas; all complete frames are flushed in fixed-size batches.
+  let pending: Uint8Array<ArrayBufferLike> = new Uint8Array(PCM_BATCH_BYTES);
+  let pendingBytes = 0;
+  let carryByte: number | null = null;
+  let activeSignal: AbortSignal = controller.signal;
+  const language = options.language === "en" ? "en" : "fa";
+  const assertCurrent = () => {
+    if (mine !== generation || activeSignal.aborted) throw new DOMException("Cancelled", "AbortError");
+  };
+  const beginPlayback = async () => {
+    if (began) return;
+    assertCurrent();
+    const response = await queueNative(() => invoke("plugin:phone|begin_pcm_speech", { language }));
+    checkedResponse(response, "Android PCM playback could not start.");
+    began = true;
+  };
+  const writeAudio = async (bytes: Uint8Array) => {
+    if (!bytes.length) return;
+    if (bytes.length % 2 !== 0) throw new Error("Gemini TTS returned an incomplete PCM frame.");
+    assertCurrent();
+    const response = await queueNative(() => invoke("plugin:phone|write_pcm_speech", {
+      audioBase64: bytesToBase64(bytes),
+    }));
+    checkedResponse(response, "Android PCM playback rejected an audio chunk.");
+    sentAudio = true;
+  };
+  const appendAudio = async (audio: Uint8Array) => {
+    let offset = 0;
+    if (carryByte !== null && audio.length) {
+      pending[pendingBytes++] = carryByte;
+      pending[pendingBytes++] = audio[offset++];
+      carryByte = null;
+    }
+    const completeEnd = audio.length - ((audio.length - offset) % 2);
+    while (offset < completeEnd) {
+      const count = Math.min(PCM_BATCH_BYTES - pendingBytes, completeEnd - offset);
+      pending.set(audio.subarray(offset, offset + count), pendingBytes);
+      pendingBytes += count;
+      offset += count;
+      if (pendingBytes === PCM_BATCH_BYTES) {
+        await beginPlayback();
+        await writeAudio(pending);
+        pending = new Uint8Array(PCM_BATCH_BYTES);
+        pendingBytes = 0;
+      }
+    }
+    if (offset < audio.length) carryByte = audio[offset];
+  };
+
+  try {
+    await withGeminiTtsAuthorization(controller.signal, async (authorizedSignal) => {
+      activeSignal = authorizedSignal;
+      assertCurrent();
+      for (const text of splitTtsText(clean)) {
+        for await (const audio of streamGeminiTtsAudio({
+          apiKey: options.apiKey || "",
+          text,
+          language,
+          voice: "Kore",
+          signal: authorizedSignal,
+        })) {
+          assertCurrent();
+          await appendAudio(audio);
+        }
+      }
+      if (carryByte !== null) throw new Error("Gemini TTS ended on an incomplete PCM frame.");
+      if (pendingBytes % 2 !== 0) throw new Error("Gemini TTS ended on an incomplete PCM frame.");
+      if (pendingBytes) {
+        await beginPlayback();
+        await writeAudio(pending.slice(0, pendingBytes));
+      }
+      if (!began || !sentAudio) throw new Error("Gemini TTS did not return playable audio.");
+      assertCurrent();
+      checkedResponse(
+        await queueNative(() => invoke("plugin:phone|finish_pcm_speech")),
+        "Android PCM playback did not accept the final audio chunk.",
+      );
+      // Keep the authorization active until playback finishes: revoking consent
+      // during playback aborts the native stream as well as any network request.
+      await waitForNativeSpeech(clean, mine, authorizedSignal);
+    });
+  } catch (error) {
+    if (mine !== generation) return; // STOP/replacement already owns native cleanup.
+    if (began) await queueNative(() => invoke("plugin:phone|stop_speaking").catch(() => {}));
+    throw error;
+  } finally {
+    if (cloudSpeechAbort === controller) cloudSpeechAbort = null;
+  }
+}
+
+async function speakWithEdge(clean: string, options: SpeechOptions, mine: number): Promise<void> {
+  const controller = new AbortController();
+  cloudSpeechAbort = controller;
+  let began = false;
+  let activeSignal: AbortSignal = controller.signal;
+  const language = options.language === "en" ? "en" : "fa";
+  const assertCurrent = () => {
+    if (mine !== generation || activeSignal.aborted) throw new DOMException("Cancelled", "AbortError");
+  };
+
+  try {
+    await withEdgeTtsAuthorization(controller.signal, async (authorizedSignal) => {
+      activeSignal = authorizedSignal;
+      assertCurrent();
+      // If consent is revoked while the native command is still being accepted, queue STOP
+      // behind it. Once playback polling begins, waitForNativeSpeech owns this cancellation.
+      const stopWhileStarting = () => {
+        if (mine === generation)
+          void queueNative(() => invoke("plugin:phone|stop_speaking").catch(() => {}));
+      };
+      authorizedSignal.addEventListener("abort", stopWhileStarting, { once: true });
+      try {
+        await queueNative(() => nativeSpeak(clean, {
+          engine: "edge",
+          language,
+          voice: options.voice,
+        }));
+      } finally {
+        authorizedSignal.removeEventListener("abort", stopWhileStarting);
+      }
+      began = true;
+      assertCurrent();
+      // Keep authorization through playback so consent revocation silences buffered PCM too.
+      await waitForNativeSpeech(clean, mine, authorizedSignal, "Microsoft Edge", estimateEdgeMs(clean));
+    });
+  } catch (error) {
+    if (mine !== generation) return;
+    if (began && !activeSignal.aborted)
+      await queueNative(() => invoke("plugin:phone|stop_speaking").catch(() => {}));
+    throw error;
+  } finally {
+    if (cloudSpeechAbort === controller) cloudSpeechAbort = null;
+  }
+}
+
 export const webSpeechTTS: TextToSpeech = {
-  async speak(text: string): Promise<void> {
+  async speak(text: string, options?: SpeechOptions): Promise<void> {
     // The transcript can contain **bold** and other readable Markdown. Passing
     // it through unchanged makes Android literally say "asterisk asterisk".
     const clean = stripMarkdownForSpeech(text);
     if (!clean) return;
 
-    // On-device: speak through native Android TextToSpeech (the WebView has no
-    // speechSynthesis). Hold "speaking" for an estimated duration, interruptible.
+    // Native Android owns focus and playback. Cloud TTS is used only when explicitly
+    // selected and its separate secure consent is readable and granted; otherwise replies
+    // stay on-device. Gemini additionally requires the user's Gemini API key.
     if (inTauri()) {
       const mine = ++generation;
       if (stopCurrent) stopCurrent();
-      await queueNative(() => mine === generation ? nativeSpeak(clean) : Promise.resolve());
+      const previousCloud = cloudSpeechAbort;
+      if (previousCloud) {
+        previousCloud.abort();
+        cloudSpeechAbort = null;
+        await queueNative(() => invoke("plugin:phone|stop_speaking").catch(() => {}));
+      }
       if (mine !== generation) return;
-      await new Promise<void>((resolve, reject) => {
-        let settled = false;
-        const stop = () => finish();
-        const finish = (error?: Error) => {
-          if (settled) return;
-          settled = true;
-          clearTimeout(safetyTimer);
-          clearInterval(poller);
-          if (stopCurrent === stop) stopCurrent = null;
-          if (error) reject(error); else resolve();
-        };
-        // A timeout is not evidence that playback completed: stop and report it.
-        const safetyTimer = setTimeout(() => {
-          void queueNative(() => invoke("plugin:phone|stop_speaking").catch(() => {}));
-          finish(new Error("Android speech playback timed out."));
-        }, estimateMs(clean));
-        const poller = setInterval(() => {
-          void pollNativeSpeaking().then((state) => {
-            if (settled || !state) return;
-            if (state.error) finish(new Error(state.error));
-            else if (!state.speaking) finish();
-          });
-        }, SPEAK_POLL_MS);
-        stopCurrent = stop;
-      });
+
+      if (options?.engine === "edge") {
+        const consented = await hasEdgeTtsConsent();
+        if (mine !== generation) return;
+        if (consented) {
+          await speakWithEdge(clean, options, mine);
+          return;
+        }
+      }
+
+      if (options?.engine === "gemini" && options.apiKey?.trim()) {
+        const consented = await hasGeminiTtsConsent();
+        if (mine !== generation) return;
+        if (consented) {
+          await speakWithGemini(clean, options, mine);
+          return;
+        }
+      }
+
+      const language = options?.language === "en" ? "en" : options?.language === "fa" ? "fa" : getLanguage();
+      await queueNative(() => mine === generation
+        ? nativeSpeak(clean, { language })
+        : Promise.resolve());
+      if (mine !== generation) return;
+      await waitForNativeSpeech(clean, mine);
       return;
     }
 
@@ -229,6 +445,8 @@ export const webSpeechTTS: TextToSpeech = {
 
   stop(): Promise<void> {
     generation++;
+    cloudSpeechAbort?.abort();
+    cloudSpeechAbort = null;
     if (inTauri()) void queueNative(() => invoke("plugin:phone|stop_speaking").catch(() => {}));
     if (stopCurrent) stopCurrent(); // cut the native "speaking" wait short
     try {

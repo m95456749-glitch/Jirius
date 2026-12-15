@@ -143,6 +143,8 @@ pub struct WakeStateResponse {
     pub seq: i32,
     #[serde(default)]
     pub listening: bool,
+    #[serde(default, rename = "pausedForSpeech")]
+    pub paused_for_speech: bool,
     #[serde(default, rename = "preRoll", skip_serializing_if = "Option::is_none")]
     pub pre_roll: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -697,11 +699,27 @@ pub struct SpeakRequest {
     pub text: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub language: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub engine: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub voice: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TtsLanguageRequest {
     pub language: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PcmSpeechBeginRequest {
+    pub language: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PcmSpeechChunkRequest {
+    pub audio_base64: String,
 }
 
 /// Live HUD telemetry from the native Android layer.

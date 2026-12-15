@@ -1,7 +1,8 @@
 /**
  * Platform bridge — native Android capabilities via tauri-plugin-phone.
  *
- * STT uses WebView mic + Groq Whisper; TTS uses webspeech.ts → phone plugin speak.
+ * STT uses the WebView mic + cloud providers; webspeech.ts routes TTS to native Android
+ * TextToSpeech by default or separately consented Gemini/Edge synthesis when selected.
  * App control, volume, clipboard, and URLs go through the same phone plugin.
  */
 
@@ -35,15 +36,27 @@ export const artifactAction = (action: "open" | "share" | "print", name: string,
 /** Share one native permission dialog between wake and foreground capture. */
 let pendingMicrophonePermission: ReturnType<typeof phoneInvoke> | null = null;
 export const ensureMicrophonePermission = () => {
-  if (!inTauri()) return Promise.resolve({ ok: true, summary: "Browser permission is handled by getUserMedia." });
+  if (!inTauri())
+    return Promise.resolve({ ok: true, summary: "Browser permission is handled by getUserMedia." });
   if (!pendingMicrophonePermission) {
-    pendingMicrophonePermission = phoneInvoke("ensure_microphone_permission").finally(() => { pendingMicrophonePermission = null; });
+    pendingMicrophonePermission = phoneInvoke("ensure_microphone_permission").finally(() => {
+      pendingMicrophonePermission = null;
+    });
   }
   return pendingMicrophonePermission;
 };
 
+export interface SpeechOptions {
+  /** Cloud synthesis is opt-in and requires a separate, purpose-specific consent. */
+  engine?: "android" | "gemini" | "edge";
+  apiKey?: string;
+  language?: "fa" | "en";
+  /** Native Edge voice. Persian choices are configurable; English uses Emma Multilingual. */
+  voice?: "fa-IR-DilaraNeural" | "fa-IR-FaridNeural" | "en-US-EmmaMultilingualNeural";
+}
+
 export interface TextToSpeech {
-  speak(text: string): Promise<void>;
+  speak(text: string, options?: SpeechOptions): Promise<void>;
   stop(): Promise<void>;
 }
 

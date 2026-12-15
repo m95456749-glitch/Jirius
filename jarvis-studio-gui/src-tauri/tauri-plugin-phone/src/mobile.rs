@@ -75,6 +75,9 @@ impl<R: Runtime> Phone<R> {
     mobile_command!(open_accessibility_settings() -> ActionResponse, "openAccessibilitySettings");
     mobile_command!(speak(payload: SpeakRequest) -> ActionResponse, "speak");
     mobile_command!(set_tts_language(payload: TtsLanguageRequest) -> ActionResponse, "setTtsLanguage");
+    mobile_command!(begin_pcm_speech(payload: PcmSpeechBeginRequest) -> ActionResponse, "beginPcmSpeech");
+    mobile_command!(write_pcm_speech(payload: PcmSpeechChunkRequest) -> ActionResponse, "writePcmSpeech");
+    mobile_command!(finish_pcm_speech() -> ActionResponse, "finishPcmSpeech");
     mobile_command!(stop_speaking() -> ActionResponse, "stopSpeaking");
     mobile_command!(poll_speaking() -> crate::models::SpeakingStateResponse, "pollSpeaking");
     mobile_command!(ensure_microphone_permission() -> ActionResponse, "ensureMicrophonePermission");

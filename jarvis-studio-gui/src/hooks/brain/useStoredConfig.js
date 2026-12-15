@@ -148,6 +148,10 @@ export function useStoredConfig(pushWarning) {
         if (wakeSensitivity !== undefined) next.wakeSensitivity = wakeSensitivity;
         if (typeof cfg.auto_switch_models === "boolean")
           next.autoSwitchModels = cfg.auto_switch_models;
+        if (typeof cfg.tts === "string")
+          next.tts = cfg.tts === "gemini" || cfg.tts === "edge" ? cfg.tts : "android";
+        if (["fa-IR-DilaraNeural", "fa-IR-FaridNeural"].includes(cfg.tts_voice))
+          next.ttsVoice = cfg.tts_voice;
         saveStored(next);
         return next;
       });

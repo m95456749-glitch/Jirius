@@ -29,8 +29,13 @@ Allows the JARVIS brain to drive the phone via the AccessibilityService.
 - `allow-open-system-settings`
 - `allow-open-accessibility-settings`
 - `allow-speak`
+- `allow-set-tts-language`
+- `allow-begin-pcm-speech`
+- `allow-write-pcm-speech`
+- `allow-finish-pcm-speech`
 - `allow-stop-speaking`
 - `allow-poll-speaking`
+- `allow-ensure-microphone-permission`
 - `allow-start-gesture-recognition`
 - `allow-stop-gesture-recognition`
 - `allow-poll-gesture-recognition`
@@ -218,6 +223,32 @@ Enables the back command without any pre-configured scope.
 <td>
 
 Denies the back command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`phone:allow-begin-pcm-speech`
+
+</td>
+<td>
+
+Enables the begin_pcm_speech command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`phone:deny-begin-pcm-speech`
+
+</td>
+<td>
+
+Denies the begin_pcm_speech command without any pre-configured scope.
 
 </td>
 </tr>
@@ -478,6 +509,58 @@ Enables the double_tap command without any pre-configured scope.
 <td>
 
 Denies the double_tap command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`phone:allow-ensure-microphone-permission`
+
+</td>
+<td>
+
+Enables the ensure_microphone_permission command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`phone:deny-ensure-microphone-permission`
+
+</td>
+<td>
+
+Denies the ensure_microphone_permission command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`phone:allow-finish-pcm-speech`
+
+</td>
+<td>
+
+Enables the finish_pcm_speech command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`phone:deny-finish-pcm-speech`
+
+</td>
+<td>
+
+Denies the finish_pcm_speech command without any pre-configured scope.
 
 </td>
 </tr>
@@ -1499,6 +1582,32 @@ Denies the set_text command without any pre-configured scope.
 <tr>
 <td>
 
+`phone:allow-set-tts-language`
+
+</td>
+<td>
+
+Enables the set_tts_language command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`phone:deny-set-tts-language`
+
+</td>
+<td>
+
+Denies the set_tts_language command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
 `phone:allow-set-volume`
 
 </td>
@@ -2116,6 +2225,32 @@ Enables the wol_send command without any pre-configured scope.
 <td>
 
 Denies the wol_send command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`phone:allow-write-pcm-speech`
+
+</td>
+<td>
+
+Enables the write_pcm_speech command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`phone:deny-write-pcm-speech`
+
+</td>
+<td>
+
+Denies the write_pcm_speech command without any pre-configured scope.
 
 </td>
 </tr>

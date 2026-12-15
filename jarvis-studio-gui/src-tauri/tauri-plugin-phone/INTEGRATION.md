@@ -31,7 +31,8 @@ second path.
 | `JarvisNotificationListener`, `WhatsAppInbox` | Notification access; WhatsApp replies through the notification's reply button |
 | `WakeWordManager`, `WakeWordService`, `WakePreRoll`, `WakeSensitivity` | On-device "Hey Jarvis" (openWakeWord ONNX) as a foreground service |
 | `GestureCameraService`, `GestureRecognition` | Opt-in hand-gesture camera sessions ([docs/GESTURE-CONTROLS.md](../../../docs/GESTURE-CONTROLS.md)) |
-| `SecureSecretStore`, `DeviceIdentityManager` | Keystore-encrypted provider credentials; non-exportable EC identity for PC pairing |
+| `SecureSecretStore`, `DeviceIdentityManager` | Keystore-encrypted provider credentials and separate audio/TTS consents; non-exportable EC identity for PC pairing |
+| `EdgeTtsAuth`, `EdgeTtsText`, `EdgeTtsWebSocket`, `EdgeMp3Decoder`, `PcmSpeechPlayer`, `AndroidPcmAudioSink` | Explicitly consented Edge Read Aloud WebSocket synthesis, bounded MP3 decoding, and shared PCM playback |
 | `AutonomyTaskStore`, `AutonomySupervisorService`, `ActiveTaskRegistry`, `NavigationWaitGate` | Room task journal, foreground task lifecycle, navigation verification gate |
 | `AutonomyBootReceiver`, `AutonomyRecoveryWorker` | Suspend uncertain tasks after reboot or upgrade; never replay them |
 | `RoutineAlarms`, `ArrivalWatcher`, `ShareInbox` | Timed routines while closed, "when I get home" routines, Share → JARVIS |
@@ -51,8 +52,10 @@ second path.
   `open_system_settings`, `open_accessibility_settings`, `get_device_stats`,
   `capture_screenshot`, `pick_folder`, `list_directory`, `read_file`, `calendar_action`,
   `clock_action`
-- Speech and wake word: `speak`, `stop_speaking`, `poll_speaking`, `start_wake_word`,
-  `stop_wake_word`, `poll_wake_word`, `set_wake_sensitivity`
+- Speech and wake word: `speak` (Android by default; Edge sends reply text only with confirmed
+  `edgeTtsConsent` in Android Keystore), `begin_pcm_speech`, `write_pcm_speech`,
+  `finish_pcm_speech`, `stop_speaking`, `poll_speaking`, `start_wake_word`,
+  `stop_wake_word`, `poll_wake_word`, `set_tts_language`, `set_wake_sensitivity`
 - STOP overlay: `show_stop_overlay`, `hide_stop_overlay`, `poll_stop_overlay`,
   `request_overlay_permission`
 - Gestures: `start_gesture_recognition`, `stop_gesture_recognition`,

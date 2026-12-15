@@ -127,7 +127,13 @@ export function useChatTurns({
         let speech;
         if (speaks) {
           setStatus("speaking");
-          speech = webSpeechTTS.speak(spoken);
+          const speechConfig = storedRef.current;
+          speech = webSpeechTTS.speak(spoken, {
+            engine: speechConfig.tts === "gemini" || speechConfig.tts === "edge" ? speechConfig.tts : "android",
+            apiKey: speechConfig.geminiKey,
+            language: speechConfig.language === "en" ? "en" : "fa",
+            voice: speechConfig.ttsVoice,
+          });
         }
         try {
           // The request's own journal run carries its model/tool/review split.

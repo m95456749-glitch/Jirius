@@ -95,6 +95,9 @@ impl<R: Runtime> Phone<R> {
     unavailable_command!(open_accessibility_settings());
     unavailable_command!(speak(SpeakRequest));
     unavailable_command!(set_tts_language(TtsLanguageRequest));
+    unavailable_command!(begin_pcm_speech(PcmSpeechBeginRequest));
+    unavailable_command!(write_pcm_speech(PcmSpeechChunkRequest));
+    unavailable_command!(finish_pcm_speech());
     unavailable_command!(stop_speaking());
     pub fn poll_speaking(&self) -> crate::Result<crate::models::SpeakingStateResponse> {
         Ok(crate::models::SpeakingStateResponse {
@@ -106,7 +109,7 @@ impl<R: Runtime> Phone<R> {
     unavailable_command!(start_wake_word());
     unavailable_command!(stop_wake_word());
     pub fn poll_wake_word(&self) -> crate::Result<crate::models::WakeStateResponse> {
-        Ok(crate::models::WakeStateResponse { seq: 0, listening: false, pre_roll: None, speech: None })
+        Ok(crate::models::WakeStateResponse { seq: 0, listening: false, paused_for_speech: false, pre_roll: None, speech: None })
     }
     unavailable_command!(show_stop_overlay());
     unavailable_command!(hide_stop_overlay());

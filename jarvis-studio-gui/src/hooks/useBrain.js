@@ -126,6 +126,7 @@ export function useBrain() {
     listeningRef,
     listenStartingRef,
     pushWarning,
+    storedRef,
   });
   const { stopPhoneTask, stopTask, stopAllTasks } = useTaskStops({
     journaledPhone: tasks.journaledPhone,
@@ -288,7 +289,8 @@ export function useBrain() {
       wake_word: stored.wakeWord !== false,
       wake_sensitivity: normalizeWakeSensitivity(stored.wakeSensitivity),
       auto_switch_models: stored.autoSwitchModels !== false,
-      tts: "android",
+      tts: stored.tts === "gemini" || stored.tts === "edge" ? stored.tts : "android",
+      tts_voice: stored.ttsVoice === "fa-IR-FaridNeural" ? stored.ttsVoice : "fa-IR-DilaraNeural",
       platform: "android",
       provider: cfg.tier,
       model: cfg.model,

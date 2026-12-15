@@ -302,6 +302,24 @@ describe("the one-clip command", () => {
 });
 
 describe("polling", () => {
+  it("does not restart the microphone or consume stale detections while TTS pauses wake word", async () => {
+    const { l } = makeListener();
+    (l as unknown as { lastSeq: number }).lastSeq = 5;
+    const onWake = vi.spyOn(l as unknown as { onWake: (clip?: unknown) => Promise<void> }, "onWake");
+    invokeMock.mockResolvedValue({
+      seq: 6,
+      listening: false,
+      pausedForSpeech: true,
+      preRoll: "stale",
+    });
+
+    await pollOf(l)();
+
+    expect((l as unknown as { lastSeq: number }).lastSeq).toBe(6);
+    expect(onWake).not.toHaveBeenCalled();
+    expect(invokeMock).not.toHaveBeenCalledWith("plugin:phone|start_wake_word");
+  });
+
   it("keeps one poll in flight, so the reply carrying the wake audio can't be overtaken", async () => {
     // Live 2026-09-27: two polls 114 ms apart; the second, tiny reply beat the ~130 KB one
     // that carried the audio, and the wake went through unchecked.

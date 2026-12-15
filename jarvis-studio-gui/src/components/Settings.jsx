@@ -18,6 +18,9 @@ import {
   MAX_SKILL_FILE_CHARS,
 } from "../brain/skillStore";
 import { loadCloudAudioPrivacy, setCloudAudioConsent, setCloudAudioProvider } from "../brain/platform/cloudAudioConsent";
+import { loadGeminiTtsConsent, setGeminiTtsConsent } from "../brain/platform/geminiTtsConsent";
+import { loadEdgeTtsConsent, setEdgeTtsConsent } from "../brain/platform/edgeTtsConsent";
+import { inTauri } from "../brain/tools/httpClient";
 import Icon from "./Icon";
 import EcosystemHealth from "./EcosystemHealth";
 import UpdateSettings from "./UpdateSettings";
@@ -312,6 +315,136 @@ function RoutingSection({ routing, onRerank }) {
 }
 
 /** Privacy controls save immediately, independently of the settings form. */
+function GeminiTtsPrivacy({ language, selected, hasGeminiKey }) {
+  const fa = language === "fa";
+  const [consented, setConsented] = useState(false);
+  const [busy, setBusy] = useState(true);
+  const [available, setAvailable] = useState(false);
+  const [error, setError] = useState("");
+  const refresh = async () => {
+    setConsented(await loadGeminiTtsConsent());
+    setAvailable(true);
+  };
+  useEffect(() => {
+    let active = true;
+    const load = async () => {
+      try {
+        const value = await loadGeminiTtsConsent();
+        if (!active) return;
+        setConsented(value);
+        setAvailable(true);
+      } catch {
+        if (!active) return;
+        setAvailable(false);
+        setError(fa
+          ? "خواندن رضایت امن ممکن نیست؛ ارسال متن به سرویس ابری مسدود می‌ماند."
+          : "Secure consent cannot be read; cloud text upload remains blocked.");
+      } finally {
+        if (active) setBusy(false);
+      }
+    };
+    void load();
+    return () => { active = false; };
+  }, [fa]);
+  const update = async (granted) => {
+    setBusy(true);
+    setError("");
+    try {
+      await setGeminiTtsConsent(granted);
+      await refresh();
+    } catch (reason) {
+      try { await refresh(); } catch { setAvailable(false); }
+      setError((fa
+        ? "تغییر رضایت تأیید نشد؛ ارسال ابری در این نشست مسدود است. دوباره تلاش کنید: "
+        : "Consent change was not confirmed; cloud synthesis is blocked this session. Retry: ") +
+        (reason?.message || reason));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return <Group title={fa ? "رضایت جداگانهٔ صدای Gemini" : "Separate Gemini TTS consent"}>
+    <p className="sp-desc">{fa
+      ? "فقط وقتی «Gemini آنلاین» انتخاب شده و این اجازه روشن است، متن پاسخ دستیار برای ساخت صدا به Google Gemini فرستاده می‌شود؛ صدای میکروفن شما در این مسیر ارسال نمی‌شود. ممکن است از سهمیه یا هزینهٔ کلید Gemini استفاده شود. اجازه به‌طور پیش‌فرض خاموش است؛ لغو آن درخواست و پخش جاری را متوقف می‌کند، اما متن قبلاً ارسال‌شده قابل بازپس‌گیری نیست."
+      : "Only when Gemini online voice is selected and this permission is on, the assistant's reply text is sent to Google Gemini for speech synthesis; microphone recordings are not sent by this route. Gemini quota or billing may apply. Off by default. Revoking stops the current request and playback, but cannot retract text already sent."}</p>
+    <label className="sp-field">
+      <input type="checkbox" checked={consented} disabled={busy || !available}
+        onChange={(event) => void update(event.target.checked)} />
+      {fa ? "اجازهٔ ارسال متن پاسخ به Gemini برای ساخت گفتار" : "Allow sending assistant reply text to Gemini for speech"}
+    </label>
+    {selected && !consented && <Warn>{fa
+      ? "تا وقتی اجازهٔ جداگانه را روشن نکنید، صدا روی گوشی ساخته می‌شود."
+      : "Speech stays on the phone until this separate permission is enabled."}</Warn>}
+    {selected && consented && !hasGeminiKey && <Warn>{fa
+      ? "برای صدای Gemini، ابتدا کلید Gemini را در بخش کلیدهای API ثبت کنید."
+      : "Add a Gemini API key in API Keys to use Gemini voice."}</Warn>}
+    {error && <p role="alert">{error}</p>}
+  </Group>;
+}
+
+/** Separate, immediate Keystore-backed permission for Edge reply-text synthesis. */
+function EdgeTtsPrivacy({ language, selected }) {
+  const fa = language === "fa";
+  const [consented, setConsented] = useState(false);
+  const [busy, setBusy] = useState(true);
+  const [available, setAvailable] = useState(false);
+  const [error, setError] = useState("");
+  const refresh = async () => {
+    setConsented(await loadEdgeTtsConsent());
+    setAvailable(true);
+  };
+  useEffect(() => {
+    let active = true;
+    const load = async () => {
+      try {
+        const value = await loadEdgeTtsConsent();
+        if (!active) return;
+        setConsented(value);
+        setAvailable(true);
+      } catch {
+        if (!active) return;
+        setAvailable(false);
+        setError(fa
+          ? "خواندن رضایت امن ممکن نیست؛ ارسال متن به سرویس Edge مسدود می‌ماند."
+          : "Secure consent cannot be read; Edge text upload remains blocked.");
+      } finally {
+        if (active) setBusy(false);
+      }
+    };
+    void load();
+    return () => { active = false; };
+  }, [fa]);
+  const update = async (granted) => {
+    setBusy(true);
+    setError("");
+    try {
+      await setEdgeTtsConsent(granted);
+      await refresh();
+    } catch (reason) {
+      try { await refresh(); } catch { setAvailable(false); }
+      setError((fa
+        ? "تغییر رضایت تأیید نشد؛ ارسال Edge در این نشست مسدود است. دوباره تلاش کنید: "
+        : "Consent change was not confirmed; Edge synthesis is blocked this session. Retry: ") +
+        (reason?.message || reason));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return <Group title={fa ? "رضایت جداگانهٔ صدای Microsoft Edge" : "Separate Microsoft Edge TTS consent"}>
+    <p className="sp-desc">{fa
+      ? "فقط وقتی صدای آنلاین Microsoft Edge انتخاب شده و این اجازه روشن است، متن پاسخ دستیار برای ساخت گفتار به سرویس Microsoft Edge Read Aloud فرستاده می‌شود؛ صدای میکروفن از این مسیر ارسال نمی‌شود. پردازش تابع سیاست‌های سرویس Microsoft است. اجازه به‌طور پیش‌فرض خاموش است؛ لغو آن درخواست و پخش جاری را متوقف می‌کند، اما متن قبلاً ارسال‌شده قابل بازپس‌گیری نیست."
+      : "Only when Microsoft Edge online voice is selected and this permission is on, the assistant's reply text is sent to Microsoft Edge Read Aloud for speech synthesis; microphone audio is not sent by this route. Processing is subject to Microsoft's service policies. Off by default. Revoking stops the current request and playback, but cannot retract text already sent."}</p>
+    <label className="sp-field">
+      <input type="checkbox" checked={consented} disabled={busy || !available}
+        onChange={(event) => void update(event.target.checked)} />
+      {fa ? "اجازهٔ ارسال متن پاسخ به Microsoft Edge برای ساخت گفتار" : "Allow sending assistant reply text to Microsoft Edge for speech"}
+    </label>
+    {selected && !consented && <Warn>{fa
+      ? "تا وقتی اجازهٔ جداگانه را روشن نکنید، پاسخ با صدای روی گوشی خوانده می‌شود."
+      : "Replies stay on the phone until this separate permission is enabled."}</Warn>}
+    {error && <p role="alert">{error}</p>}
+  </Group>;
+}
+
 function CloudAudioPrivacy({ language }) {
   const fa = language === "fa";
   const [provider, setProvider] = useState("");
@@ -325,10 +458,28 @@ function CloudAudioPrivacy({ language }) {
     setConsents({ groq: result.groq, google: result.google });
     setAvailable(true);
   };
-  useEffect(() => { void refresh().catch(() => {
-    setAvailable(false);
-    setError(fa ? "خواندن تنظیمات امن ممکن نیست؛ وضعیت رضایت نامعلوم است و ارسال صوت مسدود می‌شود." : "Secure settings cannot be read; consent status is unknown and audio upload is blocked.");
-  }).finally(() => setBusy(false)); }, []);
+  useEffect(() => {
+    let active = true;
+    const load = async () => {
+      try {
+        const result = await loadCloudAudioPrivacy();
+        if (!active) return;
+        setProvider(result.provider || "");
+        setConsents({ groq: result.groq, google: result.google });
+        setAvailable(true);
+      } catch {
+        if (!active) return;
+        setAvailable(false);
+        setError(fa
+          ? "خواندن تنظیمات امن ممکن نیست؛ وضعیت رضایت نامعلوم است و ارسال صوت مسدود می‌شود."
+          : "Secure settings cannot be read; consent status is unknown and audio upload is blocked.");
+      } finally {
+        if (active) setBusy(false);
+      }
+    };
+    void load();
+    return () => { active = false; };
+  }, [fa]);
   const update = async (operation) => {
     setBusy(true); setError("");
     try { await operation(); await refresh(); }
@@ -452,6 +603,7 @@ export default function Settings({
     }
   };
   const [tts, setTts] = useState(sysInfo.tts ?? "piper");
+  const [ttsVoice, setTtsVoice] = useState(sysInfo.tts_voice ?? "fa-IR-DilaraNeural");
   const [dirs, setDirs] = useState(sysInfo.allowed_dirs ?? []);
   const [newDir, setNewDir] = useState("");
   const [storageDir, setStorageDir] = useState(sysInfo.storage_dir ?? "");
@@ -543,6 +695,7 @@ export default function Settings({
     const cfg = {
       model_override: chatModel,
       tts,
+      ...(IS_MOBILE ? { tts_voice: ttsVoice } : {}),
       allowed_dirs: dirs,
       system_alerts: sysAlerts,
       calendar_sync: calendarSync,
@@ -1101,6 +1254,43 @@ export default function Settings({
   const voicePage = (
     <>
       <CloudAudioPrivacy language={language} />
+      {IS_MOBILE && inTauri() && (
+        <>
+          <Group title={language === "fa" ? "صدای پاسخ" : "Reply voice"}>
+            <Field label={language === "fa" ? "موتور گفتار" : "Speech engine"}>
+              <select className="sp-input" value={tts} onChange={(event) => setTts(event.target.value)}>
+                <option value="android">{language === "fa" ? "Android — روی گوشی، خصوصی" : "Android — on-device, private"}</option>
+                <option value="gemini">{language === "fa" ? "Gemini — آنلاین، صدای عصبی" : "Gemini — online neural voice"}</option>
+                <option value="edge">{language === "fa" ? "Microsoft Edge — آنلاین" : "Microsoft Edge — online"}</option>
+              </select>
+              <p className="sp-desc">{tts === "gemini"
+                ? (language === "fa"
+                  ? "Gemini فقط با اجازهٔ جداگانه و کلید Gemini استفاده می‌شود؛ در غیر این صورت پاسخ روی گوشی خوانده می‌شود."
+                  : "Gemini is used only with separate consent and a Gemini API key; otherwise replies stay on-device.")
+                : tts === "edge"
+                  ? (language === "fa"
+                    ? "Microsoft Edge فقط با اجازهٔ جداگانه استفاده می‌شود؛ بدون آن، پاسخ با موتور Android روی گوشی خوانده می‌شود."
+                    : "Microsoft Edge is used only with separate consent; without it, Android reads the reply on-device.")
+                  : (language === "fa"
+                    ? "متن پاسخ روی گوشی به گفتار تبدیل می‌شود."
+                    : "Reply text is synthesized on the phone.")}</p>
+            </Field>
+            {tts === "edge" && language === "fa" && (
+              <Field label="صدای فارسی Microsoft Edge">
+                <select className="sp-input" value={ttsVoice} onChange={(event) => setTtsVoice(event.target.value)}>
+                  <option value="fa-IR-DilaraNeural">Dilara — صدای زن</option>
+                  <option value="fa-IR-FaridNeural">Farid — صدای مرد</option>
+                </select>
+              </Field>
+            )}
+            {tts === "edge" && language === "en" && (
+              <p className="sp-desc">English uses Emma Multilingual Neural.</p>
+            )}
+          </Group>
+          <GeminiTtsPrivacy language={language} selected={tts === "gemini"} hasGeminiKey={sysInfo.has_gemini_key} />
+          <EdgeTtsPrivacy language={language} selected={tts === "edge"} />
+        </>
+      )}
       <Group>
         {IS_MOBILE ? (
           <>
@@ -1133,7 +1323,7 @@ export default function Settings({
             <div className="sp-field">
               <More>
                 {t(
-                  "Needs microphone permission. Speech-to-text uses Cloud Speech-to-Text on Vertex, or Groq Whisper on Groq and Gemini. Replies are spoken by the phone's built-in text-to-speech.",
+                  "Needs microphone permission. Speech-to-text uses Cloud Speech-to-Text on Vertex, or Groq Whisper on Groq and Gemini. Replies stay on the phone by default; Gemini voice sends reply text only after separate consent.",
                 )}
               </More>
             </div>

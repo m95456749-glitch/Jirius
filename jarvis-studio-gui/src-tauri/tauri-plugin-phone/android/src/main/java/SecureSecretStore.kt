@@ -34,6 +34,8 @@ internal class SecureSecretStore(
             "tavilyKey", "keenableKey",
             // Explicit speech-upload choices are encrypted separately from credentials.
             "cloudAudioConsentGroq", "cloudAudioConsentGoogle", "cloudAudioProvider",
+            // Separate permissions for transmitting assistant reply text to cloud TTS.
+            "geminiTtsConsent", "edgeTtsConsent",
         )
     }
 

@@ -34,7 +34,7 @@ const CHAIN_NO_SPEECH_MS = 4_000;
 const MAX_SILENT_CAPTURES = 3;
 const BUSY_WARNING = "Still working on your last request — STOP cancels it.";
 
-export function useSpeech({ setStatus, busyRef, listeningRef, listenStartingRef, pushWarning }) {
+export function useSpeech({ setStatus, busyRef, listeningRef, listenStartingRef, pushWarning, storedRef }) {
   const [muted, setMutedState] = useState(false);
   const mutedRef = useRef(false); // read inside async sendMessage (state would be stale)
 
@@ -57,14 +57,20 @@ export function useSpeech({ setStatus, busyRef, listeningRef, listenStartingRef,
       if (mutedRef.current || !text || listeningRef.current || listenStartingRef.current) return;
       try {
         setStatus("speaking");
-        await webSpeechTTS.speak(text);
+        const config = storedRef?.current || {};
+        await webSpeechTTS.speak(text, {
+          engine: config.tts === "gemini" || config.tts === "edge" ? config.tts : "android",
+          apiKey: config.geminiKey,
+          language: config.language === "en" ? "en" : "fa",
+          voice: config.ttsVoice,
+        });
       } catch (error) {
         pushWarning?.("Speech playback failed: " + (error?.message || error));
       } finally {
         if (!busyRef.current && !listeningRef.current) setStatus("idle");
       }
     },
-    [setStatus, busyRef, listeningRef, listenStartingRef, pushWarning],
+    [setStatus, busyRef, listeningRef, listenStartingRef, pushWarning, storedRef],
   );
 
   return { muted, mutedRef, setMute, stopSpeech, speak };

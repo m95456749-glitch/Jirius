@@ -64,6 +64,20 @@ class WakeWordService : Service() {
         val isListening: Boolean
             get() = instance?.manager != null
 
+        /** The recorder is intentionally stopped while native, Gemini, or Edge TTS is audible. */
+        val isPausedForSpeech: Boolean
+            get() = instance?.pausedForSpeech == true
+
+        /** Temporarily release AudioRecord without stopping the foreground service. */
+        fun pauseForSpeech() {
+            instance?.pauseForSpeechInternal()
+        }
+
+        /** Resume only an existing service; user-disabled wake word is never restarted here. */
+        fun resumeAfterSpeech() {
+            instance?.resumeAfterSpeechInternal()
+        }
+
         /** The reason the LAST start attempt failed, if any — read after the service
          *  has already torn itself down (stopSelf() clears [instance] via onDestroy,
          *  so this can't live on the instance either). Cleared at the start of every
@@ -167,6 +181,7 @@ class WakeWordService : Service() {
     }
 
     private var manager: WakeWordManager? = null
+    @Volatile private var pausedForSpeech = false
     private val recycleHandler = android.os.Handler(android.os.Looper.getMainLooper())
     private val recycleRunnable = Runnable { recycleEngine() }
 
@@ -202,6 +217,38 @@ class WakeWordService : Service() {
         recycleHandler.postDelayed(recycleRunnable, RECYCLE_INTERVAL_MS)
     }
 
+    private fun pauseForSpeechInternal() {
+        if (pausedForSpeech) return
+        pausedForSpeech = true
+        recycleHandler.removeCallbacks(recycleRunnable)
+        manager?.release()
+        manager = null
+        try {
+            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            nm.notify(NOTIF_ID, buildNotification(paused = true))
+        } catch (_: Throwable) { }
+    }
+
+    private fun resumeAfterSpeechInternal() {
+        if (!pausedForSpeech) return
+        pausedForSpeech = false
+        if (manager == null) {
+            val resumed = newManager()
+            if (resumed.start()) {
+                manager = resumed
+                lastError = null
+                scheduleRecycle()
+            } else {
+                lastError = resumed.lastError
+                android.util.Log.w(TAG, "resume after speech failed: ${resumed.lastError}")
+            }
+        }
+        try {
+            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            nm.notify(NOTIF_ID, buildNotification(paused = false))
+        } catch (_: Throwable) { }
+    }
+
     /** Proactive self-heal: tear down and recreate the engine on a fixed cadence
      *  (see RECYCLE_INTERVAL_MS) so a silent engine stall can't outlive a few
      *  minutes. Never mid-command: that waits a few seconds and tries again. */
@@ -235,6 +282,13 @@ class WakeWordService : Service() {
         if (intent?.action == ACTION_STOP) {
             android.util.Log.i(TAG, "ACTION_STOP → stopSelf")
             stopSelf()
+            return START_NOT_STICKY
+        }
+        if (pausedForSpeech) {
+            onStartResult?.also { callback ->
+                onStartResult = null
+                callback(true, null)
+            }
             return START_NOT_STICKY
         }
         startForegroundCompat()
@@ -281,7 +335,7 @@ class WakeWordService : Service() {
         }
     }
 
-    private fun buildNotification(): Notification {
+    private fun buildNotification(paused: Boolean = pausedForSpeech): Notification {
         val stopIntent = Intent(this, WakeWordService::class.java).apply { action = ACTION_STOP }
         val stopPending = PendingIntent.getService(
             this, 0, stopIntent,
@@ -293,8 +347,8 @@ class WakeWordService : Service() {
         }
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(applicationInfo.icon)
-            .setContentTitle("JARVIS is listening")
-            .setContentText("Say “Hey Jarvis” any time — tap Stop to turn this off")
+            .setContentTitle(if (paused) "ARVO is speaking" else "ARVO is listening")
+            .setContentText(if (paused) "Microphone paused during speech — tap Stop to turn wake word off" else "Say “Hey Jarvis” any time — tap Stop to turn this off")
             .setOngoing(true)
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .apply { if (contentPending != null) setContentIntent(contentPending) }
@@ -319,6 +373,7 @@ class WakeWordService : Service() {
         recycleHandler.removeCallbacks(recycleRunnable)
         manager?.release()
         manager = null
+        pausedForSpeech = false
         if (instance === this) instance = null
         super.onDestroy()
     }

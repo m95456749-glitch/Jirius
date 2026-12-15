@@ -1,8 +1,44 @@
 import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
 
 const native = vi.hoisted(() => ({ invoke: vi.fn() }));
+const gemini = vi.hoisted(() => ({ consent: false, audioChunks: [new Uint8Array([1, 0, 2, 0])] }));
+const edge = vi.hoisted(() => ({ consent: false }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke: native.invoke }));
 vi.mock("../tools/httpClient", () => ({ inTauri: () => true }));
+vi.mock("./geminiTtsConsent", () => ({
+  hasGeminiTtsConsent: async () => gemini.consent,
+  withGeminiTtsAuthorization: async (signal: AbortSignal | undefined, work: (authorizedSignal: AbortSignal) => Promise<unknown>) => {
+    const controller = new AbortController();
+    const cancel = () => controller.abort();
+    signal?.addEventListener("abort", cancel, { once: true });
+    if (signal?.aborted) cancel();
+    try {
+      return await work(controller.signal);
+    } finally {
+      signal?.removeEventListener("abort", cancel);
+    }
+  },
+}));
+vi.mock("./edgeTtsConsent", () => ({
+  hasEdgeTtsConsent: async () => edge.consent,
+  withEdgeTtsAuthorization: async (signal: AbortSignal | undefined, work: (authorizedSignal: AbortSignal) => Promise<unknown>) => {
+    const controller = new AbortController();
+    const cancel = () => controller.abort();
+    signal?.addEventListener("abort", cancel, { once: true });
+    if (signal?.aborted) cancel();
+    try {
+      return await work(controller.signal);
+    } finally {
+      signal?.removeEventListener("abort", cancel);
+    }
+  },
+}));
+vi.mock("../tts/geminiTts", () => ({
+  splitTtsText: (text: string) => [text],
+  streamGeminiTtsAudio: async function* () {
+    for (const chunk of gemini.audioChunks) yield chunk;
+  },
+}));
 vi.mock("../../i18n", () => ({ getLanguage: () => "fa" }));
 
 import { stopTtsForCapture, webSpeechTTS } from "./webspeech";
@@ -18,6 +54,9 @@ describe("native speech command ordering", () => {
   beforeEach(() => {
     native.invoke.mockReset();
     native.invoke.mockResolvedValue(undefined);
+    gemini.consent = false;
+    gemini.audioChunks = [new Uint8Array([1, 0, 2, 0])];
+    edge.consent = false;
     vi.useFakeTimers();
   });
   afterEach(async () => {
@@ -109,6 +148,145 @@ describe("native speech command ordering", () => {
     expect(finished).toBe(false);
     await webSpeechTTS.stop();
     await result;
+  });
+
+  it("streams consented Gemini PCM through Android and waits for native completion", async () => {
+    gemini.consent = true;
+    native.invoke.mockImplementation(async (name: string) =>
+      name === "plugin:phone|poll_speaking" ? { speaking: false } : { ok: true });
+
+    const speech = webSpeechTTS.speak("سلام", { engine: "gemini", apiKey: "test-key", language: "fa" });
+    await flush();
+    await vi.advanceTimersByTimeAsync(150);
+    await speech;
+
+    const calls = native.invoke.mock.calls;
+    expect(calls.map(([name]) => name)).toContain("plugin:phone|begin_pcm_speech");
+    expect(calls.map(([name]) => name)).toContain("plugin:phone|write_pcm_speech");
+    expect(calls.map(([name]) => name)).toContain("plugin:phone|finish_pcm_speech");
+    expect(calls.at(-1)?.[0]).toBe("plugin:phone|poll_speaking");
+    expect(calls.find(([name]) => name === "plugin:phone|begin_pcm_speech")?.[1]).toEqual({ language: "fa" });
+  });
+
+  it("streams large provider deltas in bounded, frame-aligned PCM batches", async () => {
+    gemini.consent = true;
+    const audio = new Uint8Array(24_002);
+    for (let i = 0; i < audio.length; i++) audio[i] = i % 251;
+    gemini.audioChunks = [audio.slice(0, 12_001), audio.slice(12_001)];
+    native.invoke.mockImplementation(async (name: string) =>
+      name === "plugin:phone|poll_speaking" ? { speaking: false } : { ok: true });
+
+    const speech = webSpeechTTS.speak("سلام", { engine: "gemini", apiKey: "test-key", language: "fa" });
+    await flush();
+    await vi.advanceTimersByTimeAsync(150);
+    await speech;
+
+    const batches = native.invoke.mock.calls
+      .filter(([name]) => name === "plugin:phone|write_pcm_speech")
+      .map(([, args]) => Uint8Array.from(atob(args.audioBase64 as string), (char) => char.charCodeAt(0)));
+    expect(batches.map((batch) => batch.length)).toEqual([12_000, 12_000, 2]);
+    expect(batches.flatMap((batch) => Array.from(batch))).toEqual(Array.from(audio));
+  });
+
+  it("routes STOP to the native PCM player while Gemini audio is being read out", async () => {
+    gemini.consent = true;
+    native.invoke.mockImplementation(async (name: string) =>
+      name === "plugin:phone|poll_speaking" ? { speaking: true } : { ok: true });
+
+    const speech = webSpeechTTS.speak("سلام", { engine: "gemini", apiKey: "test-key", language: "fa" });
+    for (let attempt = 0; attempt < 4; attempt++) {
+      await flush();
+      if (native.invoke.mock.calls.some(([name]) => name === "plugin:phone|finish_pcm_speech")) break;
+    }
+    expect(native.invoke.mock.calls.map(([name]) => name)).toContain("plugin:phone|finish_pcm_speech");
+
+    await webSpeechTTS.stop();
+    await flush();
+    await speech;
+    expect(native.invoke.mock.calls.map(([name]) => name)).toContain("plugin:phone|stop_speaking");
+  });
+
+  it("keeps selected Gemini voice on-device when its separate consent is absent", async () => {
+    native.invoke.mockImplementation(async (name: string) =>
+      name === "plugin:phone|poll_speaking" ? { speaking: false } : { ok: true });
+
+    const speech = webSpeechTTS.speak("سلام", { engine: "gemini", apiKey: "test-key", language: "fa" });
+    await flush();
+    await vi.advanceTimersByTimeAsync(150);
+    await speech;
+
+    expect(native.invoke).toHaveBeenCalledWith("plugin:phone|speak", { text: "سلام", language: "fa" });
+    expect(native.invoke).not.toHaveBeenCalledWith("plugin:phone|begin_pcm_speech", expect.anything());
+  });
+
+  it("keeps selected Edge voice on-device when separate consent is absent", async () => {
+    native.invoke.mockImplementation(async (name: string) =>
+      name === "plugin:phone|poll_speaking" ? { speaking: false } : { ok: true });
+
+    const speech = webSpeechTTS.speak("سلام", {
+      engine: "edge", language: "fa", voice: "fa-IR-FaridNeural",
+    });
+    await flush();
+    await vi.advanceTimersByTimeAsync(150);
+    await speech;
+
+    expect(native.invoke).toHaveBeenCalledWith("plugin:phone|speak", { text: "سلام", language: "fa" });
+    expect(native.invoke).not.toHaveBeenCalledWith("plugin:phone|speak", expect.objectContaining({ engine: "edge" }));
+  });
+
+  it("starts Edge TTS only with secure consent and forwards the chosen voice", async () => {
+    edge.consent = true;
+    native.invoke.mockImplementation(async (name: string) =>
+      name === "plugin:phone|poll_speaking" ? { speaking: false } : { ok: true });
+
+    const speech = webSpeechTTS.speak("سلام", {
+      engine: "edge", language: "fa", voice: "fa-IR-FaridNeural",
+    });
+    await flush();
+    await vi.advanceTimersByTimeAsync(150);
+    await speech;
+
+    expect(native.invoke).toHaveBeenCalledWith("plugin:phone|speak", {
+      text: "سلام", language: "fa", engine: "edge", voice: "fa-IR-FaridNeural",
+    });
+    expect(native.invoke).not.toHaveBeenCalledWith("plugin:phone|begin_pcm_speech", expect.anything());
+  });
+
+  it("does not fall back to Android TTS when the Edge service reports an error", async () => {
+    edge.consent = true;
+    native.invoke.mockImplementation(async (name: string) =>
+      name === "plugin:phone|poll_speaking"
+        ? { speaking: false, tts_error: "Edge TTS failed: offline" }
+        : { ok: true });
+
+    const speech = webSpeechTTS.speak("سلام", { engine: "edge", language: "fa" });
+    const failure = expect(speech).rejects.toThrow("Edge TTS failed: offline");
+    await flush();
+    await vi.advanceTimersByTimeAsync(150);
+    await failure;
+    await flush();
+
+    const speakCalls = native.invoke.mock.calls.filter(([name]) => name === "plugin:phone|speak");
+    expect(speakCalls).toHaveLength(1);
+    expect(speakCalls[0]?.[1]).toEqual({ text: "سلام", language: "fa", engine: "edge" });
+  });
+
+  it("routes STOP to the native Edge worker while synthesis or playback is active", async () => {
+    edge.consent = true;
+    native.invoke.mockImplementation(async (name: string) =>
+      name === "plugin:phone|poll_speaking" ? { speaking: true } : { ok: true });
+
+    const speech = webSpeechTTS.speak("سلام", { engine: "edge", language: "fa" });
+    for (let attempt = 0; attempt < 4; attempt++) {
+      await flush();
+      if (native.invoke.mock.calls.some(([name]) => name === "plugin:phone|speak")) break;
+    }
+    expect(native.invoke.mock.calls.some(([name]) => name === "plugin:phone|speak")).toBe(true);
+
+    await webSpeechTTS.stop();
+    await flush();
+    await speech;
+    expect(native.invoke.mock.calls.map(([name]) => name)).toContain("plugin:phone|stop_speaking");
   });
 
   it("orders STOP before a reply that arrives while the previous call is pending", async () => {

@@ -118,8 +118,11 @@ phone_command!(set_wake_sensitivity(level: i32) -> ActionResponse, VolumeRequest
 phone_command!(read_clipboard() -> ActionResponse);
 phone_command!(open_system_settings(target: String) -> ActionResponse, SystemSettingsRequest);
 phone_command!(open_accessibility_settings() -> ActionResponse);
-phone_command!(speak(text: String, language: Option<String>) -> ActionResponse, SpeakRequest);
+phone_command!(speak(text: String, language: Option<String>, engine: Option<String>, voice: Option<String>) -> ActionResponse, SpeakRequest);
 phone_command!(set_tts_language(language: String) -> ActionResponse, TtsLanguageRequest);
+phone_command!(begin_pcm_speech(language: String) -> ActionResponse, PcmSpeechBeginRequest);
+phone_command!(write_pcm_speech(audio_base64: String) -> ActionResponse, PcmSpeechChunkRequest);
+phone_command!(finish_pcm_speech() -> ActionResponse);
 phone_command!(stop_speaking() -> ActionResponse);
 phone_command!(poll_speaking() -> crate::models::SpeakingStateResponse);
 phone_command!(ensure_microphone_permission() -> ActionResponse);

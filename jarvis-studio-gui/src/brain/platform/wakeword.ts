@@ -258,7 +258,13 @@ export class WakeWordListener {
       void invoke("plugin:phone|start_wake_word").catch(() => {});
       return;
     }
-    type WakeState = { seq?: number; listening?: boolean; preRoll?: string; speech?: boolean };
+    type WakeState = {
+      seq?: number;
+      listening?: boolean;
+      pausedForSpeech?: boolean;
+      preRoll?: string;
+      speech?: boolean;
+    };
     let st: WakeState | null = null;
     try {
       st = (await invoke("plugin:phone|poll_wake_word")) as WakeState;
@@ -267,6 +273,13 @@ export class WakeWordListener {
     }
     if (!st || !this.on) return;
     const seq = typeof st.seq === "number" ? st.seq : 0;
+    if (st.pausedForSpeech) {
+      // Ignore stale detections gathered just before playback paused the recorder;
+      // they must not be transcribed as new user speech after ARVO finishes.
+      if (this.lastSeq < 0 || seq > this.lastSeq) this.lastSeq = seq;
+      this.notListeningStreak = 0;
+      return;
+    }
     if (this.lastSeq < 0) {
       this.lastSeq = seq; // first poll: baseline, don't react to pre-existing detections
     } else if (seq > this.lastSeq) {
