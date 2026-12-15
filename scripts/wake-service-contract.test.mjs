@@ -18,13 +18,26 @@ test('wake listener stays a visible microphone FGS across task removal, with an 
   assert.match(service, /!enabled\(this\) \|\| isStoppedByUser/);
   assert.match(service, /return START_NOT_STICKY/);
 });
-test('screen-off CPU lease is timed and released during speech and service destruction', () => {
+test('screen-off detection has only a ten-second event CPU lease with cleanup', () => {
   assert.match(service, /PARTIAL_WAKE_LOCK/);
   assert.match(service, /setReferenceCounted\(false\)/);
-  assert.match(service, /acquire\(RECYCLE_INTERVAL_MS \+ 60_000L\)/);
-  assert.match(service, /private fun pauseForSpeechInternal\(\)[\s\S]*?releaseListeningPower\(\)/);
-  assert.match(service, /override fun onDestroy\(\)[\s\S]*?releaseListeningPower\(\)/);
-  assert.match(service, /private fun scheduleRecycle\(\) \{\s*renewListeningPower\(\)/);
+  assert.match(service, /if \(!detectionWakeLock.isHeld\) detectionWakeLock.acquire\(10_000L\)/);
+  assert.doesNotMatch(service, /acquire\(RECYCLE_INTERVAL_MS|renewListeningPower/);
+  assert.match(service, /private fun pauseForSpeechInternal\(\)[\s\S]*?releaseDetectionPower\(\)/);
+  assert.match(service, /override fun onDestroy\(\)[\s\S]*?releaseDetectionPower\(\)/);
+  assert.match(service, /onClip = \{ audio, speech ->\s*releaseDetectionPower\(\)/);
+  const detected = service.slice(service.indexOf('onDetected = { _ ->'), service.indexOf('// Arrives once the command'));
+  assert.ok(detected.indexOf('acquireDetectionPower()') < detected.indexOf('acknowledgement?.play()'));
+});
+test('native microphone blocks on microbuffers and fails honestly on OS silence', () => {
+  const manager = readFileSync(java + 'WakeWordManager.kt', 'utf8');
+  assert.match(manager, /AudioRecord.READ_BLOCKING/);
+  assert.match(manager, /isClientSilenced == true/);
+  assert.match(manager, /throw MicrophoneSilenced\(\)/);
+  assert.match(manager, /WakeRecoveryBudget\(\)/);
+  assert.match(manager, /if \(n > 0\) emit\(buf.copyOf\(n\)\) else delay\(80L\)/);
+  assert.match(service, /onFailure = \{ reason ->[\s\S]*?stopSelf\(\)/);
+  assert.match(service, /onReady = \{/);
 });
 test('cue happens locally before UI callback and never dismisses secure keyguard', () => {
   const detected = service.slice(service.indexOf('onDetected = { _ ->'), service.indexOf('// Arrives once the command'));

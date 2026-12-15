@@ -1516,6 +1516,16 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
             return
         }
 
+        // Android 14/15 while-in-use microphone rules: create a new FGS only
+        // from a visible Activity. An already running native service above is
+        // left untouched when Home, another app or screen-off hides this WebView.
+        val visible = (activity as? androidx.lifecycle.LifecycleOwner)?.lifecycle?.currentState
+            ?.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED) == true
+        if (!visible) {
+            invoke.resolve(result(false, "برای شروع بیدارباش، نکس را باز کنید؛ Android شروع میکروفون تازه از پس‌زمینه را محدود می‌کند."))
+            return
+        }
+
         // Resolve from a CALLBACK the service fires once it actually knows success/
         // failure — NOT by blocking this thread waiting for it. Service lifecycle
         // callbacks (onCreate/onStartCommand) run on the main thread; an earlier
@@ -1553,7 +1563,12 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
         // failure before onStartCommand runs), don't leave the JS promise hanging.
         handler.postDelayed({ finish(false, WakeWordService.lastError) }, 3000)
 
-        WakeWordService.launch(activity.applicationContext)
+        try {
+            WakeWordService.launch(activity.applicationContext)
+        } catch (error: RuntimeException) {
+            WakeWordService.onStartResult = null
+            finish(false, error.message ?: "Android refused the microphone foreground service")
+        }
     }
 
     @Command

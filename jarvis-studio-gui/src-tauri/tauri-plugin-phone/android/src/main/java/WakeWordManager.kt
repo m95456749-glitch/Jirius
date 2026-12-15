@@ -33,6 +33,8 @@ class WakeWordManager(
      *  the wake word sounded like speech. */
     private val onClip: (audio: ShortArray, speech: Boolean) -> Unit,
     private val acknowledging: () -> Boolean = { false },
+    private val onReady: () -> Unit = {},
+    private val onFailure: (String) -> Unit = {},
 ) {
     companion object {
         private const val TAG = "JarvisWW"
@@ -123,10 +125,12 @@ class WakeWordManager(
                 catch (error: Exception) {
                     lastError = "Persian Nex model unavailable: ${error.message}"
                     android.util.Log.e(TAG, lastError, error)
+                    withContext(Dispatchers.Main) { onFailure(lastError!!) }
                     return@launch
                 } catch (error: LinkageError) {
                     lastError = "Nex native decoder unavailable: ${error.message}"
                     android.util.Log.e(TAG, lastError, error)
+                    withContext(Dispatchers.Main) { onFailure(lastError!!) }
                     return@launch
                 }
                 try {
@@ -135,13 +139,15 @@ class WakeWordManager(
                     val decodeGate = WakeDecodeGate()
                     var decoding = false
                     var previousChunk: ShortArray? = null
-                    // A mic hiccup must not end detection for good: pause briefly and
-                    // re-open the microphone for as long as we're running.
+                    val recovery = WakeRecoveryBudget()
+                    // Healthy reads block on the hardware. Only failures retry, with
+                    // bounded exponential backoff and no restart loop after denial.
                     while (isActive) {
                         try {
                             mic().collect { chunk ->
                                 ring.write(chunk)
                                 val now = android.os.SystemClock.elapsedRealtime()
+                                recovery.progress(now)
                                 val loud = noise.loud(chunk)
                                 advanceCapture(chunk, loud, force = false, maskPlayback = acknowledging())?.let { c ->
                                     withContext(Dispatchers.Main) { onClip(c.audio(), c.speech) }
@@ -180,8 +186,13 @@ class WakeWordManager(
                             microphoneActive = false
                             lastError = e.message ?: e.javaClass.simpleName
                             android.util.Log.w(TAG, "microphone hiccup: ${lastError}")
+                            val retry = if (e is SecurityException || e is MicrophoneSilenced) null else recovery.failureDelayMs()
+                            if (retry == null) {
+                                withContext(Dispatchers.Main) { onFailure(lastError ?: "Wake microphone unavailable") }
+                                break
+                            }
+                            delay(retry)
                         }
-                        delay(500L)
                     }
                 } finally {
                     try { persian.close() } catch (error: Exception) {
@@ -201,6 +212,8 @@ class WakeWordManager(
 
     /** 16 kHz mono PCM in 80 ms chunks, recorded on the IO pool so inference never
      *  holds up the microphone (the library's AudioRecorder, minus the float copy). */
+    private class MicrophoneSilenced : IllegalStateException("Android silenced the wake microphone; open NEX and check microphone access.")
+
     @SuppressLint("MissingPermission") // checked in start()
     private fun mic(): Flow<ShortArray> = flow {
         val min = AudioRecord.getMinBufferSize(SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
@@ -227,18 +240,23 @@ class WakeWordManager(
                 android.util.Log.w(TAG, "Optional microphone processing unavailable", error)
             }
             val buf = ShortArray(CHUNK)
+            val progress = WakeReadProgress()
             rec.startRecording()
             check(rec.recordingState == AudioRecord.RECORDSTATE_RECORDING) {
                 "AudioRecord did not enter the recording state"
             }
             lastError = null
             microphoneActive = true
+            withContext(Dispatchers.Main) { onReady() }
             while (currentCoroutineContext().isActive) {
-                val n = rec.read(buf, 0, CHUNK)
+                // Do not feed privacy-silenced zero PCM into a fake "listening" state.
+                if (android.os.Build.VERSION.SDK_INT >= 29 && rec.activeRecordingConfiguration?.isClientSilenced == true)
+                    throw MicrophoneSilenced()
+                val n = rec.read(buf, 0, CHUNK, AudioRecord.READ_BLOCKING)
                 // A negative read (e.g. ERROR_DEAD_OBJECT after the audio server restarts)
                 // repeats forever: throw, so the listener's hiccup path re-opens the mic.
-                check(n >= 0) { "AudioRecord.read returned $n" }
-                if (n > 0) emit(buf.copyOf(n))
+                check(progress.accept(n)) { "AudioRecord made no progress (read=$n)" }
+                if (n > 0) emit(buf.copyOf(n)) else delay(80L)
             }
         } finally {
             microphoneActive = false
