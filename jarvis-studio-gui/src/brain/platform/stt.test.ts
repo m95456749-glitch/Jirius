@@ -428,3 +428,60 @@ it("uses a real multipart boundary rather than a bare Content-Type", async () =>
   vi.stubGlobal("fetch", request);
   expect(await transcribeWithGroq(new Blob(["voice"]), "key", "", "fa")).toBe("سلام");
 });
+
+describe("WebView recorder endpoint cleanup", () => {
+  afterEach(() => vi.useRealTimers());
+  function hardware() {
+    const track = { stop: vi.fn(), addEventListener: vi.fn() };
+    vi.stubGlobal("navigator", { mediaDevices: { getUserMedia: async () => ({ getTracks: () => [track] }) } });
+    const devices: any[] = [];
+    vi.stubGlobal("MediaRecorder", class {
+      static isTypeSupported() { return false; }
+      state = "recording";
+      mimeType = "audio/webm";
+      ondataavailable: any;
+      onstop: any;
+      onerror: any;
+      constructor() { devices.push(this); }
+      start() {}
+      stop() { this.state = "inactive"; }
+    });
+    return { track, devices };
+  }
+  it("returns the final chunk as soon as onstop arrives without an extra timer delay", async () => {
+    const { track, devices } = hardware();
+    const { MicRecorder } = await import("./stt");
+    const recorder = new MicRecorder();
+    await recorder.start();
+    const stopped = recorder.stop();
+    devices[0].ondataavailable({ data: new Blob(["last chunk"]) });
+    devices[0].onstop();
+    expect(await (await stopped)!.text()).toBe("last chunk");
+    expect(track.stop).toHaveBeenCalledOnce();
+    expect(devices[0].ondataavailable).toBeNull();
+  });
+  it("frees tracks within one second if WebView never emits onstop", async () => {
+    vi.useFakeTimers();
+    const { track } = hardware();
+    const { MicRecorder } = await import("./stt");
+    const recorder = new MicRecorder();
+    await recorder.start();
+    const stopped = recorder.stop();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(await stopped).toBeNull();
+    expect(track.stop).toHaveBeenCalledOnce();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+  it("cancellation settles a pending stop and detaches late recorder events", async () => {
+    const { track, devices } = hardware();
+    const { MicRecorder } = await import("./stt");
+    const recorder = new MicRecorder();
+    await recorder.start();
+    const stopped = recorder.stop();
+    recorder.cancel();
+    expect(await stopped).toBeNull();
+    expect(track.stop).toHaveBeenCalledOnce();
+    expect(devices[0].onstop).toBeNull();
+    expect(devices[0].onerror).toBeNull();
+  });
+});

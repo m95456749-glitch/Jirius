@@ -107,6 +107,8 @@ export class MicRecorder {
   private chunks: Blob[] = [];
   private heardSpeech = false;
 
+  private pendingStop: ((blob: Blob | null) => void) | null = null;
+
   get recording(): boolean {
     return this.recorder?.state === "recording";
   }
@@ -121,6 +123,7 @@ export class MicRecorder {
     } = {},
   ): Promise<void> {
     if (this.recording) return;
+    if (this.pendingStop) throw new Error("Previous microphone capture is still closing.");
     // Preferences only: hardware/WebView may ignore them; this is not proof of AEC.
     const audio = options.voiceProcessing
       ? {
@@ -148,7 +151,9 @@ export class MicRecorder {
       this.recorder = mime
         ? new MediaRecorder(this.stream, { mimeType: mime })
         : new MediaRecorder(this.stream);
+      const recording = this.recorder;
       this.recorder.ondataavailable = (e) => {
+        if (this.recorder !== recording) return; // ignore late events from an old capture
         if (e.data && e.data.size > 0) this.chunks.push(e.data);
         // Groq Whisper is an HTTP file API, not a streaming recognizer. Bounded,
         // cumulative snapshots retain the WebM header. Final STT is authoritative.
@@ -213,6 +218,7 @@ export class MicRecorder {
 
   /** Stop and return the recorded audio (or null if nothing captured). */
   stop(): Promise<Blob | null> {
+    if (this.pendingStop) return Promise.resolve(null);
     return new Promise((resolve) => {
       const mr = this.recorder;
       if (!mr || mr.state === "inactive") {
@@ -220,22 +226,30 @@ export class MicRecorder {
         resolve(null);
         return;
       }
-      mr.onstop = () => {
-        const type = mr.mimeType || "audio/webm";
-        const blob = this.chunks.length ? new Blob(this.chunks, { type }) : null;
-        this.cleanup();
+      let completed = false;
+      const finish = (blob: Blob | null) => {
+        if (completed) return;
+        completed = true;
+        clearTimeout(timer);
+        this.pendingStop = null;
+        if (this.recorder === mr) this.cleanup();
         resolve(blob);
       };
-      try {
-        mr.stop();
-      } catch {
-        this.cleanup();
-        resolve(null);
-      }
+      // Normally onstop arrives immediately with the final dataavailable chunk.
+      // A broken WebView must not leave a voice turn or microphone pending forever.
+      const timer = setTimeout(() => finish(null), 1_000);
+      this.pendingStop = finish;
+      mr.onstop = () => {
+        const type = mr.mimeType || "audio/webm";
+        finish(this.chunks.length ? new Blob(this.chunks, { type }) : null);
+      };
+      mr.onerror = () => finish(null);
+      try { mr.stop(); } catch { finish(null); }
     });
   }
 
   cancel(): void {
+    this.pendingStop?.(null);
     try {
       this.recorder?.stop();
     } catch {
@@ -247,6 +261,11 @@ export class MicRecorder {
   private cleanup(): void {
     this.stream?.getTracks().forEach((t) => t.stop());
     this.stream = null;
+    if (this.recorder) {
+      this.recorder.ondataavailable = null;
+      this.recorder.onstop = null;
+      this.recorder.onerror = null;
+    }
     this.recorder = null;
     this.chunks = [];
   }

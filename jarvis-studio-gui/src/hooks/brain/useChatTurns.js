@@ -87,11 +87,26 @@ export function useChatTurns({
       const spec =
         action || (onPc ? { type: "pc_task", goal: t, kind: "auto", picked: true } : null);
       // History keeps that a file was attached, never what it said (attachments.ts).
-      const chat = await beginChat(
+      let chat;
+      try {
+      chat = await beginChat(
         file ? `${t} [file attached: ${file.name}]` : t,
         display || (onPc ? `💻 On your PC: ${t}` : undefined),
         photo,
       );
+      } catch (error) {
+        if (turnAbortRef.current === stop) turnAbortRef.current = null;
+        busyRef.current = false;
+        setStatus("idle");
+        pushWarning(publicChatError(error));
+        if (voice) throw error;
+        return;
+      }
+      const displayReply = async (text) => {
+        if (!chat.showReply) { await chat.finish(text); return; }
+        chat.showReply(text); // synchronous React update; no artificial typing timer
+        void chat.finish(text).catch(() => pushWarning("پاسخ نمایش داده شد، اما ذخیرهٔ تاریخچه ناموفق بود."));
+      };
       let spoken;
       let approvedReply;
       const request = { ...chat.request, signal: stop.signal };
@@ -107,6 +122,25 @@ export function useChatTurns({
         ? webSpeechTTS.beginStream(preparedOptions, stop.signal).catch(() => null)
         : Promise.resolve(null);
       let preparationUsed = false;
+      let earlyStarted = false;
+      let earlyPlayback;
+      const approve = (text) => {
+        approvedReply = text;
+        if (!voice || !chat.showReply || earlyPlayback || stop.signal.aborted || mutedRef.current) return;
+        earlyPlayback = (async () => {
+          const stream = await preparedEdge;
+          const config = storedRef.current;
+          if (!stream || stop.signal.aborted || mutedRef.current || config.tts !== "edge" ||
+              config.ttsVoice !== preparedOptions.voice ||
+              (config.language === "en" ? "en" : "fa") !== preparedOptions.language) return;
+          chat.showReply(text);
+          earlyStarted = true;
+          preparationUsed = true;
+          setStatus("speaking");
+          try { await stream.finish(text); }
+          catch (error) { await stream.cancel(); throw error; }
+        })().then(() => ({}), error => ({ error })); // observe errors immediately
+      };
       try {
         // The user may stop while beginChat persists the user message. Do not
         // start an action/model request after that asynchronous boundary.
@@ -122,17 +156,20 @@ export function useChatTurns({
               { ...request,
                 ...(!mutedRef.current && storedRef.current.tts === "edge" ? {
                   onReplyDelta: () => {}, // SSE stays speculative until turn approval.
-                  onReplyApproved: (text) => { approvedReply = text; },
+                  onReplyApproved: approve,
                 } : {}),
                 ...(voice ? { spoken: true } : {}), ...(file ? { file } : {}) },
             );
         const out = await settleOrStop(work, stop.signal);
         if (out.stopped) work.catch(() => {}); // still winding down; its answer is dropped
         spoken = out.stopped ? "Stopped." : out.value;
-        await chat.finish(spoken);
+        await displayReply(spoken);
       } catch (err) {
         spoken = stop.signal.aborted ? "Stopped." : publicChatError(err);
-        await chat.finish(spoken);
+        await displayReply(spoken);
+      }
+      if (earlyPlayback && (stop.signal.aborted || approvedReply !== spoken)) {
+        await (await preparedEdge)?.cancel();
       }
       const answeredAt = Date.now();
       // A stopped turn is not read out: STOP means quiet.
@@ -153,6 +190,13 @@ export function useChatTurns({
           };
           speech = (async () => {
             const prepared = await preparedEdge;
+            if (earlyPlayback) {
+              const early = await earlyPlayback;
+              if (earlyStarted) {
+                if (early.error) throw early.error;
+                return; // same approved answer already streamed; never replay it
+              }
+            }
             const sameSettings = speechOptions.engine === "edge" &&
               speechOptions.language === preparedOptions.language &&
               speechOptions.voice === preparedOptions.voice;
@@ -169,6 +213,7 @@ export function useChatTurns({
             } catch (error) {
               await stream.cancel();
               if (stop.signal.aborted) return;
+              if (voice) throw error; // do not replay a partly spoken voice answer
               // Existing speak owns consent-aware local fallback.
               return webSpeechTTS.speak(spoken, speechOptions);
             }

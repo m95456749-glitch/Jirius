@@ -40,3 +40,59 @@ it("prepares Edge alongside generation, but waits for approval and visible chat 
   expect(tts.speak).not.toHaveBeenCalled();
   await act(async () => { tree.unmount(); });
 });
+
+it("starts approved voice sentences before history finishes, without speaking speculative deltas or replaying", async () => {
+  const generated = deferred();
+  const playback = deferred();
+  const stream = { finish: vi.fn(() => playback.promise), cancel: vi.fn(async () => {}) };
+  tts.beginStream.mockResolvedValue(stream);
+  tts.speak.mockReset();
+  let request, api;
+  const ref = current => ({ current });
+  const showReply = vi.fn();
+  const props = {
+    brainRef: ref({ ask: vi.fn((...args) => { request = args[4]; return generated.promise; }) }),
+    busyRef: ref(false), userInteractedRef: ref(false), mutedRef: ref(false), voiceMarksRef: ref({ heardAt: 1 }),
+    phoneTaskStopRef: ref(false), turnAbortRef: ref(null), storedRef: ref({ tts: "edge", language: "fa", ttsVoice: "fa-IR-DilaraNeural" }),
+    pcRef: ref(null), pcCommandRef: ref(null), setStatus: vi.fn(), pushWarning: vi.fn(), sendConfig: vi.fn(),
+    beginChat: async () => ({ request: {}, showReply, finish: async () => {} }),
+  };
+  function Harness() { api = useChatTurns(props); return null; }
+  let tree, work;
+  await act(async () => { tree = create(createElement(Harness)); });
+  await act(async () => { work = api.sendMessage("سلام"); });
+  await act(async () => request.onReplyDelta("متن تأییدنشده."));
+  expect(stream.finish).not.toHaveBeenCalled();
+  await act(async () => request.onReplyApproved("پاسخ معتبر. جملهٔ دوم."));
+  expect(showReply).toHaveBeenCalledWith("پاسخ معتبر. جملهٔ دوم.");
+  expect(stream.finish).toHaveBeenCalledWith("پاسخ معتبر. جملهٔ دوم.");
+  expect(props.busyRef.current).toBe(true);
+  await act(async () => { generated.resolve("پاسخ معتبر. جملهٔ دوم."); });
+  expect(props.busyRef.current).toBe(true); // still awaiting real playback
+  await act(async () => { playback.resolve(); await work; });
+  expect(stream.finish).toHaveBeenCalledTimes(1);
+  expect(tts.speak).not.toHaveBeenCalled();
+  expect(props.busyRef.current).toBe(false);
+  await act(async () => tree.unmount());
+});
+
+it("releases busy/playback state if beginning the chat fails", async () => {
+  let api;
+  const ref = current => ({ current });
+  const props = {
+    brainRef: ref({ ask: vi.fn() }), busyRef: ref(false), userInteractedRef: ref(false),
+    mutedRef: ref(false), voiceMarksRef: ref({ heardAt: 1 }), phoneTaskStopRef: ref(false),
+    turnAbortRef: ref(null), storedRef: ref({ tts: "edge" }), pcRef: ref(null), pcCommandRef: ref(null),
+    setStatus: vi.fn(), pushWarning: vi.fn(), sendConfig: vi.fn(),
+    beginChat: async () => { throw new Error("storage failed"); },
+  };
+  function Harness() { api = useChatTurns(props); return null; }
+  let tree;
+  await act(async () => { tree = create(createElement(Harness)); });
+  await act(async () => { await expect(api.sendMessage("سلام")).rejects.toThrow("storage failed"); });
+  expect(props.busyRef.current).toBe(false);
+  expect(props.turnAbortRef.current).toBeNull();
+  expect(props.setStatus).toHaveBeenLastCalledWith("idle");
+  expect(props.brainRef.current.ask).not.toHaveBeenCalled();
+  await act(async () => tree.unmount());
+});

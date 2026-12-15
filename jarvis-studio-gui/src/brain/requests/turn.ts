@@ -96,6 +96,11 @@ export async function turn(
   // follow-up works from NEX's own description of it. Keep the last one in memory if
   // follow-ups about details turn out to matter.
   if (scope?.consultation) return { reply, toolResults, status };
+  // Review is complete. Notify the visible/audio handoff before non-critical
+  // history I/O; never forward raw speculative deltas or tool acknowledgements.
+  if (status === "succeeded" && !toolResults.length && !deps.shouldStopPhoneTask?.()) {
+    try { request?.onReplyApproved?.(reply); } catch { /* Observer only. */ }
+  }
   const external = scope?.external ? { external: true } : {};
   await rememberTurn(
     ctx,
@@ -118,8 +123,6 @@ export async function turn(
     { role: "assistant", content: reply, trace: traceOf(toolResults), ...external },
     request,
   );
-  if (status === "succeeded" && !toolResults.length && !deps.shouldStopPhoneTask?.()) {
-    try { request?.onReplyApproved?.(reply); } catch { /* Observer only. */ }
-  }
+
   return { reply, toolResults, status };
 }

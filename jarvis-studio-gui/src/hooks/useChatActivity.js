@@ -125,7 +125,10 @@ export function useChatActivity(memoryRef, setMessages, pushWarning) {
           }
         },
       };
-      const finish = async (text) => {
+      let shownText;
+      const showReply = (text) => {
+        if (shownText === text) return;
+        shownText = text;
         finished = true;
         const reply = { id: replyId, role: "jarvis", text, actions: cards, finalized: true };
         message = finishChatToolReply([message], reply)[0];
@@ -133,6 +136,9 @@ export function useChatActivity(memoryRef, setMessages, pushWarning) {
         setMessages((prev) =>
           prev.some((m) => m.id === replyId) ? finishChatToolReply(prev, reply) : prev,
         );
+      };
+      const finish = async (text) => {
+        showReply(text);
         try {
           if (storeRef.current.isRemoved(replyId)) return;
           if (
@@ -148,7 +154,7 @@ export function useChatActivity(memoryRef, setMessages, pushWarning) {
           warn();
         }
       };
-      return { request, finish };
+      return { request, showReply, finish };
     },
     [memoryRef, setMessages, warn],
   );
