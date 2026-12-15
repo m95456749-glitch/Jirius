@@ -2,7 +2,7 @@ name: Voice conversation source checks
 on:
   push:
     branches: ["arena/758b37b1-jirius"]
-    paths: ["jarvis-studio-gui/src/**", "scripts/**", ".github/workflows/voice-conversation-checks.yml"]
+    paths: ["jarvis-studio-gui/src/**", "jarvis-studio-gui/src-tauri/tauri-plugin-phone/android/src/**", "scripts/**", ".github/workflows/voice-conversation-checks.yml"]
   workflow_dispatch:
 permissions:
   contents: read
