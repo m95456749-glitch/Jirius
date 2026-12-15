@@ -34,6 +34,7 @@ pub fn has_side_effect(spec_type: &str, do_text: &str, do_nullish: bool) -> bool
             | "check_action_outcome"
             | "consult_agent"
             | "weather"
+            | "device_status"
             | "news"
             | "search_web"
             | "wikipedia"
@@ -65,6 +66,7 @@ pub fn information_only(spec_type: &str, do_text: &str, do_nullish: bool) -> boo
         spec_type,
         "read_agent_result"
             | "weather"
+            | "device_status"
             | "news"
             | "search_web"
             | "wikipedia"

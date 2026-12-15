@@ -10,9 +10,18 @@ export const BRAIN_TOOLS: ToolDef[] = [
   {
     name: "remember_fact",
     description: "Remember a durable fact about the user (third person).",
-    params: { text: str("The fact to remember.") },
+    params: {
+      text: str("The durable personal fact to remember."),
+      replaces: str(
+        "On a correction, exact old fact from USER CONTEXT to replace. Omit for unrelated interests.",
+      ),
+    },
     required: ["text"],
-    lower: (a) => ({ type: "remember", text: a.text ?? "" }),
+    lower: (a) => ({
+      type: "remember",
+      text: a.text ?? "",
+      ...(a.replaces ? { replaces: a.replaces } : {}),
+    }),
   },
   {
     name: "forget_fact",
@@ -75,7 +84,9 @@ export const BRAIN_TOOLS: ToolDef[] = [
       "each.",
     params: {
       action: str("read: get its text. change: replace find with text.", ["read", "change"]),
-      id: str("Its id from when it was made, e.g. 'lq3x9a2b'. Omit for the one open on the screen."),
+      id: str(
+        "Its id from when it was made, e.g. 'lq3x9a2b'. Omit for the one open on the screen.",
+      ),
       find: str(
         "For change: the exact text to replace, copied from what you read, with enough " +
           "words around it to occur only once. Empty: add text at the end.",
@@ -139,8 +150,10 @@ export const BRAIN_TOOLS: ToolDef[] = [
   },
   {
     name: "set_alarm",
-    description: "Set an alarm in the phone's Clock app at a time of day.",
+    description:
+      "Request an alarm in Clock. Pass day=tomorrow for tomorrow; never claim verified creation from an opened Clock intent.",
     params: {
+      day: str("Optional explicit day: today or tomorrow.", ["today", "tomorrow"]),
       hour: int("Hour of day, 0-23.", 0, 23),
       minute: int("Minute, 0-59.", 0, 59),
       label: str("What the alarm is for (optional)."),
@@ -151,6 +164,7 @@ export const BRAIN_TOOLS: ToolDef[] = [
     lower: (a) => ({
       type: "clock",
       do: "alarm",
+      day: a.day,
       hour: Number(a.hour ?? -1),
       minute: Number(a.minute ?? 0),
       label: a.label ?? "",

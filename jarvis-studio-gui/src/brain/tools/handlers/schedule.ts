@@ -117,6 +117,24 @@ export const clock: Handler = (spec, { platform }) => {
     ) {
       return { ok: false, summary: "What time should I set that alarm for, sir?" };
     }
+    if (spec.day) {
+      const now = new Date();
+      const next = new Date(now);
+      next.setHours(hour, minute, 0, 0);
+      if (next <= now) next.setDate(next.getDate() + 1);
+      const requested = new Date(now);
+      if (spec.day === "tomorrow") requested.setDate(requested.getDate() + 1);
+      if (
+        !["today", "tomorrow"].includes(String(spec.day)) ||
+        spec.days ||
+        next.toDateString() !== requested.toDateString()
+      )
+        return {
+          ok: false,
+          summary:
+            "ساعت اندروید تاریخ یک‌باره را تضمین نمی‌کند؛ برای جلوگیری از هشدار در روز اشتباه، تاریخ را در برنامهٔ ساعت بررسی و تنظیم کنید.",
+        };
+    }
     return platform.clock.setAlarm(hour, minute, label, String(spec.days ?? ""));
   }
   if (action === "show_alarms") return platform.clock.showAlarms();

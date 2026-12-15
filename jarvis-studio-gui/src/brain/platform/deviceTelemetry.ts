@@ -54,7 +54,7 @@ type NativeStats = Partial<Telemetry> & {
 
 let warnedOnce = false;
 
-async function fetchNativeStats(): Promise<NativeStats | null> {
+export async function fetchNativeStats(): Promise<NativeStats | null> {
   if (!inTauri()) return null;
   try {
     return (await invoke("plugin:phone|get_device_stats")) as NativeStats;

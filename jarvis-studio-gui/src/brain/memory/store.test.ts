@@ -111,3 +111,21 @@ describe("PersistentStore facts()", () => {
     expect(await store.facts()).toEqual(["User owns a bicycle"]);
   });
 });
+
+describe("personal fact corrections", () => {
+  it("replaces only the exact conflicting fact and survives reload", async () => {
+    const kv = makeKV();
+    const store = new PersistentStore(kv);
+    await store.remember("نام کاربر علی است");
+    await store.remember("کاربر موسیقی دوست دارد");
+    expect((await store.remember("نام کاربر رضا است", undefined, "نام کاربر علی است")).ok).toBe(
+      true,
+    );
+    expect(await new PersistentStore(kv).facts()).toEqual([
+      "کاربر موسیقی دوست دارد",
+      "نام کاربر رضا است",
+    ]);
+    expect((await store.remember("new", undefined, "not an exact match")).ok).toBe(false);
+    expect(await store.facts()).not.toContain("new");
+  });
+});

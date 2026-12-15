@@ -8,7 +8,11 @@ import type { Handler } from "./shared";
 // here left the vector store permanently empty while every turn still paid an
 // embedding round-trip to search it.
 export const remember: Handler = (spec, { memory, config }) =>
-  memory.remember(String(spec.text ?? ""), config.vertexServiceAccountJson);
+  memory.remember(
+    String(spec.text ?? ""),
+    config.vertexServiceAccountJson,
+    spec.replaces ? String(spec.replaces) : undefined,
+  );
 
 export const forget: Handler = (spec, { memory }) => memory.forget(String(spec.text ?? ""));
 

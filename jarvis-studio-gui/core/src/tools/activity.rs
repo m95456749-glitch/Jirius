@@ -36,10 +36,11 @@ const STATES: [&str; 8] = [
     "not_run",
 ];
 
-const TITLES: [(&str, &str); 52] = [
+const TITLES: [(&str, &str); 53] = [
     ("web_search", "Search the web"),
     ("search_wikipedia", "Search Persian Wikipedia"),
     ("read_webpage", "Read a web page"),
+    ("get_device_status", "Read battery status"),
     ("get_weather", "Check weather"),
     ("get_news", "Read news"),
     ("get_time", "Check the time"),
@@ -94,9 +95,10 @@ const TITLES: [(&str, &str); 52] = [
 /// Action-spec `type` → the tool name the model knows it by: the one reverse of each tool's
 /// lowering (`ToolDef.lower`), also used for the availability gate (`availabilityForSpec`).
 /// A type missing here is shown, and gated, under its own name.
-const NAMES: [(&str, &str); 32] = [
+const NAMES: [(&str, &str); 33] = [
     ("search_web", "web_search"),
     ("wikipedia", "search_wikipedia"),
+    ("device_status", "get_device_status"),
     ("weather", "get_weather"),
     ("news", "get_news"),
     ("time", "get_time"),

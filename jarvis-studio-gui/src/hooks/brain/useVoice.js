@@ -31,7 +31,7 @@ const MAX_LISTEN_MS = 30_000;
 const CHAIN_NO_SPEECH_MS = 4_000;
 // In an explicitly started foreground session, tolerate short pauses without
 // uploading silence. Still cap inactivity and stop on background/explicit STOP.
-const MAX_SILENT_CAPTURES = 3;
+
 const BUSY_WARNING = "Still working on your last request — STOP cancels it.";
 
 export function useSpeech({ setStatus, busyRef, listeningRef, listenStartingRef, pushWarning, storedRef }) {
@@ -106,7 +106,6 @@ export function useVoice({
   const voiceTurnRef = useRef(false);
   const transcriptionAbortRef = useRef(null);
   const voskReleaseRef = useRef(null);
-  const silentCapturesRef = useRef(0);
 
   // ── Voice input (push-to-talk → mic → Groq Whisper → brain) ────────────────
   // `autoSend`: send when the speaker stops (tap-to-talk, assistant button). Hold-to-talk
@@ -164,7 +163,7 @@ export function useVoice({
         if (autoSend)
           micRef.current.onSpeechEnd(
             (end) => void finishListenRef.current?.({ auto: true, end }),
-            chain ? CHAIN_NO_SPEECH_MS : undefined,
+            continuousRef.current ? 5_000 : chain ? CHAIN_NO_SPEECH_MS : undefined,
           );
         // Tap-to-talk needs a second tap to send. If it never comes, listeningRef
         // stays true — and since isBusy() reads it, "Hey Nex" goes silently dead
@@ -297,26 +296,22 @@ export function useVoice({
       }
       // A stop/background event during upload invalidates the result before it reaches the brain.
       if (generation !== listenGenerationRef.current) return;
-      // A brief gap between turns is not the end of an explicitly started session.
-      // Never rearm a chained partial phrase here: it must be sent exactly once below.
-      // No silence is uploaded, and retries are bounded even with a broken analyser.
+      // Five seconds without speech ends the call quietly, without upload or retry.
+      // A chained partial phrase must still be sent exactly once below.
       if (continuousRef.current && silent && !chain) {
-        silentCapturesRef.current += 1;
-        if (silentCapturesRef.current < MAX_SILENT_CAPTURES) {
-          if (!(await startListen({ autoSend: true }))) {
-            continuousRef.current = false;
-            setContinuousVoice(false);
-          }
-        } else {
-          continuousRef.current = false;
-          setContinuousVoice(false);
-          setStatus("idle");
-          pushWarning("Voice conversation stopped after silence or an error. Start it again to continue.");
-        }
+        continuousRef.current = false;
+        setContinuousVoice(false);
+        setStatus("idle");
         return;
       }
-      if (!silent) silentCapturesRef.current = 0;
       if (continuousRef.current && (stored.language || "fa") === "fa") text = normalizePersianTranscript(text);
+      const farewell = text.replace(/[ً-ٰٟ]/g, "").replace(/‌/g, " ").replace(/[.!؟?،]/g, "").trim();
+      if (continuousRef.current && /^(?:فعلا\s+)?(?:خداحافظ|خدا حافظ|خسته نباشی)$/.test(farewell)) {
+        continuousRef.current = false;
+        setContinuousVoice(false);
+        setStatus("idle");
+        return;
+      }
       // Ordinary conversation can legitimately be a short greeting or thank-you.
       if ((auto || chain) && !continuousRef.current && isNoiseTranscript(text)) text = "";
       // A chain's first part goes with what came after it, or alone without its joiner.
@@ -391,7 +386,6 @@ export function useVoice({
   const startContinuousVoice = useCallback(async () => {
     if (continuousRef.current || busyRef.current || listeningRef.current || listenStartingRef.current) return;
     if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
-    silentCapturesRef.current = 0;
     continuousRef.current = true;
     setContinuousVoice(true);
     if (!(await startListen({ autoSend: true }))) {

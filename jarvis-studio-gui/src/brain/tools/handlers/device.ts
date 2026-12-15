@@ -4,6 +4,7 @@
  * (DirectActions.kt), navigation, media playback and notifications.
  */
 
+import { fetchNativeStats } from "../../platform/deviceTelemetry";
 import type { Handler } from "./shared";
 import { runPhone } from "./phone";
 
@@ -87,3 +88,22 @@ export const playMedia: Handler = async (spec, deps) => {
 
 export const notifications: Handler = (spec, { platform }) =>
   platform.direct.readNotifications(String(spec.app ?? ""), String(spec.from ?? ""));
+
+/** One request, no new polling loop and no browser/mock battery fallback. */
+export const deviceStatus: Handler = async () => {
+  const stats = await fetchNativeStats();
+  if (!stats) return { ok: false, summary: "اطلاعات واقعی باتری در دسترس نیست." };
+  const pct =
+    typeof stats.batteryPct === "number" &&
+    Number.isFinite(stats.batteryPct) &&
+    stats.batteryPct >= 0 &&
+    stats.batteryPct <= 100
+      ? stats.batteryPct
+      : null;
+  const temp = typeof stats.temp === "number" && Number.isFinite(stats.temp) ? stats.temp : null;
+  return {
+    ok: true,
+    summary: `شارژ باتری: ${pct === null ? "نامشخص" : pct + " درصد"}؛ ${typeof stats.charging !== "boolean" ? "وضعیت شارژ نامشخص" : stats.charging ? "در حال شارژ" : "در حال شارژ نیست"}؛ دمای باتری: ${temp === null ? "نامشخص" : temp + " درجهٔ سانتی‌گراد"}.`,
+    data: { batteryPct: pct, charging: stats.charging ?? null, batteryTemperatureC: temp },
+  };
+};

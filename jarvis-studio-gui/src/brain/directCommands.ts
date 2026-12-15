@@ -30,6 +30,26 @@ export function directCommand(
   text: string,
   { tv = false, learned = [] }: DirectOptions = {},
 ): ToolCall | undefined {
+  const fa = text
+    .replace(/[۰-۹]/g, (d) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(d)))
+    .replace(/(^|\s)ده(?=\s|$)/g, (_m, space) => space + "10")
+    .replace(/(^|\s)هفت(?=\s|$)/g, (_m, space) => space + "7")
+    .replace(/‌/g, " ")
+    .trim();
+  if (/^(?:شارژ|باتری|وضعیت باتری|دمای باتری)(?: گوشی)?(?: چنده| چند درصده| چقدره)?[؟?]?$/.test(fa))
+    return { id: "direct-status", name: "get_device_status", args: {} };
+  const timer = fa.match(/^(?:یک |یه )?تایمر (\d+) دقیقه(?: ای)?(?: (?:بذار|بگذار|تنظیم کن))?$/);
+  if (timer)
+    return { id: "direct-timer", name: "set_timer", args: { seconds: Number(timer[1]) * 60 } };
+  const alarm = fa.match(
+    /^(?:برای )?فردا(?: ساعت)? (\d{1,2})(?::(\d{2}))?(?: صبح)? (?:بیدارم کن|آلارم (?:بذار|تنظیم کن))$/,
+  );
+  if (alarm)
+    return {
+      id: "direct-alarm",
+      name: "set_alarm",
+      args: { hour: Number(alarm[1]), minute: Number(alarm[2] || 0), day: "tomorrow" },
+    };
   const relativeDevice = persianDeviceCommand(text);
   if (relativeDevice) return relativeDevice;
   const direct = coreCall<ToolCall | null>("language.direct_command", text, tv, learned);

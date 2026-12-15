@@ -81,3 +81,20 @@ screen-off local inference. A lightweight adaptive-RMS gate now skips Vosk infer
 continuous acoustic recognition CANNOT promise zero CPU, zero battery use or no
 heat. Redmi 13X thermal/battery and acoustic testing remains mandatory. Android
 can deny background activity launches; a secure keyguard is never bypassed.
+
+### Continuous-call exit and personal tools
+
+Continuous capture waits at most 5 seconds for user speech, then returns quietly to
+standby without uploading silence or retrying. A completed spoken turn still uses
+the existing 700 ms endpoint and waits for Dilara playback completion before reopening
+the microphone. Standalone «فعلاً خداحافظ» / «خسته نباشی» end the call locally.
+`get_device_status` makes one native telemetry request (no additional polling) and
+labels temperature as battery temperature, never CPU temperature. Missing readings
+are unknown, not substituted browser values.
+Personal fact corrections use `remember_fact.replaces` with the exact previous fact:
+the facts list is persisted in one write before tombstoning/removing the old vector.
+Other interests are not substring-deleted. Recalled facts enter the following turn's
+user context. Clock intents retain their unverified-result semantics: tomorrow is
+accepted only when it is the next one-off Clock occurrence; otherwise the caller is
+told to set/check the date manually rather than setting an alarm on the wrong day.
+No voice, signing key, wake service or thermal polling policy was changed.

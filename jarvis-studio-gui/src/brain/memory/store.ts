@@ -22,7 +22,7 @@ import type { ChatMessage, ToolResult } from "../types";
 
 export interface MemoryStore {
   // ── Durable facts ──
-  remember(text: string, saJson?: string): Promise<ToolResult>;
+  remember(text: string, saJson?: string, replaces?: string): Promise<ToolResult>;
   forget(text: string): Promise<ToolResult>;
   facts(query?: string, saJson?: string): Promise<string[]>;
   /** Every fact with when it was learned (ms; absent for facts older than the
@@ -203,15 +203,17 @@ export class PersistentStore implements MemoryStore {
   }
 
   // ── Durable facts ──
-  async remember(text: string, saJson?: string): Promise<ToolResult> {
+  async remember(text: string, saJson?: string, replaces?: string): Promise<ToolResult> {
     const t = text.trim();
     if (!t) return { ok: false, summary: "Nothing to remember." };
     const facts = readJson<string[]>(this.kv, FACTS_KEY, []);
-    if (!facts.includes(t)) {
-      facts.push(t);
+    if (replaces && replaces !== t && !facts.includes(replaces))
+      return { ok: false, summary: "The exact fact to replace was not found.", error: "no_match" };
+    if (!facts.includes(t) || (replaces && replaces !== t)) {
+      if (replaces && replaces !== t) facts.splice(facts.indexOf(replaces), 1);
+      if (!facts.includes(t)) facts.push(t);
       const times = readJson<Record<string, number>>(this.kv, FACT_TIMES_KEY, {});
       times[t] = Date.now();
-      writeJson(this.kv, FACT_TIMES_KEY, times);
       // The write can genuinely fail (localStorage quota is shared with archived
       // threads and fills up). Reporting ok:true regardless meant NEX promised to
       // remember something that was gone on the next read.
@@ -222,6 +224,12 @@ export class PersistentStore implements MemoryStore {
           error: "storage_full",
         };
       }
+      if (replaces && replaces !== t) {
+        delete times[replaces];
+        markFactGone([factKey(replaces)]);
+        await withVectorStore((m) => m.deleteVectorRecordByText(replaces));
+      }
+      writeJson(this.kv, FACT_TIMES_KEY, times);
       markFactGone([factKey(t)], 0); // known again: no longer forgotten
 
       // Also index it for semantic search when there's a Vertex credential. Not waited

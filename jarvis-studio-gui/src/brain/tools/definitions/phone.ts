@@ -34,6 +34,13 @@ export const DEVICE_ACTIONS = [
 
 /** The native Android tools, in palette order (platform/ Kotlin plugins + DirectActions.kt). */
 export const PHONE_TOOLS: ToolDef[] = [
+  {
+    name: "get_device_status",
+    description: "وضعیت واقعی باتری گوشی: درصد شارژ، در حال شارژ بودن و دمای باتری (نه CPU).",
+    params: {},
+    native: true,
+    lower: () => ({ type: "device_status" }),
+  },
   // ── Native-API tools (Kotlin plugins, see platform/) ──
   {
     name: "take_screenshot",
