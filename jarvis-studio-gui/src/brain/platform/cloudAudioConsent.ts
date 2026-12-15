@@ -2,8 +2,9 @@ import { invoke } from "@tauri-apps/api/core";
 import { inTauri } from "../tools/httpClient";
 
 /** Consent is separate from API credentials and defaults to denied on every error. */
-export type CloudAudioProvider = "groq" | "google";
+export type CloudAudioProvider = "groq" | "google" | "android";
 const NAMES: Record<CloudAudioProvider, string> = {
+  android: "cloudAudioConsentAndroid",
   groq: "cloudAudioConsentGroq",
   google: "cloudAudioConsentGoogle",
 };
@@ -33,12 +34,12 @@ async function read(name: string): Promise<string | null> {
 }
 
 /** UI must distinguish a denied consent from an unreadable store. */
-export async function loadCloudAudioPrivacy(): Promise<{ provider: CloudAudioProvider | null; groq: boolean; google: boolean }> {
-  const [provider, groq, google] = await Promise.all([
-    readStrict(PROVIDER_NAME), readStrict(NAMES.groq), readStrict(NAMES.google),
+export async function loadCloudAudioPrivacy(): Promise<{ provider: CloudAudioProvider | null; groq: boolean; google: boolean; android: boolean }> {
+  const [provider, groq, google, android] = await Promise.all([
+    readStrict(PROVIDER_NAME), readStrict(NAMES.groq), readStrict(NAMES.google), readStrict(NAMES.android),
   ]);
-  return { provider: provider === "groq" || provider === "google" ? provider : null,
-    groq: groq === CONSENT_VERSION, google: google === CONSENT_VERSION };
+  return { provider: provider === "groq" || provider === "google" || provider === "android" ? provider : null,
+    groq: groq === CONSENT_VERSION, android: android === CONSENT_VERSION, google: google === CONSENT_VERSION };
 }
 
 async function write(name: string, value: string | null): Promise<void> {
@@ -70,7 +71,7 @@ export async function setCloudAudioConsent(provider: CloudAudioProvider, granted
 
 export async function getCloudAudioProvider(): Promise<CloudAudioProvider | null> {
   const value = await read(PROVIDER_NAME);
-  return value === "groq" || value === "google" ? value : null;
+  return value === "groq" || value === "google" || value === "android" ? value : null;
 }
 
 /** Provider selection and permission are distinct; selecting does not grant consent. */

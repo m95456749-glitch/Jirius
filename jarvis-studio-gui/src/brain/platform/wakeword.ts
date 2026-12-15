@@ -529,7 +529,7 @@ function sigOf(opts: WakeWordOpts): string {
  */
 export function syncWakeWord(opts: WakeWordOpts | null): void {
   if (!inTauri()) return;
-  if (!opts || (!(opts.groqKey || "").trim() && !(opts.vertexSaJson || "").trim())) {
+  if (!opts || (!opts.transcribe && !(opts.groqKey || "").trim() && !(opts.vertexSaJson || "").trim())) {
     if (current) {
       current.stop();
       current = null;

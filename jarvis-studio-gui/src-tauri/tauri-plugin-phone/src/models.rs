@@ -968,3 +968,11 @@ mod action_response_tests {
         assert_eq!(serde_json::to_value(legacy).unwrap(), json!({"seq": 2}));
     }
 }
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct NativeSpeechRequest {
+    pub action: String,
+    pub id: String,
+    pub language: String,
+    pub audio: String,
+}

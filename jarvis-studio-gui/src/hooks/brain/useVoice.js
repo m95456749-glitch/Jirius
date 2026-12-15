@@ -17,6 +17,7 @@ import {
   normalizePersianTranscript,
   transcribe,
 } from "../../brain/platform/stt";
+import { NativeMicRecorder } from "../../brain/platform/nativeSpeech";
 import { requireCloudAudioReady, CLOUD_AUDIO_SETTINGS_CHANGED } from "../../brain/platform/cloudAudioConsent";
 import { setVoiceCaptureLease } from "../../brain/platform/voiceCaptureLease";
 import { syncWakeWord } from "../../brain/platform/wakeword";
@@ -128,16 +129,12 @@ export function useVoice({
       // Build-time opt-in affects only the foreground conversation session. The
       // normal tap/wake/cloud paths remain unchanged, and local failures never upload audio.
       const localConversation = import.meta.env.VITE_VOSK_OFFLINE === "1" && continuousRef.current;
-      if (!localConversation && !stored.groqKey && !stored.vertexSaJson) {
-        pushWarning(
-          "Voice input needs either a Vertex AI Service Account or Groq API key. Add one in Settings.",
-        );
-        return false;
-      }
       const generation = ++listenGenerationRef.current;
       listenStartingRef.current = true;
       try {
-        if (!localConversation) await requireCloudAudioReady(stored);
+        const provider = localConversation ? null : await requireCloudAudioReady(stored);
+        if (!localConversation && provider !== "android" && !stored.groqKey && !stored.vertexSaJson)
+          throw new Error("Voice input needs either a Vertex AI Service Account or Groq API key. Add one in Settings.");
         if (generation !== listenGenerationRef.current) return false;
         const permission = await ensureMicrophonePermission();
         if (generation !== listenGenerationRef.current) return false;
@@ -145,9 +142,12 @@ export function useVoice({
         // Wait for a confirmed native stop; never open a microphone on a failed bridge.
         if (!(await stopTtsForCapture())) throw new Error("Couldn't stop audio playback.");
         if (generation !== listenGenerationRef.current) return false;
-        if (continuousRef.current) await setVoiceCaptureLease(true);
+        if (continuousRef.current || provider === "android") await setVoiceCaptureLease(true);
         if (generation !== listenGenerationRef.current) return false;
-        if (!micRef.current) micRef.current = new MicRecorder();
+        micRef.current?.cancel();
+        micRef.current = provider === "android"
+          ? new NativeMicRecorder(stored.language, setLiveTranscript)
+          : new MicRecorder();
         setLiveTranscript("");
         previewAbortRef.current?.abort();
         const previewAbort = new AbortController();
@@ -158,7 +158,7 @@ export function useVoice({
             if (previewBusy || previewAbort.signal.aborted || generation !== listenGenerationRef.current) return;
             previewBusy = true;
             try {
-              const partial = await transcribe(blob, { groqKey: stored.groqKey, language: stored.language, signal: previewAbort.signal });
+              const partial = await transcribe(blob, { groqKey: stored.groqKey, language: stored.language, signal: previewAbort.signal, allowNativeFallback: false });
               if (!previewAbort.signal.aborted && generation === listenGenerationRef.current && !isNoiseTranscript(partial))
                 setLiveTranscript(normalizePersianTranscript(partial));
             } catch { /* A preview is provisional: final transcription owns errors/results. */ }
@@ -245,11 +245,14 @@ export function useVoice({
     chainRef.current = null; // cancelled: the first part goes too
     if (wasListening && micRef.current) {
       try {
-        await micRef.current.stop();
+        if (micRef.current instanceof NativeMicRecorder) micRef.current.cancel();
+        else await micRef.current.stop();
       } catch {
         /* Discard, never transcribe. */
       }
     }
+    if (micRef.current instanceof NativeMicRecorder && !continuousRef.current)
+      void setVoiceCaptureLease(false).catch(() => {});
     if (wasListening && !busyRef.current) setStatus("idle");
   }, [listeningRef, busyRef, setStatus]);
 
@@ -302,17 +305,21 @@ export function useVoice({
       } catch {
         /* ignore */
       }
+      if (micRef.current instanceof NativeMicRecorder && !continuousRef.current)
+        void setVoiceCaptureLease(false).catch(() => {});
       if (generation !== listenGenerationRef.current) return;
       let text = "";
       let failed = false;
       // A session with no detected speech must not upload silence or loop forever.
       const silent = Boolean(end && !end.heard && (chain || continuousRef.current));
       const localConversation = import.meta.env.VITE_VOSK_OFFLINE === "1" && continuousRef.current;
-      if (blob && (localConversation || stored.groqKey || stored.vertexSaJson) && !silent) {
+      if (blob && !silent) {
         const abort = new AbortController();
         transcriptionAbortRef.current = abort;
         try {
-          if (localConversation) {
+          if ("nativeError" in blob) throw blob.nativeError;
+          if ("nativeTranscript" in blob) text = blob.nativeTranscript;
+          else if (localConversation) {
             const { transcribeVoskOffline, releaseVoskOffline } = await import("../../brain/platform/voskOffline");
             if (abort.signal.aborted || generation !== listenGenerationRef.current) return;
             voskReleaseRef.current = releaseVoskOffline;
@@ -647,7 +654,7 @@ export function useVoice({
     // by config signature — calling it every render is fine — and turns the engine
     // off itself when the toggle/keys go away (opts=null below).
     const wanted =
-      alwaysOn && (groqKey || saJson)
+      alwaysOn
         ? {
             groqKey,
             vertexSaJson: saJson,
@@ -715,8 +722,13 @@ export function useVoice({
     }
     else void (async () => {
       try {
-        await requireCloudAudioReady({ groqKey, vertexSaJson: saJson });
+        const provider = await requireCloudAudioReady({ groqKey, vertexSaJson: saJson });
         if (!current) return;
+        if (provider !== "android" && !groqKey && !saJson) {
+          syncWakeWord(null);
+          pushWarning("بیدارباش غیرفعال است: کلید Groq یا حساب Vertex برای تبدیل گفتار تنظیم نشده است. تنظیمات صدا را بررسی کنید.");
+          return;
+        }
         const permission = await ensureMicrophonePermission();
         if (!current) return;
         if (!permission.ok) {

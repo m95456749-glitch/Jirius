@@ -6,6 +6,8 @@
  */
 
 import { platformFetch, singleAttemptFetch, withRetry } from "../tools/httpClient";
+import { transcribeNativeAudio } from "./nativeSpeech";
+import { hasCloudAudioConsent } from "./cloudAudioConsent";
 import { requireUsableWhisperAudio } from "./whisperAudioQuality";
 import { bytesToBase64 } from "../tools/base64";
 import {
@@ -280,6 +282,10 @@ export class MicRecorder {
 
 /** Transcribe a recorded audio blob to text via Groq Whisper Large v3. `prompt: ""`
  *  sends none — the wake check needs Whisper unbiased toward writing "Hey Jarvis". */
+export class GroqSttTransportError extends Error {
+  constructor(message: string, public readonly fallbackEligible: boolean) { super(message); }
+}
+
 export async function transcribeWithGroq(
   blob: Blob,
   groqKey: string,
@@ -303,7 +309,7 @@ export async function transcribeWithGroq(
   const deadline = new Promise<never>((_, reject) => {
     timer = setTimeout(() => {
       // Reject the deadline first so transports reporting AbortError do not hide it.
-      reject(new Error("مهلت ۴ ثانیه‌ای ارسال صوت به Groq تمام شد؛ اتصال فیلترشکن را بررسی کنید."));
+      reject(new GroqSttTransportError("مهلت ۴ ثانیه‌ای ارسال صوت به Groq تمام شد؛ اتصال فیلترشکن را بررسی کنید.", true));
       controller.abort();
     }, 4_000);
   });
@@ -331,14 +337,14 @@ export async function transcribeWithGroq(
         body: form,
         signal: uploadSignal,
       });
-    } catch (error) {
+    } catch {
       if (uploadSignal.aborted) throw new DOMException("Cancelled", "AbortError");
-      throw new Error(connectionMessage, { cause: error });
+      throw new GroqSttTransportError(connectionMessage, true);
     }
     if (!res.ok) {
       // Do not wait for a Cloudflare HTML body or retry a rejected upload.
       void res.body?.cancel().catch(() => {});
-      throw new Error(res.status === 403 ? connectionMessage : `خطای تبدیل صوت Groq: HTTP ${res.status}`);
+      throw new GroqSttTransportError(res.status === 403 ? connectionMessage : `خطای تبدیل صوت Groq: HTTP ${res.status}`, res.status === 403);
     }
     const json = (await res.json().catch((error: unknown) => {
       if (uploadSignal.aborted) throw new DOMException("Cancelled", "AbortError");
@@ -438,6 +444,7 @@ export async function transcribe(
     prompt?: string;
     language?: AppLanguage;
     signal?: AbortSignal;
+    allowNativeFallback?: boolean;
   },
 ): Promise<string> {
   // The Groq field may hold several keys, one per line; the whole string in the
@@ -451,8 +458,15 @@ export async function transcribe(
   return withCloudAudioRequest(keys.signal, async (requestSignal) => {
     const provider = await requireCloudAudioReady(keys);
     if (requestSignal.aborted) throw new DOMException("Cancelled", "AbortError");
-    if (provider === "groq")
-      return transcribeWithGroq(blob, groqKey, prompt, language, requestSignal);
+    if (provider === "android") return transcribeNativeAudio(blob, language, requestSignal);
+    if (provider === "groq") {
+      try { return await transcribeWithGroq(blob, groqKey, prompt, language, requestSignal); }
+      catch (error) {
+        if (requestSignal.aborted) throw new DOMException("Cancelled", "AbortError");
+        if (keys.allowNativeFallback === false || !(error instanceof GroqSttTransportError) || !error.fallbackEligible || !(await hasCloudAudioConsent("android"))) throw error;
+        return transcribeNativeAudio(blob, language, requestSignal);
+      }
+    }
     return transcribeWithVertex(blob, saJson, "us-central1", language, requestSignal);
   });
 }

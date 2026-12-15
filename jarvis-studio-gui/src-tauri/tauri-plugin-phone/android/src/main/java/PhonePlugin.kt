@@ -64,6 +64,14 @@ import org.json.JSONObject
 import org.json.JSONTokener
 
 @InvokeArg
+internal class NativeSpeechArgs {
+    var action: String = ""
+    var id: String = ""
+    var language: String = "fa"
+    var audio: String = ""
+}
+
+@InvokeArg
 internal class TapArgs {
     var index: Int = -1
     var observationGeneration: Long = -1L
@@ -1776,6 +1784,7 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
     }
 
     override fun onDestroy() {
+        activity.runOnUiThread { nativeSpeech.destroy() }
         AppUpdates.listener = null
         voicePluginDestroyed = true
         edgeTtsConsentGranted = false
@@ -1826,6 +1835,40 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
      * error anywhere. Now a failing section just omits its fields; the rest of
      * the panel still updates.
      */
+    private val nativeSpeech by lazy {
+        NativeSpeechSession(activity.applicationContext) { trigger("native-speech-partial", it) }
+    }
+
+    @Command
+    fun nativeSpeech(invoke: Invoke) {
+        val args = invoke.parseArgs(NativeSpeechArgs::class.java)
+        activity.runOnUiThread {
+            try {
+                if (args.action == "start" || args.action == "audio") {
+                    check(secureSecrets.get("cloudAudioConsentAndroid") == "audio-transcription-v1") {
+                        "اجازهٔ جداگانهٔ Android Native را در تنظیمات صدا فعال کنید."
+                    }
+                    val provider = secureSecrets.get("cloudAudioProvider")
+                    check(provider == "android" || provider == "groq") { "مقصد تشخیص گفتار تغییر کرده است." }
+                    check(ContextCompat.checkSelfPermission(activity, android.Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                        "مجوز میکروفون لازم است."
+                    }
+                    val pcm = if (args.action == "audio") {
+                        require(args.audio.length <= 2_700_000)
+                        android.util.Base64.decode(args.audio, android.util.Base64.DEFAULT)
+                    } else null
+                    nativeSpeech.start(args.id, args.language, pcm)
+                } else when (args.action) {
+                    "stop" -> nativeSpeech.stop(args.id)
+                    "cancel" -> nativeSpeech.cancel(args.id)
+                    "poll" -> Unit
+                    else -> error("Unknown native speech action")
+                }
+                invoke.resolve(nativeSpeech.state(args.id))
+            } catch (e: Exception) { invoke.reject(e.message ?: "Android STT unavailable") }
+        }
+    }
+
     @Command
     fun getDeviceStats(invoke: Invoke) {
         val out = JSObject()
@@ -1973,6 +2016,8 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
     @Command
     fun configSecretSet(invoke: Invoke) {
         val args = invoke.parseArgs(ConfigSecretSetArgs::class.java)
+        if (args.name.trim() in setOf("cloudAudioProvider", "cloudAudioConsentAndroid"))
+            activity.runOnUiThread { nativeSpeech.destroy() }
         val isEdgeConsent = args.name.trim() == EDGE_TTS_CONSENT_NAME
         if (isEdgeConsent) beginEdgeTtsConsentChange()
         autonomyScope.launch {
@@ -2060,6 +2105,8 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
     @Command
     fun configSecretDelete(invoke: Invoke) {
         val args = invoke.parseArgs(ConfigSecretNameArgs::class.java)
+        if (args.name.trim() in setOf("cloudAudioProvider", "cloudAudioConsentAndroid"))
+            activity.runOnUiThread { nativeSpeech.destroy() }
         val isEdgeConsent = args.name.trim() == EDGE_TTS_CONSENT_NAME
         if (isEdgeConsent) beginEdgeTtsConsentChange()
         autonomyScope.launch {

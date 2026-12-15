@@ -45,6 +45,10 @@ macro_rules! unavailable_command {
 }
 
 impl<R: Runtime> Phone<R> {
+    pub fn native_speech(&self, _p: NativeSpeechRequest) -> crate::Result<serde_json::Value> {
+        Ok(serde_json::json!({"ok": false, "done": true, "error": "Android only"}))
+    }
+
     pub fn app_update(&self, _p: AppUpdateRequest) -> crate::Result<serde_json::Value> {
         Ok(serde_json::json!({ "phase": "unavailable" }))
     }

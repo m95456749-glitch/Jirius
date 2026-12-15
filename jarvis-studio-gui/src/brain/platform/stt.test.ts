@@ -513,3 +513,44 @@ it("does not send an empty recording to Groq", async () => {
   await expect(transcribeWithGroq(new Blob(), "test-key", "", "fa")).rejects.toThrow("ضبط نشد");
   expect(fetchMock).not.toHaveBeenCalled();
 });
+
+vi.mock("./nativeSpeech", () => ({ transcribeNativeAudio: vi.fn(async () => "چراغو روشن کن") }));
+const { transcribeNativeAudio } = await import("./nativeSpeech");
+
+describe("authorized Android STT fallback", () => {
+  beforeEach(() => vi.mocked(transcribeNativeAudio).mockClear());
+  it.each([403, "network"])("falls back once on %s with independent Android consent", async status => {
+    secure.set("cloudAudioConsentAndroid", "audio-transcription-v1");
+    vi.stubGlobal("fetch", vi.fn(async () => {
+      if (status === "network") throw new TypeError("network failed");
+      return new Response("blocked", { status: Number(status) });
+    }));
+    const blob = new Blob(["voice"]);
+    expect(await transcribe(blob, { groqKey: "test-key", language: "fa" })).toBe("چراغو روشن کن");
+    expect(transcribeNativeAudio).toHaveBeenCalledTimes(1);
+    expect(transcribeNativeAudio).toHaveBeenCalledWith(blob, "fa", expect.any(AbortSignal));
+  });
+  it("does not switch services without Android consent", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("blocked", { status: 403 })));
+    await expect(transcribe(new Blob(["voice"]), { groqKey: "key" })).rejects.toThrow("۴۰۳");
+    expect(transcribeNativeAudio).not.toHaveBeenCalled();
+  });
+  it("does not hide a server error as a network fallback", async () => {
+    secure.set("cloudAudioConsentAndroid", "audio-transcription-v1");
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("failed", { status: 500 })));
+    await expect(transcribe(new Blob(["voice"]), { groqKey: "key" })).rejects.toThrow("500");
+    expect(transcribeNativeAudio).not.toHaveBeenCalled();
+  });
+  it("uses Android without Groq or Vertex keys when explicitly selected", async () => {
+    secure.set("cloudAudioProvider", "android");
+    secure.set("cloudAudioConsentAndroid", "audio-transcription-v1");
+    expect(await transcribe(new Blob(["voice"]), {})).toBe("چراغو روشن کن");
+    expect(transcribeNativeAudio).toHaveBeenCalledTimes(1);
+  });
+  it("does not fallback on cancellation", async () => {
+    secure.set("cloudAudioConsentAndroid", "audio-transcription-v1");
+    const abort = new AbortController(); abort.abort();
+    await expect(transcribe(new Blob(["voice"]), { groqKey: "key", signal: abort.signal })).rejects.toMatchObject({ name: "AbortError" });
+    expect(transcribeNativeAudio).not.toHaveBeenCalled();
+  });
+});

@@ -448,14 +448,14 @@ function EdgeTtsPrivacy({ language, selected }) {
 function CloudAudioPrivacy({ language }) {
   const fa = language === "fa";
   const [provider, setProvider] = useState("");
-  const [consents, setConsents] = useState({ groq: false, google: false });
+  const [consents, setConsents] = useState({ groq: false, google: false, android: false });
   const [busy, setBusy] = useState(true);
   const [available, setAvailable] = useState(false);
   const [error, setError] = useState("");
   const refresh = async () => {
     const result = await loadCloudAudioPrivacy();
     setProvider(result.provider || "");
-    setConsents({ groq: result.groq, google: result.google });
+    setConsents({ groq: result.groq, google: result.google, android: result.android });
     setAvailable(true);
   };
   useEffect(() => {
@@ -465,7 +465,7 @@ function CloudAudioPrivacy({ language }) {
         const result = await loadCloudAudioPrivacy();
         if (!active) return;
         setProvider(result.provider || "");
-        setConsents({ groq: result.groq, google: result.google });
+        setConsents({ groq: result.groq, google: result.google, android: result.android });
         setAvailable(true);
       } catch {
         if (!active) return;
@@ -499,15 +499,15 @@ function CloudAudioPrivacy({ language }) {
       <select aria-label={fa ? "مقصد تبدیل گفتار" : "Speech transcription destination"} value={provider} disabled={busy || !available}
         onChange={(e) => { const v = e.target.value; void update(() => setCloudAudioProvider(v || null)); }}>
         <option value="">{fa ? "هیچ‌کدام" : "None"}</option>
-        <option value="groq">Groq Whisper</option><option value="google">Google Cloud Speech-to-Text</option>
+        <option value="android">Android Native (Google)</option><option value="groq">Groq Whisper</option><option value="google">Google Cloud Speech-to-Text</option>
       </select>
     </Field>
-    {[["groq", "Groq"], ["google", "Google"]].map(([id, name]) => <label className="sp-field" key={id}>
+    {[["groq", "Groq"], ["google", "Google"], ["android", "Android Native (Google)"]].map(([id, name]) => <label className="sp-field" key={id}>
       <input type="checkbox" checked={consents[id]} disabled={busy || !available} onChange={(e) => {
         const checked = e.target.checked; void update(() => setCloudAudioConsent(id, checked));
       }} /> {fa ? `اجازهٔ ارسال صوت به ${name}` : `Allow sending audio to ${name}`}
     </label>)}
-    <p className="sp-desc">{fa ? "بدون اجازهٔ جداگانه ارسال انجام نمی‌شود؛ انتقال خودکار به شرکت دیگر وجود ندارد. این تنظیم‌ها فوراً ذخیره می‌شوند." : "Audio is never sent without separate consent or automatically switched to another provider. Changes save immediately."}</p>
+    <p className="sp-desc">{fa ? "Android Native ممکن است از اینترنت و سرویس Google استفاده کند؛ آفلاین بودن فارسی تضمین نیست. با فعال‌کردن اجازهٔ Android، خطای ۴۰۳ یا شبکهٔ Groq خودکار به آن منتقل می‌شود. بازخوانی همان ضبط نیازمند Android 13+ و پشتیبانی موتور است؛ در غیر این صورت Android Native را انتخاب و دوباره صحبت کنید." : "Android Native may use Google/network services; offline Persian is not guaranteed. Android permission also enables automatic fallback on Groq 403/network errors. Replaying the same recording needs Android 13+ and service support; otherwise select Android Native and speak again."}</p>
     {error && <p role="alert">{error}</p>}
   </Group>;
 }

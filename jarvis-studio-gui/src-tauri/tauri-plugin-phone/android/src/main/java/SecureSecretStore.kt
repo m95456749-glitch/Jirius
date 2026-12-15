@@ -33,7 +33,7 @@ internal class SecureSecretStore(
             "geminiKey", "groqKey", "vertexSaJson", "openrouterKey", "mistralKey", "nvidiaKey",
             "tavilyKey", "keenableKey",
             // Explicit speech-upload choices are encrypted separately from credentials.
-            "cloudAudioConsentGroq", "cloudAudioConsentGoogle", "cloudAudioProvider",
+            "cloudAudioConsentGroq", "cloudAudioConsentGoogle", "cloudAudioConsentAndroid", "cloudAudioProvider",
             // Separate permissions for transmitting assistant reply text to cloud TTS.
             "geminiTtsConsent", "edgeTtsConsent",
         )

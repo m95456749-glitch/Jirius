@@ -29,6 +29,7 @@ permissions = [
     "allow-open-accessibility-settings",
     "allow-speak",
     "allow-edge-speech-stream",
+    "allow-native-speech",
     "allow-set-tts-language",
     "allow-begin-pcm-speech",
     "allow-write-pcm-speech",

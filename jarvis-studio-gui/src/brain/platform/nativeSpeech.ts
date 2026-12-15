@@ -1,0 +1,107 @@
+import { invoke } from "@tauri-apps/api/core";
+import { bytesToBase64 } from "../tools/base64";
+import { hasCloudAudioConsent, getCloudAudioProvider, withCloudAudioRequest } from "./cloudAudioConsent";
+
+type State = { ok: boolean; done: boolean; text?: string; partial?: string; error?: string };
+const call = (action: string, id: string, language = "fa", audio = "") =>
+  invoke<State>("plugin:phone|native_speech", { action, id, language, audio });
+const cancelled = () => new DOMException("Cancelled", "AbortError");
+
+async function authorize() {
+  const provider = await getCloudAudioProvider();
+  if ((provider !== "android" && provider !== "groq") || !(await hasCloudAudioConsent("android")))
+    throw new Error("اجازهٔ جداگانهٔ Android Native (Google) را در تنظیمات صدا فعال کنید؛ این موتور ممکن است صوت را آنلاین پردازش کند.");
+}
+
+/** Native callbacks are exposed as both an event and this request-scoped poll state.
+ * Polling works even on WebViews where plugin events are not delivered reliably. */
+async function recognize(action: "start" | "audio", language: string, audio: string,
+  signal: AbortSignal, onPartial?: (text: string) => void, onStarted?: (id: string) => void): Promise<string> {
+  await authorize();
+  if (signal.aborted) throw cancelled();
+  const id = crypto.randomUUID();
+  const abort = () => { void call("cancel", id).catch(() => {}); };
+  signal.addEventListener("abort", abort, { once: true });
+  try {
+    let state = await call(action, id, language, audio);
+    onStarted?.(id);
+    const deadline = Date.now() + 37_000;
+    while (true) {
+      if (signal.aborted) throw cancelled();
+      if (!state.ok) throw new Error(state.error || "Android STT unavailable");
+      if (state.error) throw new Error(state.error);
+      onPartial?.(state.partial || "");
+      if (state.done) return state.text || "";
+      if (Date.now() > deadline) throw new Error("مهلت تشخیص گفتار Android تمام شد.");
+      await new Promise<void>((resolve, reject) => {
+        const done = () => { clearTimeout(timer); signal.removeEventListener("abort", stop); resolve(); };
+        const stop = () => { clearTimeout(timer); signal.removeEventListener("abort", stop); reject(cancelled()); };
+        const timer = setTimeout(done, 100);
+        signal.addEventListener("abort", stop, { once: true });
+        if (signal.aborted) stop();
+      });
+      state = await call("poll", id);
+    }
+  } finally {
+    signal.removeEventListener("abort", abort);
+    await call("cancel", id).catch(() => {});
+  }
+}
+
+/** Feed the SAME recording to Android 13+; never silently open a second microphone.
+ * Android's selected service must support EXTRA_AUDIO_SOURCE (not all vendors do).
+ * Decode locally; no alternative cloud API or key is involved. */
+export async function transcribeNativeAudio(blob: Blob, language: string, signal?: AbortSignal): Promise<string> {
+  return withCloudAudioRequest(signal, async active => {
+    await authorize();
+    if (!blob.size) throw new Error("صدایی ضبط نشد.");
+    if (blob.size > 8 * 1024 * 1024) throw new Error("فایل صوتی بیش از حد بزرگ است.");
+    const context = new AudioContext();
+    let buffer: AudioBuffer;
+    try { buffer = await context.decodeAudioData(await blob.arrayBuffer()); }
+    finally { await context.close(); }
+    if (active.aborted) throw cancelled();
+    if (buffer.duration > 60) throw new Error("ضبط برای تشخیص بومی بیش از حد طولانی است.");
+    const offline = new OfflineAudioContext(1, Math.max(1, Math.ceil(buffer.duration * 16000)), 16000);
+    const source = offline.createBufferSource(); source.buffer = buffer; source.connect(offline.destination); source.start();
+    const rendered = await offline.startRendering();
+    if (active.aborted) throw cancelled();
+    const samples = rendered.getChannelData(0);
+    const bytes = new Uint8Array(samples.length * 2), view = new DataView(bytes.buffer);
+    for (let i = 0; i < samples.length; i++) view.setInt16(i * 2, Math.round(Math.max(-1, Math.min(1, samples[i]!)) * 32767), true);
+    return recognize("audio", language, bytesToBase64(bytes), active);
+  });
+}
+
+/** MicRecorder-compatible foreground path. Results aren't re-uploaded or treated
+ * as commands until onResults; partials are display-only. */
+export class NativeMicRecorder {
+  private abort?: AbortController;
+  private result?: Promise<string>;
+  private id?: string;
+  private stopRequested = false;
+  private final = false;
+  private heard = false;
+  private onEnd?: (end: { heard: boolean; silenceMs: number }) => void;
+  constructor(private language = "fa", private partial?: (text: string) => void) {}
+  async start() {
+    this.abort = new AbortController(); this.final = false; this.heard = false; this.stopRequested = false;
+    // Readiness is checked by the caller before opening the microphone.
+    this.result = withCloudAudioRequest(this.abort.signal, signal => recognize("start", this.language, "", signal,
+      text => this.partial?.(text), id => { this.id = id; if (this.stopRequested) void call("stop", id).catch(() => {}); }));
+    // Attach rejection handler immediately; stop() remains the owner of the error.
+    void this.result.then(text => { this.heard = !!text; this.final = true; this.onEnd?.({ heard: !!text, silenceMs: 1000 }); },
+      () => { this.final = true; this.heard = true; this.onEnd?.({ heard: true, silenceMs: 0 }); });
+  }
+  onSpeechEnd(callback: (end: { heard: boolean; silenceMs: number }) => void) {
+    this.onEnd = callback;
+    if (this.final) callback({ heard: this.heard, silenceMs: 1000 });
+  }
+  async stop(): Promise<Blob> {
+    this.stopRequested = true;
+    if (this.id && !this.final) await call("stop", this.id);
+    try { return Object.assign(new Blob(["native"]), { nativeTranscript: await this.result || "" }); }
+    catch (error) { return Object.assign(new Blob(["native"]), { nativeError: error }); }
+  }
+  cancel() { this.onEnd = undefined; this.abort?.abort(); }
+}

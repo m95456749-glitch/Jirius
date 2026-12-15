@@ -179,3 +179,5 @@ phone_command!(identity_sign_envelope(connection_nonce: String, message_type: St
 phone_command!(identity_sign_pairing(host_id: String, challenge_id: String, connection_nonce: String, device_name: String) -> IdentitySignedResponse, IdentityPairingRequest);
 phone_command!(identity_verify_host_challenge(public_key: String, expected_fingerprint: String, host_id: String, nonce: String, expires_at: i64, connection_id: String, signature: String) -> IdentityVerifyResponse, IdentityVerifyHostChallengeRequest);
 phone_command!(identity_verify_host_envelope(public_key: String, expected_fingerprint: String, host_id: String, connection_nonce: String, counter: i64, message_type: String, task_id: String, payload_digest: String, signature: String) -> IdentityVerifyResponse, IdentityVerifyHostEnvelopeRequest);
+
+phone_command!(native_speech(action: String, id: String, language: String, audio: String) -> serde_json::Value, NativeSpeechRequest);

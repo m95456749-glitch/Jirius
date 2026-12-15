@@ -1,0 +1,35 @@
+package com.jarvis.phone
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class NativeSpeechPolicyTest {
+    private fun rejected(block: () -> Unit) {
+        var rejected = false
+        try { block() } catch (_: IllegalArgumentException) { rejected = true }
+        catch (_: IllegalStateException) { rejected = true }
+        assertTrue(rejected)
+    }
+    @Test fun persianUsesTheOfficialIranLocale() {
+        assertEquals("fa-IR", NativeSpeechPolicy.locale("fa"))
+        assertEquals("en-US", NativeSpeechPolicy.locale("en"))
+    }
+    @Test fun rejectsEmptyOddAndOversizedPcm() {
+        rejected { NativeSpeechPolicy.validatePcm(byteArrayOf(), 33) }
+        rejected { NativeSpeechPolicy.validatePcm(byteArrayOf(1), 33) }
+        rejected { NativeSpeechPolicy.validatePcm(ByteArray(2_000_002), 33) }
+    }
+    @Test fun acceptsBoundedPcmOnAndroid13AndLater() {
+        NativeSpeechPolicy.validatePcm(ByteArray(32_000), 33)
+        NativeSpeechPolicy.validatePcm(ByteArray(2_000_000), 36)
+    }
+    @Test fun doesNotSilentlyReplaceRecordedAudioWithLiveMicOnOldAndroid() {
+        rejected { NativeSpeechPolicy.validatePcm(ByteArray(32_000), 32) }
+    }
+    @Test fun requiresBoundedSessionIdentity() {
+        rejected { NativeSpeechPolicy.validateId("") }
+        rejected { NativeSpeechPolicy.validateId("x".repeat(101)) }
+        NativeSpeechPolicy.validateId("session-1")
+    }
+}
