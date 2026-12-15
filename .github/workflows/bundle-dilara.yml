@@ -1,0 +1,27 @@
+name: Prepare local Dilara acknowledgement
+on:
+  push:
+    branches: ["arena/758b37b1-jirius"]
+    paths: [".github/workflows/bundle-dilara.yml"]
+permissions:
+  contents: read
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install 'edge-tts==7.2.7'
+      - name: Generate authentic Dilara clip (no replacement voices)
+        run: |
+          mkdir -p voice
+          edge-tts --voice fa-IR-DilaraNeural --text 'جانم؟' --write-media voice/janam.mp3
+          ffmpeg -v error -i voice/janam.mp3 -ac 1 -ar 24000 -c:a pcm_s16le voice/janam.wav
+          sha256sum voice/*
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dilara-acknowledgement
+          path: voice/
+          if-no-files-found: error
