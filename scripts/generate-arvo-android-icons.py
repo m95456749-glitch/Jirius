@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""Generate Android launcher resources from the supplied ARVO artwork.
+"""Generate NEX Android launcher resources from the original artwork.
 
-Requires Pillow 11.3.0. Artwork is resized uniformly, never cropped; adaptive
-foreground fits wholly inside the central safe circle, including its corners.
+Requires Pillow 11.3.0. Extract the central mark without the baked-in outer
+frame, then fill the adaptive 66dp safe circle without stretching the artwork.
 """
 import argparse
+import math
 from pathlib import Path
 from PIL import Image, ImageDraw, ImageOps
 
@@ -16,12 +17,33 @@ DENSITIES = {
     "xxhdpi": (144, 324), "xxxhdpi": (192, 432),
 }
 BACKGROUND = (5, 8, 14, 255)
+# Measured on the original 1472x1408 source. Exclude the decorative outer frame
+# and retain the complete intertwined central mark (including its glow).
+MARK_BOX = (224, 192, 1248, 1216)
+SAFE_DIAMETER_DP = 66
+ADAPTIVE_CANVAS_DP = 108
 
 
-def fit(image, size):
-    image = image.copy()
-    image.thumbnail((size, size), Image.Resampling.LANCZOS)
-    return image
+def central_mark(image):
+    if image.size != (1472, 1408):
+        raise ValueError("The measured NEX mark crop requires the 1472x1408 source artwork")
+    return image.crop(MARK_BOX)
+
+
+def circular_mark(image, diameter):
+    # Mask after downsampling: no Lanczos alpha fringe can escape the safe zone.
+    mark = image.resize((diameter, diameter), Image.Resampling.LANCZOS)
+    mask = Image.new("L", (diameter * 4, diameter * 4), 0)
+    ImageDraw.Draw(mask).ellipse((0, 0, diameter * 4 - 1, diameter * 4 - 1), fill=255)
+    mask = mask.resize((diameter, diameter), Image.Resampling.LANCZOS)
+    # Clip filter ringing at the circle's geometric boundary as well.
+    pixels = mask.load()
+    for y in range(diameter):
+        for x in range(diameter):
+            if math.hypot(x + 0.5 - diameter / 2, y + 0.5 - diameter / 2) > diameter / 2:
+                pixels[x, y] = 0
+    mark.putalpha(mask)
+    return mark
 
 
 def centered(canvas, image):
@@ -31,25 +53,25 @@ def centered(canvas, image):
 
 def generate(source, root):
     with Image.open(source) as opened:
-        image = ImageOps.exif_transpose(opened).convert("RGBA")
+        image = central_mark(ImageOps.exif_transpose(opened).convert("RGBA"))
     for density, (legacy, adaptive) in DENSITIES.items():
         directory = root / f"mipmap-{density}"
         directory.mkdir(parents=True, exist_ok=True)
-        square = centered(Image.new("RGBA", (legacy, legacy), BACKGROUND), fit(image, legacy))
+        square = centered(Image.new("RGBA", (legacy, legacy), BACKGROUND), circular_mark(image, round(legacy * 0.94)))
         square.save(directory / "arvo_launcher.png")
 
-        # Draw the round legacy resource at 4x to antialias the edge. The image's
-        # diagonal stays inside the round mask, so neither the artwork nor frame is cut.
+        # The same prominent mark on legacy round launchers; antialias at 4x.
         scale = 4
         n = legacy * scale
         rounded = Image.new("RGBA", (n, n), (0, 0, 0, 0))
         ImageDraw.Draw(rounded).ellipse((0, 0, n - 1, n - 1), fill=BACKGROUND)
-        centered(rounded, fit(image, round(n * 0.66)))
+        centered(rounded, circular_mark(image, round(n * 0.94)))
         rounded.resize((legacy, legacy), Image.Resampling.LANCZOS).save(directory / "arvo_launcher_round.png")
 
-        # The adaptive icon's nominal safe circle is 66dp across in a 108dp canvas.
-        # A 42%-wide square has a diagonal smaller than that safe circle.
-        foreground = centered(Image.new("RGBA", (adaptive, adaptive), (0, 0, 0, 0)), fit(image, round(adaptive * 0.42)))
+        # Fill the maximum guaranteed circular safe zone, not an inscribed tiny
+        # square. Outer canvas stays transparent for the launcher's mask/motion.
+        diameter = math.floor(adaptive * SAFE_DIAMETER_DP / ADAPTIVE_CANVAS_DP)
+        foreground = centered(Image.new("RGBA", (adaptive, adaptive), (0, 0, 0, 0)), circular_mark(image, diameter))
         foreground.save(directory / "arvo_launcher_foreground.png")
         Image.new("RGBA", (adaptive, adaptive), BACKGROUND).save(directory / "arvo_launcher_background.png")
         print(f"{density}: legacy {legacy}px, adaptive {adaptive}px")

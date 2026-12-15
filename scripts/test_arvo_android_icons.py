@@ -28,9 +28,17 @@ class LauncherIconsTest(unittest.TestCase):
                             self.assertEqual(generated.size, (size, size))
                             self.assertEqual(generated.tobytes(), tracked.tobytes())
                 with Image.open(out / f"mipmap-{density}/arvo_launcher_foreground.png") as fg:
-                    x0, y0, x1, y1 = fg.getchannel("A").getbbox()
-                    half_diag = math.hypot(x1 - x0, y1 - y0) / 2
-                    self.assertLessEqual(half_diag, adaptive * 33 / 108 + 1.5)
+                    alpha = fg.getchannel("A")
+                    x0, y0, x1, y1 = alpha.getbbox()
+                    diameter = math.floor(adaptive * 66 / 108)
+                    self.assertEqual((x1 - x0, y1 - y0), (diameter, diameter))
+                    # Validate actual visible pixels, not the diagonal of a circular
+                    # foreground's bounding square. Also require near-maximal scale.
+                    self.assertGreaterEqual(diameter, adaptive * 66 / 108 - 1)
+                    for y in range(adaptive):
+                        for x in range(adaptive):
+                            if alpha.getpixel((x, y)):
+                                self.assertLessEqual(math.hypot(x + .5 - adaptive / 2, y + .5 - adaptive / 2), adaptive * 33 / 108 + 1)
                 with Image.open(out / f"mipmap-{density}/arvo_launcher_round.png") as rounded:
                     self.assertEqual(rounded.getpixel((0, 0))[3], 0)
 
@@ -48,7 +56,8 @@ class LauncherIconsTest(unittest.TestCase):
             self.assertEqual(root.find("foreground").get(ns + "drawable"), "@mipmap/arvo_launcher_foreground")
             self.assertEqual(root.find("background").get(ns + "drawable"), "@mipmap/arvo_launcher_background")
         strings = ET.parse(icons.RES / "values/strings.xml").getroot()
-        self.assertEqual(strings.find("string[@name='app_name']").text, "ARVO")
+        self.assertEqual(strings.find("string[@name='app_name']").text, "NEX")
+        self.assertEqual(strings.find("string[@name='main_activity_title']").text, "NEX")
 
 
 if __name__ == "__main__":

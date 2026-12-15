@@ -26,7 +26,7 @@ def dump(name, *args):
 badging = dump('apk-badging.txt', 'badging')
 manifest = dump('apk-manifest.txt', 'xmltree', 'AndroidManifest.xml')
 resources = dump('apk-resources.txt', '--values', 'resources')
-if "package: name='com.arvo.app'" not in badging or "versionCode='3010002'" not in badging or "application: label='ARVO'" not in badging:
+if "package: name='com.arvo.app'" not in badging or "versionCode='3010002'" not in badging or "application: label='NEX'" not in badging:
     raise RuntimeError('APK package, version code or application label is incorrect')
 
 ids = dict(re.findall(r'spec resource (0x[0-9a-f]+) com\.arvo\.app:mipmap/(arvo_launcher(?:_round|_foreground|_background)?):', resources))
@@ -81,7 +81,7 @@ with apk.open('rb') as stream:
 source_sha = hashlib.sha256(icons.SOURCE.read_bytes()).hexdigest()
 summary = '\n'.join([
     f'APK: {apk.name}', f'APK bytes: {apk.stat().st_size}', f'APK SHA-256: {sha.hexdigest()}',
-    f'Source artwork SHA-256: {source_sha}', 'Package: com.arvo.app; label: ARVO; versionCode: 3010002',
+    f'Source artwork SHA-256: {source_sha}', 'Package: com.arvo.app; label: NEX; versionCode: 3010002',
     'Manifest: application and activity icon = @mipmap/arvo_launcher; roundIcon = @mipmap/arvo_launcher_round',
     'Adaptive foreground/background IDs resolved to artwork-derived mipmaps for both launcher variants.',
     '20/20 packaged density PNGs match images freshly generated from the original source, pixel for pixel.',
