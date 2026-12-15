@@ -317,7 +317,9 @@
 .ph-bar {
   position: relative;
   z-index: 3;
-  padding: 8px 14px calc(14px + env(safe-area-inset-bottom, 0px));
+  min-width: 0;
+  padding: 8px max(14px, env(safe-area-inset-right, 0px))
+    calc(14px + env(safe-area-inset-bottom, 0px)) max(14px, env(safe-area-inset-left, 0px));
 }
 .ph-glow {
   position: absolute;
@@ -518,15 +520,25 @@
 .live-call {
   display: grid;
   justify-items: center;
-  gap: 12px;
-  margin: 20px 0 28px;
+  grid-template-rows: 72px 20px 22px;
+  gap: 6px;
+  min-width: 0;
+  width: 100%;
+  margin: 0;
+  padding: 8px 0 12px;
   text-align: center;
+  /* In-flow footer row, never a floating overlay over messages or the input. */
+  flex-shrink: 0;
 }
 .live-call-orb {
   position: relative;
   isolation: isolate;
-  width: 112px;
-  height: 112px;
+  width: 72px;
+  height: 72px;
+  padding: 0;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  transition: transform 140ms ease-out, box-shadow 140ms ease-out;
   border: 1px solid #ffffff24;
   border-radius: 50%;
   background: #0d1521;
@@ -553,12 +565,22 @@
 .live-call-label {
   margin: 0;
   font-size: 14px;
+  line-height: 20px;
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
   color: var(--text, #e4edf4);
 }
 .live-call-transcript {
-  max-width: 32rem;
+  width: min(100%, 32rem);
+  min-width: 0;
   margin: 0;
-  line-height: 1.8;
+  font-size: 13px;
+  line-height: 22px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
   color: #bdd6de;
 }
 .live-call.is-active .live-call-core {
@@ -592,4 +614,13 @@
   .live-call.is-active .live-call-core {
     animation: none;
   }
+}
+
+/* Thumb feedback changes only the composited button, never the footer geometry. */
+.live-call-orb:active:not(:disabled) {
+  transform: scale(0.96);
+  box-shadow: 0 3px 16px #0005;
+}
+@media (prefers-reduced-motion: reduce) {
+  .live-call-orb { transition: none; }
 }

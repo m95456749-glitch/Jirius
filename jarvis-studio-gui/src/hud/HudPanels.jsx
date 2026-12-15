@@ -13,6 +13,7 @@ import { useAndroidBack } from "../hooks/useAndroidBack";
 import { digestEnabled, setDigestEnabled } from "../brain/memory/digest";
 import { agentById, agentsFor } from "../brain/agents";
 import { t, getLanguage } from "../i18n";
+import { LiveCallOrb } from "./PhoneHome";
 import { RoutinesWidget } from "./widgets";
 
 /* ───────── Skills — quick tools, with their results shown in place ───────── */
@@ -1459,7 +1460,7 @@ export function ChatOverlay({
       bodyRef={bodyRef}
       actions={
         <>
-          {onStartContinuousVoice && onStopContinuousVoice && (
+          {!IS_MOBILE && onStartContinuousVoice && onStopContinuousVoice && (
             <HeaderButton
               icon="mic"
               label={continuousVoice ? t("Stop voice conversation") : t("Start voice conversation (online)")}
@@ -1501,6 +1502,15 @@ export function ChatOverlay({
       }
       footer={
         <div className="cv-foot-stack">
+          {IS_MOBILE && onStartContinuousVoice && onStopContinuousVoice && (
+            <LiveCallOrb
+              active={continuousVoice}
+              status={status}
+              onStart={onStartContinuousVoice}
+              onStop={onStopContinuousVoice}
+              paused={!open}
+            />
+          )}
           {agentMode && <AgentRow active={activeAgent} pcPaired={pcPaired} onPick={onPickAgent} />}
           <div className="cv-compose">
             {onUpload && (

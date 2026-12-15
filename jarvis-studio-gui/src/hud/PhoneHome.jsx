@@ -89,21 +89,14 @@ export function LiveCallOrb({ active, status, onStart, onStop, transcript, pause
             }[status] || "تماس برقرار است"
           : label}
       </p>
-      {active && transcript && (
-        <p className="live-call-transcript" dir="auto" aria-live="polite">
-          {transcript}
-        </p>
-      )}
+      <p className="live-call-transcript" dir="auto" aria-live="polite" title={active ? transcript : undefined}>
+        {active ? transcript : ""}
+      </p>
     </div>
   );
 }
 
 export default function PhoneHome({
-  continuousVoice,
-  liveTranscript,
-  onStartCall,
-  onStopCall,
-  paused,
   status,
   messages = [],
   weather,
@@ -117,16 +110,6 @@ export default function PhoneHome({
   agentRow,
   activeGoal,
 }) {
-  const callOrb = (
-    <LiveCallOrb
-      active={continuousVoice}
-      status={status}
-      onStart={onStartCall}
-      onStop={onStopCall}
-      transcript={liveTranscript}
-      paused={paused}
-    />
-  );
   const { thread, clear } = useThread(messages);
   const listening = status === "listening";
   const end = useRef(null);
@@ -142,7 +125,6 @@ export default function PhoneHome({
     const size = said.length <= 80 ? "short" : said.length <= 220 ? "medium" : "long";
     return (
       <section className="ph ph--answer" aria-label="NEX">
-        {callOrb}
         {thread.slice(0, -1).map(({ q, a }, i) => (
           <div key={q.id ?? i} className="ph-earlier">
             <p className="ph-q">{plain(q.text)}</p>
@@ -190,7 +172,6 @@ export default function PhoneHome({
 
   return (
     <section className={`ph${listening ? " ph--hushed" : ""}`} aria-label="NEX">
-      {callOrb}
       <h1 className="ph-hello">
         {greeting(new Date().getHours())}.
         <span className="ph-brief">{weatherLine(weather) || t("What can I do for you?")}</span>
@@ -251,6 +232,7 @@ export function Composer({
   onListen,
   onStop,
   more,
+  callControl,
 }) {
   const [text, setText] = useState("");
   const [menu, setMenu] = useState(false);
@@ -295,6 +277,7 @@ export function Composer({
   return (
     <div className={`ph-bar ph-bar--${busy && status === "idle" ? "working" : status}`}>
       <span className="ph-glow" aria-hidden="true" />
+      {callControl}
       <form className="ph-field" onSubmit={submit}>
         {more && (
           <button

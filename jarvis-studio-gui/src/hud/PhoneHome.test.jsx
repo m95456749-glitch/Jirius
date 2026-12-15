@@ -237,3 +237,31 @@ it("starts and ends a live call with an accessible one-tap orb", async () => {
   expect(stop).toHaveBeenCalledTimes(1);
   await act(async () => view.unmount());
 });
+
+it("keeps the live-call control in the composer footer, outside the text form and scrolling home", async () => {
+  let view;
+  const call = <LiveCallOrb status="idle" onStart={vi.fn()} onStop={vi.fn()} />;
+  await act(async () => {
+    view = create(<Composer Core={FakeOrb} status="idle" onSend={vi.fn()} callControl={call} />);
+  });
+  const dock = view.root.findByProps({ className: "live-call live-call--idle" });
+  expect(dock.parent.parent.props.className).toBe("ph-bar ph-bar--idle");
+  expect(view.root.findByType("form").findAllByType(LiveCallOrb)).toHaveLength(0);
+  await act(async () => view.update(<PhoneHome status="idle" onAsk={vi.fn()} />));
+  expect(view.root.findAllByType(LiveCallOrb)).toHaveLength(0);
+  await act(async () => view.unmount());
+});
+
+it("reserves the same label/transcript rows before and after starting a call", async () => {
+  let view;
+  const props = { onStart: vi.fn(), onStop: vi.fn() };
+  await act(async () => { view = create(<LiveCallOrb status="idle" {...props} />); });
+  const structure = () => view.toJSON().children.map(n => [n.type, n.props.className]);
+  const idle = structure();
+  for (const status of ["listening", "thinking", "speaking"]) {
+    await act(async () => view.update(<LiveCallOrb active status={status} transcript={"یک متن طولانی ".repeat(50)} {...props} />));
+    expect(structure()).toEqual(idle);
+    expect(view.root.findByType("button").props["aria-pressed"]).toBe(true);
+  }
+  await act(async () => view.unmount());
+});

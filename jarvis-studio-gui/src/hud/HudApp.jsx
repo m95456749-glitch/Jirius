@@ -29,7 +29,7 @@ import {
   LogWidget,
 } from "./widgets";
 import { greeting, readinessRows, runRoutine } from "./homeData";
-import PhoneHome, { Composer } from "./PhoneHome";
+import PhoneHome, { Composer, LiveCallOrb } from "./PhoneHome";
 import { listRoutines } from "../brain/schedule/routines";
 import {
   SkillsOverlay,
@@ -418,11 +418,6 @@ export function JarvisHUD({
         {IS_MOBILE ? (
           <>
             <PhoneHome
-              continuousVoice={continuousVoice}
-              liveTranscript={liveTranscript}
-              onStartCall={onStartContinuousVoice}
-              onStopCall={onStopContinuousVoice}
-              paused={covered}
               status={shownStatus}
               messages={messages}
               weather={weather}
@@ -530,6 +525,16 @@ export function JarvisHUD({
 
       {IS_MOBILE && (
         <Composer
+          callControl={
+            <LiveCallOrb
+              active={continuousVoice}
+              status={shownStatus}
+              onStart={onStartContinuousVoice}
+              onStop={onStopContinuousVoice}
+              transcript={liveTranscript}
+              paused={covered}
+            />
+          }
           Core={Core}
           rgb={c.rgb}
           paused={covered}
