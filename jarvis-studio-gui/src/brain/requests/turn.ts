@@ -118,5 +118,8 @@ export async function turn(
     { role: "assistant", content: reply, trace: traceOf(toolResults), ...external },
     request,
   );
+  if (status === "succeeded" && !toolResults.length && !deps.shouldStopPhoneTask?.()) {
+    try { request?.onReplyApproved?.(reply); } catch { /* Observer only. */ }
+  }
   return { reply, toolResults, status };
 }

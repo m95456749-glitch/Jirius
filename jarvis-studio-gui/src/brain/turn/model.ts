@@ -19,6 +19,8 @@ export async function askModel(turn: TurnState): Promise<LLMReply> {
   const opts = {
     // STOP cancels the request in flight (ChatRequestContext.signal).
     signal: deps.signal,
+    ...(deps.onReplyDelta ? { onTextDelta: deps.onReplyDelta } : {}),
+    ...(deps.onReplyStreamReset ? { onStreamReset: deps.onReplyStreamReset } : {}),
     // The model's thinking is most of a round's wait: capped by the request's class.
     capThinking: true,
     onRouteEvent: (event: RouteEvent) =>
@@ -48,6 +50,7 @@ export async function askModel(turn: TurnState): Promise<LLMReply> {
       count(run.metrics, "empty_retries");
       out = await chatOverLadder(convo, offered, deps.config, onFallback, opts);
     }
+    if (out.cutOff) throw new Error("The assistant response was incomplete. Please retry.");
     return asAnswer(out);
   } finally {
     count(run.metrics, "choosing_ms", Date.now() - started);

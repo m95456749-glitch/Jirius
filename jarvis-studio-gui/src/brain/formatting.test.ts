@@ -11,6 +11,17 @@ import {
 } from "./formatting";
 
 describe("reply formatting", () => {
+  it("cleans Persian voice text while preserving canonical half-spaces", () => {
+    const clean = stripMarkdownForSpeech("# **خب** 👩🏽‍💻\n• <b>می‌ شود</b> و رفته ‌ ام.\n`آها`", "fa");
+    expect(clean).toBe("خب\nمی‌شود و رفته‌ام.\nآها");
+    expect(clean).not.toMatch(/[*#`<>\u200D\uFE0F]/u);
+  });
+
+  it("speaks Persian and English numbers without changing the displayed answer", () => {
+    expect(stripMarkdownForSpeech("۱۲۳", "fa")).toBe("یکصد و بیست و سه");
+    expect(stripMarkdownForSpeech("42", "en")).toBe("forty-two");
+  });
+
   it("turns paired Markdown emphasis into plain speech", () => {
     expect(stripMarkdownForSpeech("That is **very important**, sir.")).toBe(
       "That is very important, sir.",

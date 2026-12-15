@@ -10,13 +10,14 @@
  */
 
 import { invoke } from "@tauri-apps/api/core";
-import type { SpeechOptions, TextToSpeech } from "./index";
+import type { SpeechOptions, SpeechTextStream, TextToSpeech } from "./index";
 import { inTauri } from "../tools/httpClient";
 import { bytesToBase64 } from "../tools/base64";
 import { hasGeminiTtsConsent, withGeminiTtsAuthorization } from "./geminiTtsConsent";
 import { hasEdgeTtsConsent, withEdgeTtsAuthorization } from "./edgeTtsConsent";
 import { splitTtsText, streamGeminiTtsAudio } from "../tts/geminiTts";
 import { stripMarkdownForSpeech } from "../formatting";
+import { SpeechSentenceBuffer } from "../tts/sentenceBuffer";
 import { getLanguage } from "../../i18n";
 import { speechLanguageTag, type AppLanguage } from "../language";
 
@@ -366,11 +367,199 @@ async function speakWithEdge(clean: string, options: SpeechOptions, mine: number
   }
 }
 
+async function beginEdgeSpeechStream(
+  options: SpeechOptions,
+  parentSignal?: AbortSignal,
+): Promise<SpeechTextStream | null> {
+  if (!inTauri() || options.engine !== "edge") return null;
+
+  const mine = ++generation;
+  if (stopCurrent) stopCurrent();
+  const previousCloud = cloudSpeechAbort;
+  if (previousCloud) {
+    previousCloud.abort();
+    cloudSpeechAbort = null;
+    await queueNative(() => invoke("plugin:phone|stop_speaking").catch(() => {}));
+  }
+  if (mine !== generation || parentSignal?.aborted) return null;
+
+  const language = options.language === "en" ? "en" : "fa";
+  const controller = new AbortController();
+  const abortParent = () => controller.abort();
+  parentSignal?.addEventListener("abort", abortParent, { once: true });
+  if (parentSignal?.aborted) controller.abort();
+  cloudSpeechAbort = controller;
+
+  let readyResolve!: () => void;
+  let readyReject!: (reason: unknown) => void;
+  const ready = new Promise<void>((resolve, reject) => {
+    readyResolve = resolve;
+    readyReject = reject;
+  });
+  let doneResolve!: () => void;
+  const done = new Promise<void>((resolve) => { doneResolve = resolve; });
+  let authorizedSignal: AbortSignal = controller.signal;
+  let authError: unknown;
+  let started = false;
+  let finished = false;
+  let cancelled = false;
+  let raw = "";
+  let streamError: unknown;
+  let writes: Promise<void> = Promise.resolve();
+  let nativeCancel: Promise<void> | null = null;
+  const buffer = new SpeechSentenceBuffer(language);
+
+  const authorization = withEdgeTtsAuthorization(controller.signal, async (signal) => {
+    authorizedSignal = signal;
+    const revoke = () => controller.abort();
+    signal.addEventListener("abort", revoke, { once: true });
+    if (signal.aborted) revoke();
+    readyResolve();
+    try {
+      await done;
+    } finally {
+      signal.removeEventListener("abort", revoke);
+    }
+  }).catch((error: unknown) => {
+    authError = error;
+    readyReject(error);
+    doneResolve();
+  });
+
+  const cleanup = () => {
+    parentSignal?.removeEventListener("abort", abortParent);
+    controller.signal.removeEventListener("abort", onAbort);
+    if (cloudSpeechAbort === controller) cloudSpeechAbort = null;
+    if (stopCurrent === stopStream) stopCurrent = null;
+  };
+
+  const stopNative = (): Promise<void> => {
+    if (nativeCancel) return nativeCancel;
+    nativeCancel = queueNative(async () => {
+      const response = await invoke("plugin:phone|edge_speech_stream", {
+        action: "cancel", text: "", language, voice: options.voice ?? "",
+      });
+      checkedResponse(response, "Edge TTS stream could not be stopped.");
+    }).then(() => {}, () => {});
+    return nativeCancel;
+  };
+
+  const onAbort = () => {
+    cancelled = true;
+    doneResolve();
+    if (started) void stopNative();
+  };
+  controller.signal.addEventListener("abort", onAbort, { once: true });
+  if (controller.signal.aborted) onAbort();
+
+  const stopStream = () => { void cancelStream(); };
+  const enqueue = (text: string) => {
+    if (!text || cancelled || finished) return;
+    writes = writes.then(async () => {
+      if (streamError) throw streamError;
+      if (cancelled || mine !== generation || authorizedSignal.aborted)
+        throw new DOMException("Cancelled", "AbortError");
+      const action = started ? "append" : "start";
+      const response = await queueNative(() => invoke("plugin:phone|edge_speech_stream", {
+        action, text, language, voice: options.voice ?? "",
+      }));
+      checkedResponse(response, "Edge TTS stream rejected a sentence.");
+      started = true;
+    }).catch((error: unknown) => {
+      streamError = error;
+    });
+  };
+
+  const cancelStream = async () => {
+    if (finished && !started) return;
+    finished = true;
+    cancelled = true;
+    controller.abort();
+    await writes;
+    if (started) await stopNative();
+    doneResolve();
+    await authorization;
+    cleanup();
+  };
+
+  try {
+    await ready;
+  } catch {
+    controller.abort();
+    doneResolve();
+    await authorization;
+    cleanup();
+    return null;
+  }
+  if (authError || cancelled || mine !== generation) {
+    await cancelStream();
+    return null;
+  }
+  cloudSpeechAbort = controller;
+  stopCurrent = stopStream;
+
+  return {
+    // Speculative deltas stay local. Only finish(reviewedText) may authorize native
+    // synthesis: a sentence boundary is not evidence that a turn passed review.
+    push(delta: string): boolean {
+      if (finished || cancelled || !delta) return false;
+      raw = (raw + delta).slice(-64_000);
+      return false;
+    },
+    reset() {
+      if (finished || cancelled) return;
+      raw = "";
+      buffer.reset();
+    },
+    async finish(finalText: string) {
+      if (finished || cancelled) return;
+      const final = finalText.trim();
+      // The caller supplies the final, displayed, reviewed answer, never speculative
+      // text. Rebuild from that authoritative answer even after a route/reset/recheck.
+      buffer.reset();
+      // Strip whole-document fences/tables before splitting; sanitizing isolated lines
+      // could otherwise pronounce code from inside a fenced block.
+      const clean = stripMarkdownForSpeech(finalText, language);
+      for (const chunk of buffer.push(clean)) enqueue(chunk);
+      for (const chunk of buffer.finish()) enqueue(chunk);
+      await writes;
+      if (streamError) {
+        await cancelStream();
+        throw streamError;
+      }
+      if (!started) {
+        finished = true;
+        doneResolve();
+        await authorization;
+        cleanup();
+        if (final && mine === generation && !parentSignal?.aborted)
+          await webSpeechTTS.speak(finalText, options);
+        return;
+      }
+      const response = await queueNative(() => invoke("plugin:phone|edge_speech_stream", {
+        action: "finish", text: "", language, voice: options.voice ?? "",
+      }));
+      checkedResponse(response, "Edge TTS stream could not be finished.");
+      finished = true;
+      await waitForNativeSpeech(clean, mine, authorizedSignal, "Microsoft Edge", estimateEdgeMs(clean));
+      doneResolve();
+      await authorization;
+      cleanup();
+    },
+    cancel: cancelStream,
+  };
+}
+
 export const webSpeechTTS: TextToSpeech = {
+  beginStream(options: SpeechOptions, signal?: AbortSignal): Promise<SpeechTextStream | null> {
+    return beginEdgeSpeechStream(options, signal);
+  },
+
   async speak(text: string, options?: SpeechOptions): Promise<void> {
-    // The transcript can contain **bold** and other readable Markdown. Passing
-    // it through unchanged makes Android literally say "asterisk asterisk".
-    const clean = stripMarkdownForSpeech(text);
+    // The transcript can contain Markdown, emojis and locale-formatted numbers. Normalize
+    // it once for speech so Edge, Gemini, Android and browser voices read the same words.
+    const language = options?.language === "en" ? "en" : options?.language === "fa" ? "fa" : getLanguage();
+    const clean = stripMarkdownForSpeech(text, language);
     if (!clean) return;
 
     // Native Android owns focus and playback. Cloud TTS is used only when explicitly

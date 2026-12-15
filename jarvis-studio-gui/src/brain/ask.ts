@@ -131,6 +131,10 @@ export interface AskOpts {
   /** One line per model request as it settles ("gemini-2.5-flash ok 3.1s", "… HTTP 429 0.4s"):
    *  release builds keep the console from logcat, so the Tasks sheet shows these instead. */
   onAttempt?: (line: string) => void;
+  /** Enable tool-free SSE transport; publish only the winning route’s complete prose. */
+  onTextDelta?: (delta: string) => void;
+  /** Reserved reset observer; speculative route text is never published. */
+  onStreamReset?: () => void;
 }
 
 /** A failed request in a few words: the HTTP status, or the error's first words. */
@@ -300,6 +304,7 @@ export async function chatOverLadder(
       [first, ...queue.filter((r) => !skipModels.has(r.model) && quota.usable(r))],
       2,
     );
+    // Speculative streams remain route-local; only the winning reply is published.
     let canHedge = !opts?.longWrite;
     let fatal: { err: unknown } | null = null;
     while (flying.size) {
@@ -339,6 +344,7 @@ export async function chatOverLadder(
         }
         if (!opts?.longWrite) noteLatency(route, Date.now() - started);
         reportAnswer(route, first, Date.now() - started);
+        opts?.onTextDelta?.(settled.reply.text);
         return settled.reply;
       }
       // The user cancelled — failing over would answer a question nobody asked.
@@ -442,6 +448,7 @@ export async function chatOverLadder(
     return providerFor(cfg, route.provider)
       .chat(convo, tools, {
         ...opts,
+        ...(opts?.onTextDelta ? { onTextDelta: () => {} } : {}),
         model: route.model,
         keyIndex: route.keyIndex,
         signal,

@@ -102,6 +102,10 @@ export function makeDeps(
     shouldStopPhoneTask: () =>
       request?.signal?.aborted === true || opts.shouldStopPhoneTask?.() === true,
     ...(request?.signal ? { signal: request.signal } : {}),
+    ...(request?.onReplyDelta ? { onReplyDelta: request.onReplyDelta } : {}),
+    ...(request?.onReplyStreamReset
+      ? { onReplyStreamReset: request.onReplyStreamReset }
+      : {}),
     authorizePhoneAction: opts.authorizePhoneAction,
     onDispatched: (spec, result) => {
       try {

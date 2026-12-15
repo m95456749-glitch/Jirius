@@ -19,6 +19,7 @@ import { ProviderError, retryAfterMsFrom } from "../errorClass";
 import * as quota from "../quota";
 import { coreCall } from "../core";
 import type { ChatOpts, LLMProvider, LLMReply, ProviderWire } from "./index";
+import { readSseData } from "./streaming";
 
 export interface CompatPreset {
   label: string;
@@ -146,8 +147,12 @@ export class OpenAICompatProvider implements LLMProvider {
     const key = this.key(keyIndex);
     const model = this.model(opts?.model ?? this.cfg.model);
 
+    // Never stream while tools are advertised: a content delta could precede a later
+    // function call. Tool-enabled turns keep the validated, complete-response path.
+    const streamText = Boolean(opts?.onTextDelta && tools.length === 0);
     const body = {
       model,
+      ...(streamText ? { stream: true } : {}),
       messages: toOpenAIMessages(
         this.preset.lateSystem ? messages : leadingSystem(messages),
         this.preset.nineCharCallIds,
@@ -195,6 +200,8 @@ export class OpenAICompatProvider implements LLMProvider {
         detail: detail.slice(0, 2_000),
       });
     }
+    if (streamText) return this.readTextStream(res, route, opts);
+
     const json = (await res.json()) as {
       choices?: Array<{
         finish_reason?: string;
@@ -226,6 +233,65 @@ export class OpenAICompatProvider implements LLMProvider {
     quota.onSuccess(route);
     const cutOff = json?.choices?.[0]?.finish_reason === "length";
     return { text, toolCalls, ...(cutOff ? { cutOff } : {}) };
+  }
+
+  private async readTextStream(
+    res: Response,
+    route: quota.Route,
+    opts?: ChatOpts,
+  ): Promise<LLMReply> {
+    let text = "";
+    let cutOff = false;
+    let completed = false;
+    for await (const record of readSseData(res, opts?.signal)) {
+      if (record === "[DONE]") break;
+      let event: {
+        error?: { message?: string };
+        choices?: Array<{
+          delta?: { content?: string | Array<{ type?: string; text?: string }> | null; tool_calls?: unknown; function_call?: unknown };
+          finish_reason?: string | null;
+        }>;
+      };
+      try {
+        event = JSON.parse(record) as typeof event;
+      } catch {
+        throw new ProviderError(`${this.preset.label} returned malformed streaming data`, {
+          status: 502,
+          detail: record.slice(0, 2_000),
+        });
+      }
+      if (event.error) {
+        throw new ProviderError(`${this.preset.label} streaming error`, {
+          status: 502,
+          detail: event.error.message?.slice(0, 2_000) ?? "Provider stream failed.",
+        });
+      }
+      const choice = event.choices?.[0];
+      if (choice?.delta?.tool_calls || choice?.delta?.function_call) {
+        throw new ProviderError("Unexpected tool call in text stream", { status: 502, detail: "Tool-free response required." });
+      }
+      if (choice?.finish_reason === "stop") completed = true;
+      const content = choice?.delta?.content;
+      const delta = typeof content === "string"
+        ? content
+        : Array.isArray(content)
+          ? content.map((part) => part.text ?? "").join("")
+          : "";
+      if (delta) {
+        text += delta;
+        opts?.onTextDelta?.(delta);
+      }
+      if (choice?.finish_reason === "length") cutOff = true;
+    }
+    if (!completed && !cutOff) throw new ProviderError("Incomplete text stream", { status: 502, detail: "Missing successful finish reason." });
+    if (!text.trim()) {
+      throw new ProviderError(`${this.preset.label} returned an empty reply`, {
+        status: 502,
+        detail: "The streamed response contained no assistant text.",
+      });
+    }
+    quota.onSuccess(route);
+    return { text: text.trim(), toolCalls: [], ...(cutOff ? { cutOff: true } : {}) };
   }
 }
 

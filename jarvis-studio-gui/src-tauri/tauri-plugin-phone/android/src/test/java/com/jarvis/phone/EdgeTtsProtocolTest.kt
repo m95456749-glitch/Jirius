@@ -48,6 +48,14 @@ class EdgeTtsProtocolTest {
     }
 
     @Test
+    fun sentencesCommasAndNewlinesAreIndependentSpeechChunks() {
+        assertEquals(
+            listOf("First.", "Second?", "Third,", "fourth", "سلام!"),
+            EdgeTtsText.split("First. Second? Third, fourth\nسلام!"),
+        )
+    }
+
+    @Test
     fun longTextIsSplitIntoEscapedUtf8BoundedChunksWithoutBreakingCodePoints() {
         val text = ("سلام & 👋 ").repeat(300)
         val chunks = EdgeTtsText.split(text)
@@ -55,4 +63,36 @@ class EdgeTtsProtocolTest {
         assertTrue(chunks.all { EdgeTtsText.escapedByteLength(it) <= EdgeTtsText.MAX_ESCAPED_TEXT_BYTES })
         assertEquals(text.trim().replace(Regex("\\s+"), " "), chunks.joinToString(" "))
     }
+    @Test
+    fun queueDrainsInOrderAndClosesOnlyAfterFinish() {
+        val queue = EdgeTtsSpeechQueue(12)
+        assertTrue(queue.offer("first"))
+        assertTrue(queue.offer("second"))
+        assertFalse(queue.offer("overflow"))
+        assertTrue(queue.finish())
+        assertFalse(queue.offer("late"))
+        assertEquals("first", queue.take())
+        assertEquals("second", queue.take())
+        assertEquals(null, queue.take())
+    }
+
+    @Test
+    fun cancellationDropsPendingTextAndWakesAWaitingWorker() {
+        val queue = EdgeTtsSpeechQueue()
+        val waiting = java.util.concurrent.CountDownLatch(1)
+        val cancelled = java.util.concurrent.CountDownLatch(1)
+        val worker = Thread {
+            waiting.countDown()
+            try { queue.take() } catch (_: java.util.concurrent.CancellationException) {
+                cancelled.countDown()
+            }
+        }
+        worker.start()
+        assertTrue(waiting.await(1, java.util.concurrent.TimeUnit.SECONDS))
+        queue.cancel()
+        assertTrue(cancelled.await(1, java.util.concurrent.TimeUnit.SECONDS))
+        worker.join(1000)
+        assertFalse(queue.offer("late"))
+    }
+
 }

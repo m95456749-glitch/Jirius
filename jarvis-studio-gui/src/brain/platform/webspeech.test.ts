@@ -65,6 +65,45 @@ describe("native speech command ordering", () => {
     vi.useRealTimers();
   });
 
+  it("never sends speculative sentences, including after reset/cancel", async () => {
+    const stream = await webSpeechTTS.beginStream({ engine: "edge", language: "en" });
+    expect(stream).not.toBeNull();
+    native.invoke.mockClear();
+    stream!.push("This claim has not passed review. ");
+    await flush();
+    expect(native.invoke).not.toHaveBeenCalled();
+    stream!.reset();
+    stream!.push("A losing route. ");
+    await stream!.cancel();
+    expect(native.invoke).not.toHaveBeenCalled();
+  });
+
+  it("synthesizes only the authoritative final answer", async () => {
+    native.invoke.mockResolvedValue({ ok: true, speaking: false });
+    const stream = await webSpeechTTS.beginStream({ engine: "edge", language: "en" });
+    stream!.push("Unreviewed claim. ");
+    const done = stream!.finish("Reviewed answer. Second sentence.");
+    await vi.runAllTimersAsync();
+    await done;
+    const commands = native.invoke.mock.calls.filter(([name]) => name === "plugin:phone|edge_speech_stream");
+    expect(commands.map(([, args]) => args.action)).toEqual(["start", "append", "finish"]);
+    expect(commands.map(([, args]) => args.text).join(" ")).not.toContain("Unreviewed");
+  });
+
+  it("removes fenced code before sentence segmentation and preserves Persian half-spaces", async () => {
+    native.invoke.mockResolvedValue({ ok: true, speaking: false });
+    const stream = await webSpeechTTS.beginStream({ engine: "edge", language: "fa", voice: "fa-IR-FaridNeural" });
+    const done = stream!.finish("خب، می‌ شود.\n```js\nSECRET();\n```\nرفته ‌ ام! 👋");
+    await vi.runAllTimersAsync();
+    await done;
+    const commands = native.invoke.mock.calls.filter(([name]) => name === "plugin:phone|edge_speech_stream");
+    const text = commands.map(([, args]) => args.text).join(" ");
+    expect(text).toContain("می‌شود");
+    expect(text).toContain("رفته‌ام");
+    expect(text).not.toMatch(/SECRET|```|👋/u);
+    expect(commands[0][1].voice).toBe("fa-IR-FaridNeural");
+  });
+
   it("waits for native STOP acknowledgement before capture and fails closed", async () => {
     const stopped = deferred();
     native.invoke.mockImplementationOnce(() => stopped.promise);

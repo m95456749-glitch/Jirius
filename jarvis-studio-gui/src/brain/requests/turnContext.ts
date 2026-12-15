@@ -31,6 +31,28 @@ import type { BrainContext, TurnScope } from "./context";
 /** Recent messages sent with each request (storage keeps more; four user/assistant exchanges). */
 export const SENT_HISTORY_TURNS = 8;
 
+const TOOLFUL_INTENT =
+  /\b(?:open|close|turn|switch|set|send|call|text|message|play|pause|stop|start|save|delete|remove|cancel|dismiss|snooze|create|write|edit|update|remember|forget|remind|schedule|weather|news|time|date|today|tomorrow|now|current|latest|nearby|search|research|look up|find|screen|screenshot|phone|device|battery|location|calendar|alarm|timer|whatsapp|file|folder|clipboard|camera|notification|wifi|bluetooth|volume|dnd|download|upload|share|email|post|website|url|map|traffic)\b|باز\s*کن|ببند|روشن\s*کن|خاموش\s*کن|بفرست|تماس|پیام|زنگ|تایمر|آلارم|یادآور|یادت|فراموش|هوا|اخبار|خبر|ساعت|تاریخ|امروز|فردا|الان|جدیدترین|جستجو|پیدا\s*کن|نزدیک|مکان|گوشی|تلفن|باتری|صفحه|تنظیم|صدا|فایل|پوشه|اعلان|تقویم|قرار|ذخیره|حذف|بساز|بنویس|ویرایش|ارسال|وب\s*سایت/iu;
+
+/** Only route ordinary, attachment-free knowledge/chat through a no-tools stream. */
+export function canStreamWithoutTools(
+  text: string,
+  history: ChatMessage[],
+  scope?: TurnScope,
+  hasAttachments = false,
+): boolean {
+  return (
+    !scope &&
+    !hasAttachments &&
+    text.trim().length > 0 &&
+    text.length <= 2_000 &&
+    groupsFor(text).size === 0 &&
+    recentToolGroups(history).length === 0 &&
+    !history.some((message) => message.role === "assistant" && (message.trace?.length || message.toolCalls?.length)) &&
+    !TOOLFUL_INTENT.test(text)
+  );
+}
+
 // A spoken question got a minute-long spoken essay with bullet lists (live 2026-11-29).
 const SPOKEN_REQUEST =
   "\n\nSPOKEN REQUEST\nThe user said this aloud and will hear your reply. Keep it to one or two natural " +
@@ -93,10 +115,16 @@ export async function buildTurnRequest(
       )
     : [];
   const objective = conversationObjective([...history, { role: "user", content: text }]);
-  const tools = turnPalette(
-    fullTools,
-    new Set([...groupsFor(objective), ...recentToolGroups(history), ...(scope?.groups ?? [])]),
-  );
+  const streamWithoutTools =
+    Boolean(request?.onReplyDelta) &&
+    !request?.parentId &&
+    canStreamWithoutTools(objective, history, scope, Boolean(images?.length || file));
+  const tools = streamWithoutTools
+    ? []
+    : turnPalette(
+        fullTools,
+        new Set([...groupsFor(objective), ...recentToolGroups(history), ...(scope?.groups ?? [])]),
+      );
   const facts = await factsP;
   const requestNote = (
     (facts.length ? `\n\n${userContext(facts)}` : "") +

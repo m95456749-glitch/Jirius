@@ -437,8 +437,97 @@ export function documentBlocks(text: string): DocBlock[] {
   return out;
 }
 
-/** Remove common Markdown decoration before sending a reply to TTS. */
-export function stripMarkdownForSpeech(text: string): string {
+/**
+ * Convert decimal digits to words for a natural voice. Digit grouping, dates/times and
+ * identifiers stay intact: those are clearer when the speech engine reads their digits.
+ */
+function numberToSpeechWords(text: string, language: "fa" | "en"): string {
+  const ascii = text.replace(/[۰-۹٠-٩]/g, (digit) => {
+    const code = digit.charCodeAt(0);
+    const value = code >= 0x06f0 ? code - 0x06f0 : code - 0x0660;
+    return String(value);
+  });
+  const smallEn = [
+    "zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine",
+    "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen",
+    "eighteen", "nineteen",
+  ];
+  const tensEn = ["", "", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety"];
+  const smallFa = [
+    "صفر", "یک", "دو", "سه", "چهار", "پنج", "شش", "هفت", "هشت", "نه", "ده", "یازده",
+    "دوازده", "سیزده", "چهارده", "پانزده", "شانزده", "هفده", "هجده", "نوزده",
+  ];
+  const tensFa = ["", "", "بیست", "سی", "چهل", "پنجاه", "شصت", "هفتاد", "هشتاد", "نود"];
+  const hundredsFa = ["", "یکصد", "دویست", "سیصد", "چهارصد", "پانصد", "ششصد", "هفتصد", "هشتصد", "نهصد"];
+  const scalesEn = ["", "thousand", "million", "billion", "trillion"];
+  const scalesFa = ["", "هزار", "میلیون", "میلیارد", "تریلیون"];
+
+  const underThousand = (value: number): string => {
+    if (language === "en") {
+      if (value < 20) return smallEn[value]!;
+      if (value < 100) return `${tensEn[Math.floor(value / 10)]}${value % 10 ? `-${smallEn[value % 10]}` : ""}`;
+      return `${smallEn[Math.floor(value / 100)]} hundred${value % 100 ? ` ${underThousand(value % 100)}` : ""}`;
+    }
+    const parts: string[] = [];
+    if (value >= 100) {
+      parts.push(hundredsFa[Math.floor(value / 100)]!);
+      value %= 100;
+    }
+    if (value >= 20) {
+      parts.push(tensFa[Math.floor(value / 10)]!);
+      value %= 10;
+    }
+    if (value > 0) parts.push(smallFa[value]!);
+    return parts.join(" و ");
+  };
+
+  const integerWords = (digits: string): string | null => {
+    const normalized = digits.replace(/[,_]/g, "");
+    if (!/^\d+$/.test(normalized) || normalized.length > 15) return null;
+    const number = BigInt(normalized);
+    if (number === 0n) return smallEn[0]! && (language === "fa" ? smallFa[0]! : smallEn[0]!);
+    const groups: number[] = [];
+    let rest = number;
+    while (rest > 0n) {
+      groups.push(Number(rest % 1000n));
+      rest /= 1000n;
+    }
+    if (groups.length > scalesEn.length) return null;
+    const parts: string[] = [];
+    for (let index = groups.length - 1; index >= 0; index--) {
+      const value = groups[index]!;
+      if (!value) continue;
+      const scale = language === "fa" ? scalesFa[index]! : scalesEn[index]!;
+      if (language === "fa" && index === 1 && value === 1) parts.push(scale);
+      else parts.push([underThousand(value), scale].filter(Boolean).join(" "));
+    }
+    return parts.join(language === "fa" ? " و " : " ");
+  };
+
+  return ascii.replace(
+    /(?<![\p{L}\p{N}])([\d](?:[\d,_]*[\d])?)(?:([.,٫])([\d]+))?(?![\p{L}\p{N}])/gu,
+    (whole, integer: string, separator: string | undefined, fraction: string | undefined, at: number, source: string) => {
+      // Dates, times, versions and phone-like identifiers are best read as written.
+      const before = source[at - 1] ?? "";
+      const after = source[at + whole.length] ?? "";
+      if (/[/:+-]/.test(before) || /[/:+-]/.test(after)) return whole;
+      const spokenInteger = integerWords(integer);
+      if (!spokenInteger) return whole;
+      if (!separator || !fraction) return spokenInteger;
+      const spokenFraction = [...fraction].map((digit) => language === "fa" ? smallFa[Number(digit)]! : smallEn[Number(digit)]!).join(language === "fa" ? " " : " ");
+      return language === "fa"
+        ? `${spokenInteger} ممیز ${spokenFraction}`
+        : `${spokenInteger} point ${spokenFraction}`;
+    },
+  );
+}
+
+/**
+ * Normalize the words passed to speech after Markdown has been removed. The optional
+ * language also speaks numeric values as words; omitting it preserves the public helper's
+ * historical behavior for display/test callers.
+ */
+export function stripMarkdownForSpeech(text: string, language?: "fa" | "en"): string {
   // Code is for reading on screen, not aloud: a page of HTML read out took minutes.
   const prose = splitCodeFences(text ?? "")
     .filter((b) => b.kind === "text")
@@ -460,9 +549,14 @@ export function stripMarkdownForSpeech(text: string): string {
     .replace(/\x60{1,3}([^\x60]+)\x60{1,3}/g, "$1")
     .replace(/~~(?=\S)([\s\S]*?\S)~~/g, "$1")
     .replace(/^\s{0,3}#{1,6}\s+/gm, "")
+    .replace(/^\s{0,3}>\s?/gm, "")
+    .replace(/^\s*(?:-{3,}|_{3,}|\*\s*\*\s*\*)\s*$/gm, "")
     // "* item" is a bullet too (Gemini's usual one); "*word*" emphasis has no space after.
     .replace(/^(\s*)[-+*]\s+/gm, "$1")
-    .replace(/^(\s*)\d+[.)]\s+/gm, "$1");
+    .replace(/^(\s*)[•◦▪‣⁃]\s*/gm, "$1")
+    .replace(/^(\s*)\d+[.)]\s+/gm, "$1")
+    // Keep readable HTML text but never ask TTS to pronounce tag names or attributes.
+    .replace(/<\/?[a-z][^>]*>/gi, "");
 
   // Markdown bold/italic markers are formatting, not words. Run the longest
   // marker first so ***bold*** is consumed as one unit. The single-marker cases
@@ -473,9 +567,17 @@ export function stripMarkdownForSpeech(text: string): string {
     spoken = spoken.replace(re, "$1$2");
   }
 
-  return spoken
+  spoken = spoken
+    .normalize("NFC")
+    .replace(/\p{Extended_Pictographic}/gu, "")
+    .replace(/[\uFE0E\uFE0F\u200B\u200D\u2060\uFEFF\u{1F3FB}-\u{1F3FF}]/gu, "")
+    // Preserve Persian half-spaces as canonical U+200C, but remove stray surrounding
+    // whitespace and duplicate joiners that make Edge TTS split words unnaturally.
+    .replace(/\u200C+/g, "\u200C")
+    .replace(/[ \t]*\u200C[ \t]*/g, "\u200C")
     .replace(/(\S) {2,}/g, "$1 ")
     .replace(/[ \t]+\n/g, "\n")
     .replace(/\n{3,}/g, "\n\n")
     .trim();
+  return language ? numberToSpeechWords(spoken, language) : spoken;
 }

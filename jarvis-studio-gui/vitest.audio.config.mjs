@@ -1,0 +1,14 @@
+import { defineConfig } from 'vitest/config';
+// These suites do not use the Rust core; keep audio/privacy regression tests runnable
+// without a Rust/WASM or Android SDK installation. The default suite still builds core.
+export default defineConfig({ test: { include: [
+  'src/brain/platform/webspeech.test.ts',
+  'src/brain/platform/edgeTtsConsent.test.ts',
+  'src/brain/platform/geminiTtsConsent.test.ts',
+  'src/brain/providers/streaming.test.ts',
+  'src/brain/providers/textStream.test.ts',
+  'src/brain/tts/sentenceBuffer.test.ts',
+  'src/brain/formatting.test.ts',
+  'src/brain/requests/systemPrompt.test.ts',
+  'src/brain/requests/turnContext.test.ts',
+] } });

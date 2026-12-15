@@ -74,6 +74,12 @@ export interface ChatRequestContext {
    *  once it fires. Per request, so a later turn clearing the shared phone-STOP flag can
    *  never revive a stopped one. */
   signal?: AbortSignal;
+  /** Tool-free assistant prose only; action/tool rounds never use this speech callback. */
+  onReplyDelta?: (delta: string) => void;
+  /** Final visible answer after turn checks/review; never a speculative delta. */
+  onReplyApproved?: (text: string) => void;
+  /** Discard audio from a streamed route if it fails before a fallback route answers. */
+  onReplyStreamReset?: () => void;
 }
 
 export interface BrainOptions {

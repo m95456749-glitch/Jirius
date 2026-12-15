@@ -17,6 +17,7 @@ import { ProviderError, retryAfterMsFrom } from "../errorClass";
 import * as quota from "../quota";
 import { coreCall } from "../core";
 import type { ChatOpts, LLMProvider, LLMReply, ProviderWire } from "./index";
+import { readSseData } from "./streaming";
 
 /** Build a Gemini `generationConfig` from the per-call knobs. Turning thinking off is
  *  generation-specific (measured 2026-09-25): 2.5 takes thinkingBudget=0 and 400s on
@@ -46,6 +47,13 @@ const SAFE_MODEL = GEMINI_DEFAULT;
 // back to the Developer API's default here, it 404s on Vertex.
 const VERTEX_SAFE_MODEL = VERTEX_DEFAULT;
 
+function streamEndpoint(endpoint: string): string {
+  const url = new URL(endpoint);
+  url.pathname = url.pathname.replace(/:generateContent$/u, ":streamGenerateContent");
+  url.searchParams.set("alt", "sse");
+  return url.toString();
+}
+
 function authForKey(key: string): {
   query: Record<string, string>;
   headers: Record<string, string>;
@@ -71,20 +79,29 @@ export class GeminiProvider implements LLMProvider {
   ): Promise<LLMReply> {
     const keyIndex = opts?.keyIndex ?? 0;
     const t = await this.target(opts?.model ?? this.cfg.model, keyIndex);
+    // Streaming is restricted to tool-free turns. Even a text part that arrives before a
+    // later functionCall is not safe to play as a final answer.
+    const streamText = Boolean(opts?.onTextDelta && tools.length === 0);
     const body = JSON.stringify(
       buildRequest(messages, tools, genConfig(t.model, opts), opts?.forceTool, t.model),
     );
-    const res = await platformFetch(opts?.timeoutMs)(t.url, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", ...t.headers },
-      body,
-      signal: opts?.signal,
-    });
+    const res = await platformFetch(opts?.timeoutMs)(
+      streamText ? streamEndpoint(t.url) : t.url,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...t.headers },
+        body,
+        signal: opts?.signal,
+      },
+    );
     // Vertex authenticates with the Service Account JSON, not an API key — one
     // credential, so that route always sits at index 0.
-    return t.serviceAccount
-      ? this.finalize(res, "vertex", { provider: "vertex", model: t.model, keyIndex: 0 })
-      : this.finalize(res, this.name, { provider: this.name, model: t.model, keyIndex });
+    const route = t.serviceAccount
+      ? { provider: "vertex", model: t.model, keyIndex: 0 }
+      : { provider: this.name, model: t.model, keyIndex };
+    return streamText
+      ? this.finalizeStream(res, t.serviceAccount ? "vertex" : this.name, route, opts)
+      : this.finalize(res, t.serviceAccount ? "vertex" : this.name, route);
   }
 
   /** Where and how the native phone operator should POST for this route. */
@@ -108,6 +125,63 @@ export class GeminiProvider implements LLMProvider {
     return region.toLowerCase() === "global"
       ? "aiplatform.googleapis.com"
       : `${region}-aiplatform.googleapis.com`;
+  }
+
+  /** Consume a tool-free SSE response; only user-visible, non-thought text is forwarded. */
+  private async finalizeStream(
+    res: Response,
+    providerLabel: string,
+    route: quota.Route,
+    opts?: ChatOpts,
+  ): Promise<LLMReply> {
+    quota.noteResponse(route, res.status, res.headers);
+    if (!res.ok) {
+      const detail = await res.text();
+      throw new ProviderError(`${providerLabel} ${res.status}`, {
+        status: res.status,
+        retryAfterMs: retryAfterMsFrom(res.headers, detail),
+        detail: detail.slice(0, 2_000),
+      });
+    }
+
+    let text = "";
+    let latest: GeminiResponse | null = null;
+    for await (const record of readSseData(res, opts?.signal)) {
+      if (record === "[DONE]") break;
+      try {
+        latest = JSON.parse(record) as GeminiResponse;
+      } catch {
+        throw new ProviderError(`${providerLabel} returned malformed streaming data`, {
+          status: 502,
+          detail: record.slice(0, 2_000),
+        });
+      }
+      const parts = latest.candidates?.[0]?.content?.parts ?? [];
+      if (parts.some((part) => part.functionCall)) {
+        // No tools were advertised. Treat unexpected calls as a bad route response; never
+        // turn their partial arguments into speech or execute them.
+        throw new ProviderError(`${providerLabel} returned a tool call in a tool-free stream`, {
+          status: 400,
+          detail: "Unexpected functionCall in a tool-free response.",
+        });
+      }
+      const snapshot = parts
+        .filter((part) => part.thought !== true && typeof part.text === "string")
+        .map((part) => part.text as string)
+        .join("");
+      // streamGenerateContent parts are incremental, not accumulated snapshots.
+      const delta = snapshot;
+      if (delta) {
+        text += delta;
+        opts?.onTextDelta?.(delta);
+      }
+    }
+    if (!text.trim()) throw noAnswer(latest, providerLabel);
+    quota.onSuccess(route);
+    const reason = latest?.candidates?.[0]?.finishReason;
+    if (reason !== "STOP" && reason !== "MAX_TOKENS") throw noAnswer(latest, providerLabel);
+    const cutOff = reason === "MAX_TOKENS";
+    return { text: text.trim(), toolCalls: [], ...(cutOff ? { cutOff: true } : {}) };
   }
 
   /** Shared response handling for both auth paths: status check, parse.

@@ -23,7 +23,8 @@
     "test:foundation": "vitest run src/brain/workflow.test.ts src/brain/loop.test.ts src/brain/ecosystemHealth.test.ts src/hooks/workflowTasks.test.ts src/hooks/taskCenter.test.ts src/brain/schedule/routines.test.ts src/brain/remote/pc.test.ts src/brain/remote/tv.test.ts src/brain/whatsapp.test.ts",
     "test:contracts": "node ../scripts/check-contracts.mjs",
     "test:release-gate": "node --test ../scripts/foundation-gate.test.mjs",
-    "check:foundation-gate": "node ../scripts/foundation-gate.mjs"
+    "check:foundation-gate": "node ../scripts/foundation-gate.mjs",
+    "test:audio": "vitest run --config vitest.audio.config.mjs"
   },
   "dependencies": {
     "@fontsource/inter": "^5.2.8",

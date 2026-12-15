@@ -8,25 +8,23 @@ internal object EdgeTtsText {
     const val MAX_ESCAPED_TEXT_BYTES = 1_200
 
     fun split(text: String): List<String> {
-        val clean = sanitizeXmlText(text).replace(Regex("\\s+"), " ").trim()
+        val clean = sanitizeXmlText(text)
+            .replace(Regex("[ \\t\\r]+"), " ")
+            .replace(Regex("\\n{2,}"), "\\n")
+            .trim()
         if (clean.isEmpty()) return emptyList()
 
         val chunks = mutableListOf<String>()
-        var current = ""
-        val sentences = Regex("(?<=[.!?؟۔;؛])\\s+").split(clean)
+        // End each request at a sentence/clause boundary so the first Edge response can
+        // enter PCM playback while later clauses are still being synthesized. Newlines and
+        // commas are intentional boundaries too: they are frequent in spoken Persian.
+        val sentences = Regex("(?<=[.!?؟۔;؛,،])(?:[ \\t]+|\\n+)|\\n+").split(clean)
         for (sentence in sentences) {
             val part = sentence.trim()
             if (part.isEmpty()) continue
-            val candidate = if (current.isEmpty()) part else "$current $part"
-            if (escapedByteLength(candidate) <= MAX_ESCAPED_TEXT_BYTES) {
-                current = candidate
-                continue
-            }
-            if (current.isNotEmpty()) chunks += current
-            current = ""
-            appendBoundedWords(part, chunks).also { current = it }
+            if (escapedByteLength(part) <= MAX_ESCAPED_TEXT_BYTES) chunks += part
+            else appendBoundedWords(part, chunks).takeIf(String::isNotEmpty)?.let(chunks::add)
         }
-        if (current.isNotEmpty()) chunks += current
         return chunks
     }
 

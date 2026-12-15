@@ -183,6 +183,14 @@ internal class SpeakArgs {
 }
 
 @InvokeArg
+internal class EdgeSpeechStreamArgs {
+    var action: String = ""
+    var text: String = ""
+    var language: String = "fa"
+    var voice: String = ""
+}
+
+@InvokeArg
 internal class TtsLanguageArgs {
     var language: String = "en"
 }
@@ -650,6 +658,7 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
     @Volatile private var pcmSpeechEngine: String? = null
     private val edgeTtsLock = Any()
     @Volatile private var activeEdgeTtsClient: EdgeTtsWebSocket? = null
+    @Volatile private var edgeTtsSpeechQueue: EdgeTtsSpeechQueue? = null
     // Keep the worker handle through audio drain so the cleanup reaper can join it.
     @Volatile private var edgeTtsThread: Thread? = null
     @Volatile private var edgeTtsConsentGranted = false
@@ -779,6 +788,8 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
             activeEdgeTtsClient = null
             currentClient to currentWorker
         }
+        edgeTtsSpeechQueue?.cancel()
+        edgeTtsSpeechQueue = null
         client?.cancel()
         worker?.interrupt()
         return worker
@@ -1058,6 +1069,51 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
         }
     }
 
+    /**
+     * Start/append/finish/cancel a sentence-streamed Edge utterance. Its bounded native queue
+     * lets the WebView back-pressure the Edge worker without holding the whole LLM reply.
+     */
+    @Command
+    fun edgeSpeechStream(invoke: Invoke) {
+        val args = invoke.parseArgs(EdgeSpeechStreamArgs::class.java)
+        when (args.action.trim().lowercase(Locale.ROOT)) {
+            "start" -> {
+                val text = args.text.trim()
+                if (text.toByteArray(Charsets.UTF_8).size > 64 * 1024) {
+                    invoke.resolve(result(false, "Edge TTS stream text exceeds the safe limit."))
+                    return
+                }
+                val speakArgs = SpeakArgs().apply {
+                    this.text = text
+                    language = args.language
+                    engine = "edge"
+                    voice = args.voice
+                }
+                startEdgeTtsSpeech(speakArgs, text, invoke, streaming = true)
+            }
+            "append" -> {
+                val queue = edgeTtsSpeechQueue
+                if (pcmSpeechEngine != "edge" || queue == null || !edgeTtsConsentGranted || edgeTtsConsentChanging || edgeTtsConsentBlocked) {
+                    invoke.resolve(result(false, "No consented Edge TTS stream is accepting text."))
+                } else if (!queue.offer(args.text)) {
+                    invoke.resolve(result(false, "Edge TTS stream queue is closed or over its safe limit."))
+                } else {
+                    invoke.resolve(result(true, "Edge TTS sentence queued"))
+                }
+            }
+            "finish" -> {
+                val queue = edgeTtsSpeechQueue
+                if (queue == null || !queue.finish())
+                    invoke.resolve(result(false, "Edge TTS stream is not accepting a final signal."))
+                else invoke.resolve(result(true, "Edge TTS stream finished"))
+            }
+            "cancel" -> activity.runOnUiThread {
+                cancelSpeech { invoke.resolve(result(true, "Edge TTS stream cancelled")) }
+            }
+            else -> invoke.resolve(result(false, "Unknown Edge TTS stream action."))
+        }
+    }
+
     /** Create the same bounded 24 kHz PCM player used by Gemini and Edge. Main thread only. */
     private fun createPcmSpeechPlayer(generation: Int, engine: String): PcmSpeechPlayer {
         val session = speechAudioSession ?: SpeechAudioSession(AndroidSpeechAudioBackend(activity)) {
@@ -1089,7 +1145,12 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
     }
 
     /** Edge is online and purpose-consented in JS; native output remains the shared PCM player. */
-    private fun startEdgeTtsSpeech(args: SpeakArgs, text: String, invoke: Invoke) {
+    private fun startEdgeTtsSpeech(
+        args: SpeakArgs,
+        text: String,
+        invoke: Invoke,
+        streaming: Boolean = false,
+    ) {
         activity.runOnUiThread {
             if (voicePluginDestroyed || activity.isFinishing || activity.isDestroyed) {
                 invoke.resolve(result(false, "Edge TTS is unavailable because the app is closing."))
@@ -1099,10 +1160,17 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
                 invoke.resolve(result(false, "Edge TTS requires confirmed secure consent before reply text can be sent."))
                 return@runOnUiThread
             }
+            val input = EdgeTtsSpeechQueue()
+            if (!input.offer(text)) {
+                invoke.resolve(result(false, "Edge TTS stream text is empty or exceeds the safe queue limit."))
+                return@runOnUiThread
+            }
+            if (!streaming) input.finish()
             speechError = null
             speakGeneration++
             cancelEdgeTts()
             val generation = speakGeneration
+            edgeTtsSpeechQueue = input
             pendingSpeak = null
             speaking = false
             pcmSpeechPlayer?.stop()
@@ -1127,7 +1195,7 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
                 invoke.resolve(result(false, message))
                 return@runOnUiThread
             }
-            val worker = Thread({ runEdgeTtsSynthesis(text, voice, player, generation) }, "arvo-edge-tts").apply {
+            val worker = Thread({ runEdgeTtsSynthesis(input, voice, player, generation) }, "arvo-edge-tts").apply {
                 isDaemon = true
             }
             synchronized(edgeTtsLock) { edgeTtsThread = worker }
@@ -1143,30 +1211,39 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
         }
     }
 
-    private fun runEdgeTtsSynthesis(text: String, voice: String, player: PcmSpeechPlayer, generation: Int) {
+    private fun runEdgeTtsSynthesis(
+        input: EdgeTtsSpeechQueue,
+        voice: String,
+        player: PcmSpeechPlayer,
+        generation: Int,
+    ) {
         try {
-            val segments = EdgeTtsText.split(text)
-            if (segments.isEmpty()) throw IllegalArgumentException("Edge TTS text is empty after cleanup.")
             var decodedBytes = 0
-            for (segment in segments) {
+            while (true) {
                 ensureEdgeSpeechCurrent(generation)
-                val client = EdgeTtsWebSocket()
-                if (!registerEdgeTtsClient(client, generation))
-                    throw InterruptedException("Edge TTS was stopped before connecting.")
-                val mp3 = try {
-                    client.synthesize(segment, voice) {
-                        generation == speakGeneration && !voicePluginDestroyed && edgeTtsConsentGranted
+                val text = input.take() ?: break
+                val segments = EdgeTtsText.split(text)
+                if (segments.isEmpty()) continue
+                for (segment in segments) {
+                    ensureEdgeSpeechCurrent(generation)
+                    val client = EdgeTtsWebSocket()
+                    if (!registerEdgeTtsClient(client, generation))
+                        throw InterruptedException("Edge TTS was stopped before connecting.")
+                    val mp3 = try {
+                        client.synthesize(segment, voice) {
+                            generation == speakGeneration && !voicePluginDestroyed && edgeTtsConsentGranted
+                        }
+                    } finally {
+                        clearEdgeTtsClient(client)
+                        client.cancel()
                     }
-                } finally {
-                    clearEdgeTtsClient(client)
-                    client.cancel()
-                }
-                ensureEdgeSpeechCurrent(generation)
-                EdgeMp3Decoder.decode(mp3, {
-                    generation == speakGeneration && !voicePluginDestroyed && edgeTtsConsentGranted
-                }) { pcm ->
-                    enqueueEdgePcm(player, pcm, generation)
-                    decodedBytes += pcm.size
+                    ensureEdgeSpeechCurrent(generation)
+                    EdgeMp3Decoder.decode(mp3, {
+                        generation == speakGeneration && !voicePluginDestroyed && edgeTtsConsentGranted
+                    }) { pcm ->
+                        enqueueEdgePcm(player, pcm, generation)
+                        decodedBytes += pcm.size
+                    }
                 }
             }
             ensureEdgeSpeechCurrent(generation)
@@ -1180,6 +1257,8 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
                         failSpeech("Edge TTS failed: $detail")
                 }
             }
+        } finally {
+            if (edgeTtsSpeechQueue === input) edgeTtsSpeechQueue = null
         }
     }
 

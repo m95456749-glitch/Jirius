@@ -86,6 +86,9 @@ export interface DispatchDeps {
   /** The request's own STOP (ChatRequestContext.signal): model calls made for this
    *  request pass it on, so STOP cancels a call in flight instead of waiting it out. */
   signal?: AbortSignal;
+  /** Optional speech sink for tool-free assistant text deltas; action turns do not stream. */
+  onReplyDelta?: (delta: string) => void;
+  onReplyStreamReset?: () => void;
   /** Asks the user, UP FRONT, to approve a phone task whose goal has an external
    *  side effect (send, share, post, call). It can only be asked before the task
    *  starts: afterwards NEX's UI is behind the app being driven. Without this

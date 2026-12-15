@@ -66,6 +66,7 @@ pub fn init<R: Runtime>() -> TauriPlugin<R> {
             commands::open_system_settings,
             commands::open_accessibility_settings,
             commands::speak,
+            commands::edge_speech_stream,
             commands::set_tts_language,
             commands::begin_pcm_speech,
             commands::write_pcm_speech,

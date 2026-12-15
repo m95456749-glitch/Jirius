@@ -29,9 +29,8 @@ export interface LLMProvider {
   /**
    * One model turn. `tools` is the palette (already in this provider's wire shape
    * via registry.ts). The provider must surface tool calls in `LLMReply.toolCalls`.
-   * No streaming variant, on purpose (2026-11-30): answers come back as a forced `reply`
-   * call, and neither Gemini generateContent nor Groq streams call arguments. See
-   * docs/ARCHITECTURE.md, "Every round that offers tools…".
+   * Tool-free prose can use SSE through ChatOpts.onTextDelta. Tool rounds stay
+   * non-streaming, including forced reply calls; their arguments are never speech.
    */
   chat(messages: ChatMessage[], tools: ToolDeclaration[], opts?: ChatOpts): Promise<LLMReply>;
   /** Where and how to POST one plain (no-tools) call for a route — for the native
@@ -75,6 +74,12 @@ export interface ChatOpts {
   /** Require a function call (Gemini mode ANY, OpenAI-style tool_choice "required") where
    *  the provider documents it; elsewhere the call stays on auto. */
   forceTool?: boolean;
+  /** Plain-text only: emitted after the provider has parsed a text delta. Providers must
+   *  not forward tool arguments through this callback. The brain enables it only when the
+   *  turn is classified safe to run without tools. */
+  onTextDelta?: (delta: string) => void;
+  /** Called when a streamed route fails after emitting partial text, before trying fallback. */
+  onStreamReset?: () => void;
 }
 
 import { GeminiProvider } from "./gemini";

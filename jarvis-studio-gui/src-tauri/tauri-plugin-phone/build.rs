@@ -28,6 +28,7 @@ const COMMANDS: &[&str] = &[
     "open_system_settings",
     "open_accessibility_settings",
     "speak",
+    "edge_speech_stream",
     "set_tts_language",
     "begin_pcm_speech",
     "write_pcm_speech",

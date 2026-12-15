@@ -29,6 +29,7 @@ Allows the NEX brain to drive the phone via the AccessibilityService.
 - `allow-open-system-settings`
 - `allow-open-accessibility-settings`
 - `allow-speak`
+- `allow-edge-speech-stream`
 - `allow-set-tts-language`
 - `allow-begin-pcm-speech`
 - `allow-write-pcm-speech`
@@ -1679,6 +1680,32 @@ Enables the show_stop_overlay command without any pre-configured scope.
 <td>
 
 Denies the show_stop_overlay command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`phone:allow-edge-speech-stream`
+
+</td>
+<td>
+
+Enables the edge_speech_stream command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`phone:deny-edge-speech-stream`
+
+</td>
+<td>
+
+Denies the edge_speech_stream command without any pre-configured scope.
 
 </td>
 </tr>

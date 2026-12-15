@@ -55,8 +55,21 @@ export interface SpeechOptions {
   voice?: "fa-IR-DilaraNeural" | "fa-IR-FaridNeural" | "en-US-EmmaMultilingualNeural";
 }
 
+export interface SpeechTextStream {
+  /** Buffer speculative text locally; never sends text to the native service. */
+  push(delta: string): boolean;
+  /** Discard buffered speculative text after a failed route or recheck. */
+  reset(): void;
+  /** Authorize sentence synthesis of the final displayed, reviewed answer only. */
+  finish(finalText: string): Promise<void>;
+  /** Cancel queued synthesis and playback immediately. */
+  cancel(): Promise<void>;
+}
+
 export interface TextToSpeech {
   speak(text: string, options?: SpeechOptions): Promise<void>;
+  /** Available for the separately-consented Edge route on Android. */
+  beginStream(options: SpeechOptions, signal?: AbortSignal): Promise<SpeechTextStream | null>;
   stop(): Promise<void>;
 }
 

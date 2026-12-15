@@ -720,6 +720,18 @@ pub struct SpeakRequest {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EdgeSpeechStreamRequest {
+    pub action: String,
+    #[serde(default)]
+    pub text: String,
+    #[serde(default)]
+    pub language: String,
+    #[serde(default)]
+    pub voice: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TtsLanguageRequest {
     pub language: String,
 }

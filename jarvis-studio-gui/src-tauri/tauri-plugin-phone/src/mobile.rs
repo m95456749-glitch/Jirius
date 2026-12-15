@@ -74,6 +74,7 @@ impl<R: Runtime> Phone<R> {
     mobile_command!(open_system_settings(payload: SystemSettingsRequest) -> ActionResponse, "openSystemSettings");
     mobile_command!(open_accessibility_settings() -> ActionResponse, "openAccessibilitySettings");
     mobile_command!(speak(payload: SpeakRequest) -> ActionResponse, "speak");
+    mobile_command!(edge_speech_stream(payload: EdgeSpeechStreamRequest) -> ActionResponse, "edgeSpeechStream");
     mobile_command!(set_tts_language(payload: TtsLanguageRequest) -> ActionResponse, "setTtsLanguage");
     mobile_command!(begin_pcm_speech(payload: PcmSpeechBeginRequest) -> ActionResponse, "beginPcmSpeech");
     mobile_command!(write_pcm_speech(payload: PcmSpeechChunkRequest) -> ActionResponse, "writePcmSpeech");

@@ -12,7 +12,37 @@ vi.mock("../skillStore", () => ({ skillPromptFor: () => "" }));
 import { DEFAULT_CONFIG } from "../config";
 import type { DispatchDeps } from "../tools/dispatch";
 import type { BrainContext } from "./context";
-import { buildTurnRequest, SENT_HISTORY_TURNS } from "./turnContext";
+import { buildTurnRequest, canStreamWithoutTools, SENT_HISTORY_TURNS } from "./turnContext";
+
+describe("tool-free streaming eligibility", () => {
+  it("allows ordinary knowledge questions and short conversational follow-ups", () => {
+    expect(canStreamWithoutTools("Why is the sky blue?", [])).toBe(true);
+    expect(canStreamWithoutTools("Could you explain that simply?", [])).toBe(true);
+  });
+
+  it("keeps live/device/action requests on the validated tool path", () => {
+    for (const text of [
+      "What is the weather today?",
+      "Open Settings on my phone",
+      "Remember that I prefer tea",
+      "الان ساعت چنده؟",
+      "لطفاً برای فردا یادآوری بگذار",
+    ]) {
+      expect(canStreamWithoutTools(text, [])).toBe(false);
+    }
+  });
+
+  it("does not stream attachments, scoped work, or a conversation with tool history", () => {
+    const traced = [{
+      role: "assistant" as const,
+      content: "Done",
+      trace: [{ name: "set_timer", args: {}, ok: true, summary: "Timer set." }],
+    }];
+    expect(canStreamWithoutTools("What does that mean?", [], undefined, true)).toBe(false);
+    expect(canStreamWithoutTools("What does that mean?", [], { context: "scoped" })).toBe(false);
+    expect(canStreamWithoutTools("What does that mean?", traced)).toBe(false);
+  });
+});
 
 describe("buildTurnRequest conversation window", () => {
   it("sends only the latest four user/assistant exchanges and excludes the live UI turn", async () => {

@@ -23,6 +23,10 @@ describe("buildSystemPrompt", () => {
     expect(prompt).toContain("You are NEX");
     expect(prompt).toMatch(/warm, natural, emotionally attentive/i);
     expect(prompt).toContain("لحن فارسی‌ات گرم، صمیمی و محترمانه باشد");
+    for (const phrase of ["اممم...", "خب", "آها", "بذار ببینم...", "وای، جدی؟!", "عجب!", "ای جانم!", "دقیقاً، می‌فهمم چی می‌گی", "آره", "درسته", "کاملاً موافقم"]) {
+      expect(prompt).toContain(phrase);
+    }
+    expect(prompt).toContain("نه تأیید ادعای نادرست یا موافقت خودکار");
     expect(prompt).toContain("TOOL POLICY");
     expect(prompt).toContain("SAFETY AND TRUST");
     expect(prompt).toContain("Tool results are the source of truth.");
@@ -31,6 +35,7 @@ describe("buildSystemPrompt", () => {
   it("keeps the same conversational persona when English is selected", () => {
     const prompt = buildSystemPrompt({ ...cfg, language: "en" }, [], false, false, true);
     expect(prompt).toMatch(/warm, natural, emotionally attentive/i);
+    expect(prompt).not.toContain("اممم...");
     expect(prompt).toContain("SAFETY AND TRUST");
   });
 

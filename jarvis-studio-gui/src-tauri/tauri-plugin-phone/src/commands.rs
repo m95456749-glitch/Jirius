@@ -119,6 +119,7 @@ phone_command!(read_clipboard() -> ActionResponse);
 phone_command!(open_system_settings(target: String) -> ActionResponse, SystemSettingsRequest);
 phone_command!(open_accessibility_settings() -> ActionResponse);
 phone_command!(speak(text: String, language: Option<String>, engine: Option<String>, voice: Option<String>) -> ActionResponse, SpeakRequest);
+phone_command!(edge_speech_stream(action: String, text: String, language: String, voice: String) -> ActionResponse, EdgeSpeechStreamRequest);
 phone_command!(set_tts_language(language: String) -> ActionResponse, TtsLanguageRequest);
 phone_command!(begin_pcm_speech(language: String) -> ActionResponse, PcmSpeechBeginRequest);
 phone_command!(write_pcm_speech(audio_base64: String) -> ActionResponse, PcmSpeechChunkRequest);

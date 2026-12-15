@@ -93,6 +93,7 @@ export function useChatTurns({
         photo,
       );
       let spoken;
+      let approvedReply;
       const request = { ...chat.request, signal: stop.signal };
       try {
         // The user may stop while beginChat persists the user message. Do not
@@ -106,7 +107,12 @@ export function useChatTurns({
               display,
               photo ? [photo.slice(photo.indexOf(",") + 1)] : undefined,
               storedRef.current.agentMode === true && !display ? activeAgentRef.current : "auto",
-              { ...request, ...(voice ? { spoken: true } : {}), ...(file ? { file } : {}) },
+              { ...request,
+                ...(!mutedRef.current && storedRef.current.tts === "edge" ? {
+                  onReplyDelta: () => {}, // SSE stays speculative until turn approval.
+                  onReplyApproved: (text) => { approvedReply = text; },
+                } : {}),
+                ...(voice ? { spoken: true } : {}), ...(file ? { file } : {}) },
             );
         const out = await settleOrStop(work, stop.signal);
         if (out.stopped) work.catch(() => {}); // still winding down; its answer is dropped
@@ -116,7 +122,6 @@ export function useChatTurns({
         spoken = stop.signal.aborted ? "Stopped." : publicChatError(err);
         await chat.finish(spoken);
       }
-      if (turnAbortRef.current === stop) turnAbortRef.current = null;
       const answeredAt = Date.now();
       // A stopped turn is not read out: STOP means quiet.
       const speaks = !mutedRef.current && Boolean(spoken) && !stop.signal.aborted;
@@ -128,12 +133,30 @@ export function useChatTurns({
         if (speaks) {
           setStatus("speaking");
           const speechConfig = storedRef.current;
-          speech = webSpeechTTS.speak(spoken, {
+          const speechOptions = {
             engine: speechConfig.tts === "gemini" || speechConfig.tts === "edge" ? speechConfig.tts : "android",
             apiKey: speechConfig.geminiKey,
             language: speechConfig.language === "en" ? "en" : "fa",
             voice: speechConfig.ttsVoice,
-          });
+          };
+          speech = (async () => {
+            const stream = approvedReply === spoken
+              ? await webSpeechTTS.beginStream(speechOptions, stop.signal)
+              : null;
+            if (stop.signal.aborted || mutedRef.current) {
+              await stream?.cancel();
+              return;
+            }
+            if (!stream) return webSpeechTTS.speak(spoken, speechOptions);
+            try {
+              await stream.finish(spoken);
+            } catch (error) {
+              await stream.cancel();
+              if (stop.signal.aborted) return;
+              // Existing speak owns consent-aware local fallback.
+              return webSpeechTTS.speak(spoken, speechOptions);
+            }
+          })();
         }
         try {
           // The request's own journal run carries its model/tool/review split.
@@ -156,6 +179,7 @@ export function useChatTurns({
           pushWarning("Speech playback failed: " + (error?.message || error));
         }
       } finally {
+        if (turnAbortRef.current === stop) turnAbortRef.current = null;
         busyRef.current = false;
         setStatus("idle");
       }

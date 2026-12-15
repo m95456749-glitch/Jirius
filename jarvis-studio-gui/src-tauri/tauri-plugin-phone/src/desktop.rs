@@ -94,6 +94,7 @@ impl<R: Runtime> Phone<R> {
     unavailable_command!(open_system_settings(SystemSettingsRequest));
     unavailable_command!(open_accessibility_settings());
     unavailable_command!(speak(SpeakRequest));
+    unavailable_command!(edge_speech_stream(EdgeSpeechStreamRequest));
     unavailable_command!(set_tts_language(TtsLanguageRequest));
     unavailable_command!(begin_pcm_speech(PcmSpeechBeginRequest));
     unavailable_command!(write_pcm_speech(PcmSpeechChunkRequest));
