@@ -1,0 +1,38 @@
+name: Inspect Kotlin build failure
+on:
+  push:
+    branches: ["arena/758b37b1-jirius"]
+    paths: [".github/workflows/inspect-kotlin-failure.yml"]
+  workflow_run:
+    workflows: ["Build APK"]
+    types: [completed]
+    branches: ["arena/758b37b1-jirius"]
+permissions:
+  actions: read
+  contents: read
+jobs:
+  inspect:
+    if: github.event_name == 'push' || github.event.workflow_run.conclusion == 'failure'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Inspect latest failed build diagnostics
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          run=$(gh run list --workflow build-apk.yml --branch arena/758b37b1-jirius --status failure --limit 1 --json databaseId --jq '.[0].databaseId')
+          test -n "$run"
+          gh run download "$run" -n arvo-build-diagnostics -D "$RUNNER_TEMP/diagnostics"
+          python3 - "$RUNNER_TEMP/diagnostics" <<'PY'
+          import sys
+          from pathlib import Path
+          root = Path(sys.argv[1])
+          for file in root.rglob('kotlin-tests.log'):
+              lines = file.read_text().splitlines()
+              for i, line in enumerate(lines):
+                  if 'FAILED' in line or 'AssertionError' in line or 'expected:' in line:
+                      detail = ' | '.join(lines[max(0,i-1):i+5])[:3000]
+                      print('::notice::KOTLIN_DIAGNOSTIC=' + detail.replace('%','%25').replace('\r','%0D').replace('\n','%0A'))
+          PY
