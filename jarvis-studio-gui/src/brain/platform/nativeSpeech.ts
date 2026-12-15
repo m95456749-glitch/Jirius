@@ -99,8 +99,10 @@ export class NativeMicRecorder {
   }
   async stop(): Promise<Blob> {
     this.stopRequested = true;
-    if (this.id && !this.final) await call("stop", this.id);
-    try { return Object.assign(new Blob(["native"]), { nativeTranscript: await this.result || "" }); }
+    try {
+      if (this.id && !this.final) await call("stop", this.id);
+      return Object.assign(new Blob(["native"]), { nativeTranscript: await this.result || "" });
+    }
     catch (error) { return Object.assign(new Blob(["native"]), { nativeError: error }); }
   }
   cancel() { this.onEnd = undefined; this.abort?.abort(); }

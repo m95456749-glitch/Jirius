@@ -62,6 +62,15 @@ vi.mock("../../brain/platform/stt", async (actual) => ({
   },
 }));
 
+vi.mock("../../brain/platform/nativeSpeech", () => ({
+  NativeMicRecorder: class {
+    async start() { mic.starts++; mic.native = true; }
+    onSpeechEnd(done) { mic.done = done; }
+    async stop() { return Object.assign(new Blob(["native"]), { nativeTranscript: heard }); }
+    cancel() { mic.cancelled = true; }
+  },
+}));
+
 const { ensureMicrophonePermission } = await import("../../brain/platform");
 const { transcribe } = await import("../../brain/platform/stt");
 const { transcribeVoskOffline, releaseVoskOffline } = await import("../../brain/platform/voskOffline");
@@ -580,4 +589,19 @@ it("unlocks capture after a Groq 403 without replacing the Persian banner or sen
   expect(props.sendMessage).not.toHaveBeenCalled();
   await act(async () => voice.startContinuousVoice());
   expect(mic.starts).toBe(2);
+});
+
+it("uses the native recognizer without API credentials and never uploads its final text", async () => {
+  const { requireCloudAudioReady } = await import("../../brain/platform/cloudAudioConsent");
+  vi.mocked(requireCloudAudioReady).mockResolvedValue("android");
+  try {
+    props.stored = { language: "fa" };
+    await act(async () => renderer.update(createElement(App, props)));
+    await act(async () => voice.startListen({ autoSend: true }));
+    expect(mic.native).toBe(true);
+    heard = "چراغ را روشن کن";
+    await speakerStops();
+    expect(props.sendMessage).toHaveBeenCalledWith("چراغ را روشن کن");
+    expect(transcribe).not.toHaveBeenCalled();
+  } finally { vi.mocked(requireCloudAudioReady).mockResolvedValue("groq"); }
 });
