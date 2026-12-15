@@ -2,6 +2,14 @@ import { describe, expect, it } from "vitest";
 import { persianToEnglishCommand } from "./persianCommands";
 
 describe("persianToEnglishCommand", () => {
+  it("normalizes everyday spoken device and app commands without a model round", () => {
+    expect(persianToEnglishCommand("چراغ‌قوه رو روشن کن")).toBe("turn on the flashlight");
+    expect(persianToEnglishCommand("صدا رو کم کن")).toBe("turn the volume down");
+    expect(persianToEnglishCommand("صدا رو زیاد کن")).toBe("turn the volume up");
+    expect(persianToEnglishCommand("برنامه تلگرام رو باز کن")).toBe("open telegram");
+    expect(persianToEnglishCommand("چراغ رو روشن نکن")).toBe("چراغ رو روشن نکن");
+  });
+
   it("translates the everyday Persian commands", () => {
     expect(persianToEnglishCommand("چراغ را روشن کن")).toBe("turn on the flashlight");
     expect(persianToEnglishCommand("چراغ خاموش")).toBe("turn off the flashlight");

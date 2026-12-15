@@ -27,6 +27,10 @@ describe("buildSystemPrompt", () => {
       expect(prompt).toContain(phrase);
     }
     expect(prompt).toContain("نه تأیید ادعای نادرست یا موافقت خودکار");
+    expect(prompt).toContain("مشاور تیزبین");
+    expect(prompt).toContain("عمق را با دقت و بینش نشان بده");
+    expect(prompt).toContain("Use open_application");
+    expect(prompt).toContain("volume_up/volume_down");
     expect(prompt).toContain("TOOL POLICY");
     expect(prompt).toContain("SAFETY AND TRUST");
     expect(prompt).toContain("Tool results are the source of truth.");

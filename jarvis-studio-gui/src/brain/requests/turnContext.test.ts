@@ -22,6 +22,10 @@ describe("tool-free streaming eligibility", () => {
 
   it("keeps live/device/action requests on the validated tool path", () => {
     for (const text of [
+      "چراغ‌قوه رو روشن کن",
+      "صدا رو کم کن",
+      "صدا رو زیاد کن",
+      "برنامه تلگرام رو باز کن",
       "What is the weather today?",
       "Open Settings on my phone",
       "Remember that I prefer tea",

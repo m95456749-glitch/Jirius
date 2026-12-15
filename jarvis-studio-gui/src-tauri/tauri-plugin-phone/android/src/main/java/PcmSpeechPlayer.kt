@@ -65,6 +65,23 @@ internal class PcmSpeechPlayer(
         return true
     }
 
+    /** Bounded look-ahead for native synthesis. Do not wait for each AudioTrack write:
+     * the next sentence may synthesize while already queued PCM is being played. */
+    @Throws(InterruptedException::class)
+    fun enqueueBlocking(bytes: ByteArray, timeoutMs: Long = 30_000): Boolean {
+        if (bytes.isEmpty() || bytes.size % 2 != 0 || bytes.size > MAX_QUEUED_BYTES) return false
+        val deadline = System.nanoTime() + timeoutMs * 1_000_000L
+        synchronized(lock) {
+            while (!stopped && accepting && queuedBytes + bytes.size > MAX_QUEUED_BYTES) {
+                val remaining = deadline - System.nanoTime()
+                if (remaining <= 0) return false
+                lock.wait(maxOf(1L, remaining / 1_000_000L))
+            }
+            if (stopped || !accepting) return false
+            return enqueue(bytes) { _, _ -> }
+        }
+    }
+
     /** No more chunks will arrive; completion fires after the last frame is audible. */
     fun finish(): Boolean {
         synchronized(lock) {
@@ -159,8 +176,10 @@ internal class PcmSpeechPlayer(
             if (!currentCallbackDone) current?.let { safeWritten(it, false, "PCM playback was stopped.") }
             val pending = mutableListOf<Chunk>()
             synchronized(lock) {
+                accepting = false
                 while (queue.isNotEmpty()) pending += queue.removeFirst()
                 queuedBytes = 0
+                lock.notifyAll()
             }
             pending.forEach { safeWritten(it, false, failure ?: "PCM playback ended before this chunk was written.") }
             try { sink.release() } catch (_: Throwable) { }

@@ -15,17 +15,30 @@ internal object EdgeTtsText {
         if (clean.isEmpty()) return emptyList()
 
         val chunks = mutableListOf<String>()
-        // End each request at a sentence/clause boundary so the first Edge response can
-        // enter PCM playback while later clauses are still being synthesized. Newlines and
-        // commas are intentional boundaries too: they are frequent in spoken Persian.
+        // Keep short comma-led conversational phrases in the same synthesis call.
+        // The JS sentence buffer follows the same rule; native speak() must too.
         val sentences = Regex("(?<=[.!?؟۔;؛,،])(?:[ \\t]+|\\n+)|\\n+").split(clean)
+        var pending = ""
         for (sentence in sentences) {
-            val part = sentence.trim()
+            val part = listOf(pending, sentence.trim()).filter { it.isNotEmpty() }.joinToString(" ")
+            pending = ""
             if (part.isEmpty()) continue
-            if (escapedByteLength(part) <= MAX_ESCAPED_TEXT_BYTES) chunks += part
-            else appendBoundedWords(part, chunks).takeIf(String::isNotEmpty)?.let(chunks::add)
+            if ((part.endsWith(",") || part.endsWith("،")) && wordCount(part) < 4) {
+                pending = part
+                continue
+            }
+            appendBounded(part, chunks)
         }
+        if (pending.isNotEmpty()) appendBounded(pending, chunks)
         return chunks
+    }
+
+    private fun wordCount(text: String): Int =
+        Regex("[\\p{L}\\p{N}]+(?:\u200C[\\p{L}\\p{N}]+)*").findAll(text).count()
+
+    private fun appendBounded(text: String, chunks: MutableList<String>) {
+        if (escapedByteLength(text) <= MAX_ESCAPED_TEXT_BYTES) chunks += text
+        else appendBoundedWords(text, chunks).takeIf(String::isNotEmpty)?.let(chunks::add)
     }
 
     /** XML 1.0 escaping, applied only when constructing SSML. */

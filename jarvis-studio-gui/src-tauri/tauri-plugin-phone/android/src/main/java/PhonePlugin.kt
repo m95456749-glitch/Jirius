@@ -1262,7 +1262,8 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
         }
     }
 
-    /** One 250 ms PCM batch at a time; the AudioTrack acknowledgement is back-pressure. */
+    /** Keep the same AudioTrack playing across sentences. A bounded PCM look-ahead
+     * permits next-sentence network work before the previous audio drains. */
     private fun enqueueEdgePcm(player: PcmSpeechPlayer, pcm: ByteArray, generation: Int) {
         if (pcm.isEmpty()) return
         if (pcm.size % 2 != 0) throw IllegalStateException("Edge TTS returned an incomplete PCM frame.")
@@ -1270,20 +1271,8 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
         while (offset < pcm.size) {
             ensureEdgeSpeechCurrent(generation)
             val length = minOf(12_000, pcm.size - offset)
-            val chunk = pcm.copyOfRange(offset, offset + length)
-            val accepted = CountDownLatch(1)
-            var written = false
-            var failure: String? = null
-            if (!player.enqueue(chunk) { ok, message ->
-                    written = ok
-                    failure = message
-                    accepted.countDown()
-                }) {
-                throw IllegalStateException("Android PCM playback could not accept Edge TTS audio.")
-            }
-            if (!accepted.await(30, TimeUnit.SECONDS))
+            if (!player.enqueueBlocking(pcm.copyOfRange(offset, offset + length)))
                 throw IllegalStateException("Android PCM playback stopped accepting Edge TTS audio.")
-            if (!written) throw IllegalStateException(failure ?: "Android PCM playback stopped.")
             offset += length
         }
     }

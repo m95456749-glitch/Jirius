@@ -115,4 +115,39 @@ class PcmSpeechPlayerTest {
         assertFalse(accepted)
         assertTrue(sink.released)
     }
+    @Test
+    fun `native lookahead queues next audio without waiting for prior AudioTrack write`() {
+        val sink = BlockingSink()
+        val player = PcmSpeechPlayer(sink) { }
+        assertTrue(player.start())
+        try {
+            assertTrue(player.enqueueBlocking(byteArrayOf(1, 0)))
+            assertTrue(sink.entered.await(1, TimeUnit.SECONDS))
+            // Sink is still blocked: the next producer chunk must nevertheless queue.
+            assertTrue(player.enqueueBlocking(byteArrayOf(2, 0), 100))
+            assertFalse(player.enqueueBlocking(byteArrayOf(1), 100))
+        } finally { player.stop() }
+        assertTrue(player.awaitStopped(1_000))
+    }
+
+    @Test
+    fun `full native lookahead times out and stop unblocks the producer`() {
+        val sink = BlockingSink()
+        val player = PcmSpeechPlayer(sink) { }
+        assertTrue(player.start())
+        assertTrue(player.enqueueBlocking(ByteArray(512 * 1024)))
+        assertTrue(sink.entered.await(1, TimeUnit.SECONDS))
+        assertFalse(player.enqueueBlocking(byteArrayOf(1, 0), 10))
+        val exited = CountDownLatch(1)
+        val producer = Thread {
+            try { assertFalse(player.enqueueBlocking(byteArrayOf(1, 0))) }
+            finally { exited.countDown() }
+        }
+        producer.start()
+        player.stop()
+        assertTrue(exited.await(1, TimeUnit.SECONDS))
+        producer.join(1_000)
+        assertTrue(player.awaitStopped(1_000))
+    }
+
 }

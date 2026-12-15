@@ -5,9 +5,9 @@
 - Persian system persona uses warm conversational phrasing, occasional contextual fillers and backchannels, without automatic agreement, fake action confirmations or internal reasoning.
 - SSE is restricted to eligible tool-free turns. Hedge requests keep speculative text private; only the winning route publishes its complete response. EOF without a successful provider finish is not a completed answer. Output-limit answers are rejected by the chat model step.
 - Audible synthesis starts only after turn checks/review and history persistence, and after the UI displays the same approved answer. This deliberately does **not** play a speculative first sentence while the model is still generating.
-- Whole-document speech sanitization runs before sentence segmentation so fenced code cannot leak through line-by-line sanitization. Markdown decoration, emoji and formatting tags are removed; Persian U+200C half-spaces are preserved and normalized. Persian comma is a clause boundary.
+- Whole-document speech sanitization runs before sentence segmentation so fenced code cannot leak through line-by-line sanitization. Markdown decoration, emoji and formatting tags are removed; Persian U+200C half-spaces are preserved and normalized. Comma clauses shorter than four words are merged with following prose in both JS and native splitters; Persian half-spaces count as part of a word.
 - Edge still requires separate secure consent. Without consent, the existing local fallback remains. Revocation aborts active speech. Dilara/Farid selection is passed to native synthesis.
-- Native text queue is bounded to 64 KiB accepted UTF-8 per utterance; PCM queue is bounded to 512 KiB. There is one Edge synthesis worker and one PCM playback worker, not one thread per sentence. Blocking queue waits and acknowledged PCM writes avoid busy loops and unbounded prefetch. Cancellation clears queued text, interrupts synthesis, and uses existing player/worker cleanup.
+- Native text queue is bounded to 64 KiB accepted UTF-8 per utterance; PCM queue is bounded to 512 KiB. There is one Edge synthesis worker and one PCM playback worker, not one thread per sentence. Blocking capacity waits avoid busy loops and unbounded prefetch. Native Edge synthesis may queue up to the existing PCM limit without waiting for every AudioTrack write, allowing synthesis to overlap playback on the same track. Cancellation clears queued text, interrupts synthesis, and uses existing player/worker cleanup.
 
 ## Reproducible JavaScript checks
 
@@ -20,9 +20,9 @@ npm run test:contracts
 git diff --check
 ```
 
-`test:audio` runs core-independent audio/privacy/persona/transport suites without the Rust/WASM setup. It does not replace the default full test suite or Android build. Current focused result: 64 tests passed; contract result: 10 golden fixtures passed.
+`test:audio` runs core-independent audio/privacy/persona/transport suites without the Rust/WASM setup. It does not replace the default full test suite or Android build. Current focused result: 70 tests passed; contract result: 10 golden fixtures passed.
 
-The Kotlin Edge protocol, queue and PCM test sources were also compiled and executed with a standalone Kotlin assertion runner: 11 tests passed. This is not a Gradle/JUnit Android integration build. The previous Gradle attempt could not download its distribution in this environment; full Android compilation remains a CI requirement.
+The Kotlin Edge protocol, queue and PCM test sources were also compiled and executed with a standalone Kotlin assertion runner: 14 tests passed. This is not a Gradle/JUnit Android integration build. The previous Gradle attempt could not download its distribution in this environment; full Android compilation remains a CI requirement.
 
 ## Device validation still required before release
 

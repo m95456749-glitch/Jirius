@@ -50,7 +50,7 @@ class EdgeTtsProtocolTest {
     @Test
     fun sentencesCommasAndNewlinesAreIndependentSpeechChunks() {
         assertEquals(
-            listOf("First.", "Second?", "Third,", "fourth", "سلام!"),
+            listOf("First.", "Second?", "Third, fourth", "سلام!"),
             EdgeTtsText.split("First. Second? Third, fourth\nسلام!"),
         )
     }
@@ -93,6 +93,15 @@ class EdgeTtsProtocolTest {
         assertTrue(cancelled.await(1, java.util.concurrent.TimeUnit.SECONDS))
         worker.join(1000)
         assertFalse(queue.offer("late"))
+    }
+
+    @Test
+    fun shortCommaClausesStayInOneSynthesisRequest() {
+        assertEquals(listOf("مرسی، تو چه خبر؟"), EdgeTtsText.split("مرسی، تو چه خبر؟"))
+        assertEquals(listOf("Thanks, how are you?"), EdgeTtsText.split("Thanks, how are you?"))
+        assertEquals(listOf("این یک مثال است،", "بله."), EdgeTtsText.split("این یک مثال است، بله."))
+        assertEquals(listOf("خب،"), EdgeTtsText.split("خب،"))
+        assertEquals(listOf("می‌شود، درست است؟"), EdgeTtsText.split("می‌شود، درست است؟"))
     }
 
 }
