@@ -96,6 +96,15 @@ class WakePreRollTest {
         assertTrue(capture.speech)
     }
 
+    @Test fun aShortWordImmediatelyAfterAcknowledgementIsNotMistakenForWakeTail() {
+        val capture = CommandCapture(ShortArray(0), 16_000)
+        assertFalse(capture.add(ShortArray(1280), true, maskPlayback = true))
+        repeat(2) { assertFalse(capture.add(ShortArray(1280) { 42 }, true)) }
+        assertTrue(capture.speech)
+        repeat(8) { assertFalse(capture.add(ShortArray(1280), false)) }
+        assertTrue(capture.add(ShortArray(1280), false))
+    }
+
     @Test fun lateCommandStillEndsAfter700msSilence() {
         val (end, capture) = run(".".repeat(65) + "LLLLLL" + ".".repeat(20))
         assertTrue(capture.speech)

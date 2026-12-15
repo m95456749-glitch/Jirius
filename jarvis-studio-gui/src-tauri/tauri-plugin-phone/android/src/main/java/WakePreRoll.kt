@@ -56,7 +56,8 @@ class CommandCapture(seed: ShortArray, private val sampleRate: Int) {
 
     private val buf = ShortArray(seed.size + (sampleRate * MAX_MS / 1000).toInt()).also { seed.copyInto(it) }
     private var size = seed.size
-    private var afterWake = 0L // samples since the wake
+    private var playbackMasked = false
+    private var afterWake = 0L // user-capture samples, excluding acknowledgement
     private var run = 0 // consecutive loud chunks
     private var lastLoudMs = 0L
 
@@ -67,14 +68,17 @@ class CommandCapture(seed: ShortArray, private val sampleRate: Int) {
     /** Add the next chunk; true once the command is over. */
     fun add(chunk: ShortArray, loud: Boolean, maskPlayback: Boolean = false): Boolean {
         // Playback never consumes the user's listen budget or enters the ASR clip.
-        if (maskPlayback) return false
+        if (maskPlayback) {
+            playbackMasked = true
+            return false
+        }
         val n = minOf(chunk.size, buf.size - size)
         chunk.copyInto(buf, size, 0, n)
         size += n
         afterWake += chunk.size
         val ms = afterWake * 1000 / sampleRate
         run = if (loud) run + 1 else 0
-        if (run >= MIN_RUN_CHUNKS && ms > GRACE_MS) {
+        if (run >= MIN_RUN_CHUNKS && (playbackMasked || ms > GRACE_MS)) {
             lastLoudMs = ms
             speech = true
         }
