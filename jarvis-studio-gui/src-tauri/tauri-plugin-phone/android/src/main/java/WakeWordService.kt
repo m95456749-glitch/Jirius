@@ -186,48 +186,7 @@ class WakeWordService : Service() {
             context.stopService(Intent(context, WakeWordService::class.java))
         }
 
-        /**
-         * Instant beep + haptic buzz the MOMENT "Hey Nex" is detected — before
-         * command capture even starts. openWakeWord's own audio-buffering (mel-
-         * spectrogram context window) is an inherent ~1s+ of the perceived wake delay
-         * that isn't fixable at the JS/native-glue layer (measured: our poll-based
-         * reaction is already ~125-130ms, right at the poll-interval floor). A cheap,
-         * proven mitigation for that dead-silence stretch — the same trick voice
-         * assistants use — is to acknowledge the instant detection fires, so it FEELS
-         * responsive even though the underlying model latency is unchanged. Both calls
-         * are fire-and-forget and swallow errors: a missing vibrator/audio route on some
-         * device must never block or crash the detection path.
-         */
-        fun playWakeCue(context: Context) {
-            try {
-                val tg = android.media.ToneGenerator(
-                    android.media.AudioManager.STREAM_NOTIFICATION,
-                    70, // quiet — an acknowledgement, not an alert
-                )
-                tg.startTone(android.media.ToneGenerator.TONE_PROP_BEEP, 90)
-                android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
-                    try { tg.release() } catch (_: Exception) {}
-                }, 200)
-            } catch (_: Exception) {
-            }
-            try {
-                val vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                    val vm = context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE)
-                        as android.os.VibratorManager
-                    vm.defaultVibrator
-                } else {
-                    @Suppress("DEPRECATION")
-                    context.getSystemService(Context.VIBRATOR_SERVICE) as android.os.Vibrator
-                }
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    vibrator.vibrate(android.os.VibrationEffect.createOneShot(35, 120))
-                } else {
-                    @Suppress("DEPRECATION")
-                    vibrator.vibrate(35)
-                }
-            } catch (_: Exception) {
-            }
-        }
+
     }
 
     // A microphone FGS does not itself keep the CPU awake when the display sleeps.
@@ -322,7 +281,7 @@ class WakeWordService : Service() {
         super.onCreate()
         instance = this
         createChannel()
-        acknowledgement = WakeAcknowledgement(applicationContext)
+        acknowledgement = WakeAcknowledgement(applicationContext, R.raw.janam)
     }
 
     private fun newManager() = WakeWordManager(
@@ -331,7 +290,9 @@ class WakeWordService : Service() {
         onDetected = { _ ->
             val seq = wakeSeq.incrementAndGet()
             pendingWakeSeq.set(seq)
-            if (acknowledgement?.play() != true) playWakeCue(applicationContext)
+            // Native-only raw resource. Failure is silent + logged, NEVER System TTS.
+            if (acknowledgement?.play() != true)
+                android.util.Log.w(TAG, "Dilara raw acknowledgement could not play; no voice fallback")
             publishWakeEntry()
             AssistInbox.surfaceForWake(applicationContext)
             // If Android/keyguard prevents automatic surfacing, keep a user-tappable

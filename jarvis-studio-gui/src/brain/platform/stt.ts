@@ -5,7 +5,7 @@
  * configured credentials, network access and any applicable quota or billing.
  */
 
-import { platformFetch, withRetry } from "../tools/httpClient";
+import { platformFetch, singleAttemptFetch, withRetry } from "../tools/httpClient";
 import { bytesToBase64 } from "../tools/base64";
 import {
   requireCloudAudioConsent,
@@ -261,37 +261,74 @@ export async function transcribeWithGroq(
   language: AppLanguage = DEFAULT_LANGUAGE,
   signal?: AbortSignal,
 ): Promise<string> {
-  return withCloudAudioAuthorization("groq", signal, async (uploadSignal) => {
+  const controller = new AbortController();
+  const connectionMessage = "ارور ۴۰۳: لطفاً اتصال فیلترشکن به سرور Groq را بررسی کنید";
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let form: FormData | null = null;
+  let settled = false;
+  let rejectCancellation: (error: Error) => void = () => {};
+  const cancellation = new Promise<never>((_, reject) => { rejectCancellation = reject; });
+  const cancel = () => {
+    controller.abort();
+    rejectCancellation(new DOMException("Cancelled", "AbortError"));
+  };
+  signal?.addEventListener("abort", cancel, { once: true });
+  if (signal?.aborted) cancel();
+  const deadline = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      // Reject the deadline first so transports reporting AbortError do not hide it.
+      reject(new Error("مهلت ۴ ثانیه‌ای ارسال صوت به Groq تمام شد؛ اتصال فیلترشکن را بررسی کنید."));
+      controller.abort();
+    }, 4_000);
+  });
+  const work = withCloudAudioAuthorization("groq", controller.signal, async (uploadSignal) => {
+    if (settled || uploadSignal.aborted) throw new DOMException("Cancelled", "AbortError");
     const type = blob.type || "";
     const ext = type.includes("wav") ? "wav" : type.includes("mp4") ? "m4a" : "webm";
-    const form = new FormData();
+    form = new FormData();
     form.append("file", blob, `speech.${ext}`);
     form.append("model", WHISPER_MODEL);
     form.append("response_format", "json");
     form.append("language", whisperLanguageCode(language));
     form.append("temperature", "0");
     if (prompt) form.append("prompt", prompt);
-
-    const res = await withRetry(
-      async () => {
-        await requireCloudAudioConsent("groq");
-        if (uploadSignal.aborted) throw new DOMException("Cancelled", "AbortError");
-        return platformFetch()(GROQ_STT_URL, {
-          method: "POST",
-          headers: { Authorization: `Bearer ${groqKey}` },
-          body: form,
-          signal: uploadSignal,
-        });
-      },
-      1200,
-      uploadSignal,
-    );
+    await requireCloudAudioConsent("groq");
+    if (settled || uploadSignal.aborted) throw new DOMException("Cancelled", "AbortError");
+    let res: Response;
+    try {
+      res = await singleAttemptFetch(GROQ_STT_URL, {
+        method: "POST",
+        // Let FormData generate multipart/form-data INCLUDING its boundary.
+        // Native HTTP can set UA; browser transport removes this forbidden header.
+        headers: { Authorization: `Bearer ${groqKey}`, Accept: "application/json", "User-Agent": "NEX/3.1 (Android; Groq STT)" },
+        body: form,
+        signal: uploadSignal,
+      });
+    } catch (error) {
+      if (uploadSignal.aborted) throw new DOMException("Cancelled", "AbortError");
+      throw new Error(connectionMessage, { cause: error });
+    }
     if (!res.ok) {
-      throw new Error(`Groq STT ${res.status}: ${await res.text()}`);
+      // Do not wait for a Cloudflare HTML body or retry a rejected upload.
+      void res.body?.cancel().catch(() => {});
+      throw new Error(res.status === 403 ? connectionMessage : `خطای تبدیل صوت Groq: HTTP ${res.status}`);
     }
     const json = (await res.json()) as { text?: string } | null;
-    return (json?.text || "").trim();
+    if (settled || uploadSignal.aborted) throw new DOMException("Cancelled", "AbortError");
+    return typeof json?.text === "string" ? json.text.trim() : "";
   });
+  try {
+    // Includes authorization, upload and body parsing; even an uncooperative
+    // transport cannot keep the UI pending past the four-second deadline.
+    return await Promise.race([work, deadline, cancellation]);
+  } finally {
+    settled = true;
+    clearTimeout(timer);
+    signal?.removeEventListener("abort", cancel);
+    controller.abort();
+    (form as FormData | null)?.delete("file");
+    form = null;
+  }
 }
 
 /** Transcribe via Google Cloud Speech-to-Text v2 (Chirp model) using Vertex AI credentials. */

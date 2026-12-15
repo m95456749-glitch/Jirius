@@ -7,17 +7,28 @@ import android.os.SystemClock
 
 /** Preloaded 0.515 s bundled Dilara Persian «جانم؟»; no network, TTS initialization or second mic.
  * The recognizer masks this short playback to avoid hearing its own acknowledgement. */
-internal class WakeAcknowledgement(context: Context) {
+internal class WakeAcknowledgement(context: Context, resourceId: Int = R.raw.janam) {
     @Volatile private var until = 0L
     @Volatile private var active = false
     val playing: Boolean get() = active && SystemClock.elapsedRealtime() < until
+    private val handler = android.os.Handler(android.os.Looper.getMainLooper())
+    private var onFinished: ((Boolean) -> Unit)? = null
+    private val watchdog = Runnable { finish(false) }
+    private fun finish(ok: Boolean) {
+        active = false
+        until = 0L
+        handler.removeCallbacks(watchdog)
+        val callback = onFinished
+        onFinished = null
+        callback?.invoke(ok)
+    }
     private val player: MediaPlayer? = try {
         MediaPlayer().apply {
             setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ASSISTANT)
                 .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
-            context.assets.openFd("voice/janam.wav").use { setDataSource(it.fileDescriptor, it.startOffset, it.length) }
-            setOnCompletionListener { active = false; until = 0L }
-            setOnErrorListener { _, _, _ -> active = false; until = 0L; true }
+            context.resources.openRawResourceFd(resourceId).use { setDataSource(it.fileDescriptor, it.startOffset, it.length) }
+            setOnCompletionListener { finish(true) }
+            setOnErrorListener { _, _, _ -> finish(false); true }
             prepare()
         }
     } catch (error: Exception) {
@@ -25,16 +36,19 @@ internal class WakeAcknowledgement(context: Context) {
         null
     }
 
-    fun play(): Boolean = try {
+    fun play(completed: ((Boolean) -> Unit)? = null): Boolean = try {
+        onFinished = completed
         val audio = player
-        if (audio == null) false else {
+        if (audio == null) { finish(false); false } else {
             active = true
             until = SystemClock.elapsedRealtime() + audio.duration + 1_000L
             audio.seekTo(0)
             audio.start()
+            handler.removeCallbacks(watchdog)
+            handler.postDelayed(watchdog, audio.duration + 1_000L)
             true
         }
-    } catch (_: Exception) { active = false; until = 0L; false }
+    } catch (_: Exception) { finish(false); false }
 
-    fun release() { active = false; until = 0L; try { player?.release() } catch (_: Exception) {} }
+    fun release() { onFinished = null; finish(false); try { player?.release() } catch (_: Exception) {} }
 }

@@ -132,6 +132,12 @@ export async function resilientFetch(
   }
 }
 
+/** Audio uploads must not silently retry via another transport. The caller owns
+ * a deadline covering headers AND response body and aborts this single request. */
+export function singleAttemptFetch(url: string, init: RequestInit): Promise<Response> {
+  return inTauri() ? (tauriFetch as typeof fetch)(url, init) : fetch(url, stripForbidden(init));
+}
+
 /**
  * Retry a single-attempt network call once after a short backoff — the same
  * try/wait/retry-once shape `loop.ts`'s `chatWithFailover` uses for a 429, applied here

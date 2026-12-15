@@ -619,6 +619,7 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
     // Android System WebView does NOT implement window.speechSynthesis, so the JS
     // TTS is a no-op on-device. Dilara uses native Edge PCM playback; the optional
     // bundled engine is explicit offline playback. Android System TTS is never initialized.
+    private var localAcknowledgement: WakeAcknowledgement? = null
     private var tts: TextToSpeech? = null
     private var ttsReady = false
     private var ttsInitializationFinished = false
@@ -942,6 +943,8 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
 
     /** Silence whatever is playing and invalidate the current sequence. */
     private fun stopCurrentSpeech() {
+        localAcknowledgement?.release()
+        localAcknowledgement = null
         systemUtteranceId = null
         systemAdvance = null
         try {
@@ -954,6 +957,8 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
     /** Stop both voices; resolve only after the PCM and Edge workers have actually exited. */
     private fun cancelSpeech(afterWorkersClosed: (() -> Unit)? = null) {
         val generation = ++speakGeneration
+        localAcknowledgement?.release()
+        localAcknowledgement = null
         val edgeWorker = cancelEdgeTts()
         val player = pcmSpeechPlayer
         pendingSpeak = null
@@ -977,6 +982,29 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
         val text = args.text.trim()
         if (text.isEmpty()) {
             invoke.resolve(result(true, "nothing to say"))
+            return
+        }
+        // A legacy/UI acknowledgement request must never enter any TTS engine.
+        if (text.replace(Regex("[؟?!.\\s]"), "") == "جانم") {
+            activity.runOnUiThread {
+                cancelSpeech {
+                    if (voicePluginDestroyed) { invoke.resolve(result(false, "Voice plugin closed")); return@cancelSpeech }
+                    speechError = null
+                    WakeWordService.pauseForSpeech()
+                    val generation = speakGeneration
+                    val local = WakeAcknowledgement(activity, R.raw.janam)
+                    localAcknowledgement = local
+                    speaking = true
+                    val started = local.play { ok ->
+                        if (generation == speakGeneration) {
+                            speaking = false
+                            if (!ok) speechError = "پخش فایل محلی دلارا ناموفق بود؛ صدای سیستم غیرفعال است."
+                            WakeWordService.resumeAfterSpeech()
+                        }
+                    }
+                    invoke.resolve(result(started, if (started) "Local Dilara acknowledgement" else "Local Dilara audio unavailable; no TTS fallback"))
+                }
+            }
             return
         }
         if (args.engine.equals("edge", ignoreCase = true)) {

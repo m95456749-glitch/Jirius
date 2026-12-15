@@ -137,9 +137,11 @@ jobs:
           test -x "$analyzer"
           test "$("$analyzer" manifest application-id "$apk")" = 'com.arvo.app'
           unzip -Z1 "$apk" > "$RUNNER_TEMP/arvo-build-report/apk-contents.txt"
-          for entry in assets/tts-fa/model.onnx assets/tts-fa/tokens.txt assets/tts-fa/VERSION assets/tts-fa/espeak-ng-data/fa_dict assets/tts-fa/espeak-ng-data/lang/ira/fa lib/arm64-v8a/libsherpa-onnx-jni.so; do
+          for entry in res/raw/janam.wav assets/tts-fa/model.onnx assets/tts-fa/tokens.txt assets/tts-fa/VERSION assets/tts-fa/espeak-ng-data/fa_dict assets/tts-fa/espeak-ng-data/lang/ira/fa lib/arm64-v8a/libsherpa-onnx-jni.so; do
             grep -Fx "$entry" "$RUNNER_TEMP/arvo-build-report/apk-contents.txt"
           done
+          unzip -p "$apk" res/raw/janam.wav | sha256sum > "$RUNNER_TEMP/arvo-build-report/janam-sha256.txt"
+          grep '^efb4b8369a96ca03154c8a30c3adda5885971866d8705550334e0a3476e6c02a ' "$RUNNER_TEMP/arvo-build-report/janam-sha256.txt"
           test -n "$(grep '^lib/arm64-v8a/' "$RUNNER_TEMP/arvo-build-report/apk-contents.txt")"
           if grep -E '^lib/(armeabi-v7a|x86|x86_64)/' "$RUNNER_TEMP/arvo-build-report/apk-contents.txt"; then
             echo '::error::Non-ARM64 native libraries found in the ARM64-only APK.'

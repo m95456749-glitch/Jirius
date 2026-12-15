@@ -327,10 +327,19 @@ export function useVoice({
           }
         } catch (e) {
           failed = true;
-          if (!abort.signal.aborted) pushWarning("Transcription failed: " + (e?.message || e));
+          if (!abort.signal.aborted) pushWarning(e?.message || "تبدیل صوت ناموفق بود؛ اتصال شبکه را بررسی کنید.");
         } finally {
           if (transcriptionAbortRef.current === abort) transcriptionAbortRef.current = null;
+          // Explicitly drop the large recording while the async turn may await TTS.
+          // eslint-disable-next-line no-useless-assignment
+          blob = null;
         }
+      }
+      if (failed && generation === listenGenerationRef.current) {
+        continuousRef.current = false;
+        setContinuousVoice(false);
+        setStatus("idle");
+        return; // Keep the actionable Persian error; do not overwrite it or send an empty turn.
       }
       // A stop/background event during upload invalidates the result before it reaches the brain.
       if (generation !== listenGenerationRef.current) return;

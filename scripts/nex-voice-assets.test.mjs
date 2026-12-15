@@ -6,7 +6,7 @@ const root = new URL('../', import.meta.url);
 const read = p => readFileSync(new URL(p, root), 'utf8');
 const native = 'jarvis-studio-gui/src-tauri/tauri-plugin-phone/android/src/main/java/';
 test('bundled acknowledgement is the verified Dilara PCM asset, not the old substitute', () => {
-  const wav = readFileSync(new URL('jarvis-studio-gui/src-tauri/tauri-plugin-phone/android/src/main/assets/voice/janam.wav', root));
+  const wav = readFileSync(new URL('jarvis-studio-gui/src-tauri/tauri-plugin-phone/android/src/main/res/raw/janam.wav', root));
   assert.equal(createHash('sha256').update(wav).digest('hex'), 'efb4b8369a96ca03154c8a30c3adda5885971866d8705550334e0a3476e6c02a');
   assert.equal(wav.toString('ascii',0,4), 'RIFF');
   assert.equal(wav.toString('ascii',8,12), 'WAVE');
@@ -15,8 +15,13 @@ test('bundled acknowledgement is the verified Dilara PCM asset, not the old subs
 });
 test('wake uses completion-driven local playback and never initializes Android System TTS', () => {
   assert.match(read(native+'WakeAcknowledgement.kt'), /setOnCompletionListener/);
-  assert.match(read(native+'WakeAcknowledgement.kt'), /voice\/janam.wav/);
+  assert.match(read(native+'WakeAcknowledgement.kt'), /R\.raw\.janam/);
   assert.doesNotMatch(read(native+'PhonePlugin.kt'), /TextToSpeech\s*\(/);
+  assert.match(read(native+'PhonePlugin.kt'), /WakeAcknowledgement\(activity, R\.raw\.janam\)/);
+  assert.match(read(native+'WakeWordService.kt'), /WakeAcknowledgement\(applicationContext, R\.raw\.janam\)/);
+  assert.doesNotMatch(read(native+'WakeWordService.kt'), /TextToSpeech|playWakeCue|\.speak\(/);
+  assert.match(read(native+'WakeAcknowledgement.kt'), /openRawResourceFd/);
+  assert.doesNotMatch(read(native+'WakeAcknowledgement.kt'), /TextToSpeech|assets\.openFd|\.speak\(/);
   assert.doesNotMatch(read(native+'PhonePlugin.kt'), /engine\.speak\(/);
 });
 test('wake microphone requests optional hardware processing and releases effects', () => {

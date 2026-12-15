@@ -12,10 +12,12 @@ vi.mock("../../brain/platform/cloudAudioConsent", () => ({
   withCloudAudioRequest: (signal, work) => work(signal || new AbortController().signal),
   withCloudAudioAuthorization: (_provider, signal, work) => work(signal || new AbortController().signal),
 }));
-vi.mock("../../brain/tools/httpClient", () => ({ platformFetch: () => async (url, init) => {
-  io.calls.push({ url, init });
+vi.mock("../../brain/tools/httpClient", () => ({ singleAttemptFetch: async (url, init) => {
+  const body = new FormData();
+  for (const [key, value] of init.body.entries()) body.append(key, value);
+  io.calls.push({ url, init: { ...init, body } });
   return new Response(JSON.stringify({ text: "  سلام نکس، یک پاسخ کوتاه بده  " }), { status: 200 });
-}, withRetry: async work => work() }));
+}, platformFetch: () => { throw new Error("Unexpected retry transport"); }, withRetry: async work => work() }));
 vi.mock("../../brain/platform/stt", async original => ({ ...(await original()), MicRecorder: class {
   async start() { io.starts++; }
   onSpeechEnd(done) { io.endpoint = done; }

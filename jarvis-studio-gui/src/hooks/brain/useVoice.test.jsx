@@ -567,3 +567,17 @@ describe("local barge-in handoff", () => {
     expect(voice.continuousVoice).toBe(false);
   });
 });
+
+
+it("unlocks capture after a Groq 403 without replacing the Persian banner or sending an empty turn", async () => {
+  await act(async () => voice.startContinuousVoice());
+  const message = "ارور ۴۰۳: لطفاً اتصال فیلترشکن به سرور Groq را بررسی کنید";
+  vi.mocked(transcribe).mockRejectedValueOnce(new Error(message));
+  await speakerStops();
+  expect(props.pushWarning).toHaveBeenLastCalledWith(message);
+  expect(props.setStatus).toHaveBeenLastCalledWith("idle");
+  expect(voice.continuousVoice).toBe(false);
+  expect(props.sendMessage).not.toHaveBeenCalled();
+  await act(async () => voice.startContinuousVoice());
+  expect(mic.starts).toBe(2);
+});

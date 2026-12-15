@@ -346,3 +346,68 @@ it("aborts Groq STT without retrying or falling back to Vertex", async () => {
   await expect(pending).rejects.toThrow();
   expect(fetchMock).toHaveBeenCalledTimes(1);
 });
+
+describe("bounded Groq audio upload", () => {
+  afterEach(() => vi.useRealTimers());
+  it("fails on 403 immediately without reading HTML or retrying", async () => {
+    const cancel = vi.fn(async () => {});
+    const json = vi.fn();
+    const text = vi.fn(() => new Promise(() => {}));
+    const request = vi.fn(async () => ({ ok: false, status: 403, body: { cancel }, json, text }));
+    vi.stubGlobal("fetch", request);
+    await expect(transcribeWithGroq(new Blob(["voice"]), "key", "", "fa")).rejects.toThrow("ارور ۴۰۳: لطفاً اتصال فیلترشکن به سرور Groq را بررسی کنید");
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(text).not.toHaveBeenCalled();
+    expect(json).not.toHaveBeenCalled();
+    expect(cancel).toHaveBeenCalled();
+  });
+  it("aborts and settles by four seconds even if fetch ignores AbortSignal", async () => {
+    vi.useFakeTimers();
+    let signal: AbortSignal | undefined;
+    let form: FormData | undefined;
+    const request = vi.fn((_url: string, init: RequestInit) => {
+      signal = init.signal as AbortSignal; form = init.body as FormData;
+      return new Promise<Response>(() => {});
+    });
+    vi.stubGlobal("fetch", request);
+    const pending = transcribeWithGroq(new Blob(["voice"]), "key", "", "fa");
+    const outcome = expect(pending).rejects.toThrow("۴ ثانیه");
+    await vi.advanceTimersByTimeAsync(3999);
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(signal?.aborted).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    await outcome;
+    expect(signal?.aborted).toBe(true);
+    expect(form?.get("file")).toBeNull();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+  it("includes slow response-body decoding in the same deadline", async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, json: () => new Promise(() => {}) })));
+    const outcome = expect(transcribeWithGroq(new Blob(["voice"]), "key", "", "fa")).rejects.toThrow("۴ ثانیه");
+    await vi.advanceTimersByTimeAsync(4000);
+    await outcome;
+  });
+  it("reports a network rejection once and drops the upload file reference", async () => {
+    let form: FormData | undefined;
+    const request = vi.fn(async (_url: string, init: RequestInit) => {
+      form = init.body as FormData;
+      throw new TypeError("Network unavailable");
+    });
+    vi.stubGlobal("fetch", request);
+    await expect(transcribeWithGroq(new Blob(["voice"]), "key", "", "fa")).rejects.toThrow("اتصال فیلترشکن به سرور Groq");
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(form?.get("file")).toBeNull();
+  });
+  it("settles external cancellation without waiting for the hard timeout", async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal("fetch", vi.fn(() => new Promise(() => {})));
+    const controller = new AbortController();
+    const pending = transcribeWithGroq(new Blob(["voice"]), "key", "", "fa", controller.signal);
+    const outcome = expect(pending).rejects.toMatchObject({ name: "AbortError" });
+    await vi.advanceTimersByTimeAsync(1);
+    controller.abort();
+    await outcome;
+    expect(vi.getTimerCount()).toBe(0);
+  });
+});

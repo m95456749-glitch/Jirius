@@ -28,9 +28,9 @@ test('screen-off CPU lease is timed and released during speech and service destr
 });
 test('cue happens locally before UI callback and never dismisses secure keyguard', () => {
   const detected = service.slice(service.indexOf('onDetected = { _ ->'), service.indexOf('// Arrives once the command'));
-  assert.ok(detected.indexOf('playWakeCue(') < detected.indexOf('AssistInbox.surfaceForWake('));
-  assert.ok(detected.indexOf('playWakeCue(') < detected.indexOf('onDetected?.invoke()'));
-  assert.match(service, /ToneGenerator\.TONE_PROP_BEEP/);
+  assert.ok(detected.indexOf('acknowledgement?.play()') < detected.indexOf('AssistInbox.surfaceForWake('));
+  assert.ok(detected.indexOf('acknowledgement?.play()') < detected.indexOf('onDetected?.invoke()'));
+  assert.doesNotMatch(service, /ToneGenerator|TextToSpeech|\.speak\(/);
   const inbox = readFileSync(java + 'AssistInbox.kt', 'utf8');
   assert.doesNotMatch(inbox, /isKeyguardLocked != false\) return/);
   const activity = readFileSync('jarvis-studio-gui/src-tauri/gen/android/app/src/main/java/com/arvo/app/MainActivity.kt', 'utf8');
@@ -68,7 +68,7 @@ test('hardware permissions and failure guards are declared', () => {
   assert.match(native, /JarvisAccessibilityService/);
 });
 test('Nex acknowledgement is a small local Persian clip, with a full listening window and echo masking', () => {
-  const wav = readFileSync('jarvis-studio-gui/src-tauri/tauri-plugin-phone/android/src/main/assets/voice/janam.wav');
+  const wav = readFileSync('jarvis-studio-gui/src-tauri/tauri-plugin-phone/android/src/main/res/raw/janam.wav');
   assert.equal(wav.toString('ascii', 0, 4), 'RIFF');
   assert.equal(wav.readUInt32LE(24), 24000);
   assert.ok(wav.length > 10000 && wav.length < 40000);
