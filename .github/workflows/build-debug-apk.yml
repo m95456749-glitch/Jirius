@@ -26,6 +26,8 @@ jobs:
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           echo "Building $GITHUB_SHA"
+      - name: Prepare official Persian wake model (SHA-256 verified)
+        run: python3 scripts/prepare-persian-wake.py
       - uses: actions/setup-node@v4
         with:
           node-version: 20

@@ -144,38 +144,62 @@ class WakeWordManager(
             val p = AudioProcessor(context.applicationContext.assets, r)
             processor = p
             job = scope.launch {
-                var lastFire = 0L
-                // A mic hiccup must not end detection for good: pause briefly and
-                // re-open the microphone for as long as we're running.
-                while (isActive) {
-                    try {
-                        mic().collect { chunk ->
-                            ring.write(chunk)
-                            val now = System.currentTimeMillis()
-                            val loud = noise.loud(chunk)
-                            advanceCapture(chunk, loud, force = false)?.let { c ->
-                                withContext(Dispatchers.Main) { onClip(c.audio(), c.speech) }
+                // Load/copy off the UI thread. The same PCM stream drives both engines.
+                val persian = try { PersianWakeSpotter(context.applicationContext) }
+                catch (error: Exception) {
+                    android.util.Log.e(TAG, "Persian wake unavailable; English wake remains active", error)
+                    null
+                } catch (error: LinkageError) {
+                    android.util.Log.e(TAG, "Persian wake native runtime unavailable", error)
+                    null
+                }
+                try {
+                    var lastFire = 0L
+                    // A mic hiccup must not end detection for good: pause briefly and
+                    // re-open the microphone for as long as we're running.
+                    while (isActive) {
+                        try {
+                            mic().collect { chunk ->
+                                ring.write(chunk)
+                                val now = System.currentTimeMillis()
+                                val loud = noise.loud(chunk)
+                                advanceCapture(chunk, loud, force = false)?.let { c ->
+                                    withContext(Dispatchers.Main) { onClip(c.audio(), c.speech) }
+                                }
+                                val persianWake = if (!capturing && now - lastFire >= COOLDOWN_MS) {
+                                    try { persian?.accept(chunk) == true }
+                                    catch (error: Exception) {
+                                        android.util.Log.w(TAG, "Persian wake decode failed", error)
+                                        persian?.reset()
+                                        false
+                                    }
+                                } else false
+                                val score = try {
+                                    p.predictWakeWord(FloatArray(chunk.size) { chunk[it] / 32768f })
+                                } catch (e: Exception) {
+                                    android.util.Log.w(TAG, "inference failed: ${e.message}")
+                                    0f
+                                }
+                                if ((persianWake || score > threshold(context)) && now - lastFire >= COOLDOWN_MS && !capturing) {
+                                    lastFire = now
+                                    android.util.Log.i(TAG, "DETECTION score=${"%.3f".format(score)}")
+                                    persian?.reset()
+                                    beginCapture()
+                                    withContext(Dispatchers.Main) { onDetected(if (persianWake) 1f else score) }
+                                }
                             }
-                            val score = try {
-                                p.predictWakeWord(FloatArray(chunk.size) { chunk[it] / 32768f })
-                            } catch (e: Exception) {
-                                android.util.Log.w(TAG, "inference failed: ${e.message}")
-                                return@collect
-                            }
-                            if (score > threshold(context) && now - lastFire >= COOLDOWN_MS && !capturing) {
-                                lastFire = now
-                                android.util.Log.i(TAG, "DETECTION score=${"%.3f".format(score)}")
-                                beginCapture()
-                                withContext(Dispatchers.Main) { onDetected(score) }
-                            }
+                        } catch (e: Exception) {
+                            if (!isActive) break
+                            microphoneActive = false
+                            lastError = e.message ?: e.javaClass.simpleName
+                            android.util.Log.w(TAG, "microphone hiccup: ${lastError}")
                         }
-                    } catch (e: Exception) {
-                        if (!isActive) break
-                        microphoneActive = false
-                        lastError = e.message ?: e.javaClass.simpleName
-                        android.util.Log.w(TAG, "microphone hiccup: ${lastError}")
+                        delay(500L)
                     }
-                    delay(500L)
+                } finally {
+                    try { persian?.close() } catch (error: Exception) {
+                        android.util.Log.w(TAG, "Persian wake cleanup failed", error)
+                    }
                 }
             }
             android.util.Log.i(TAG, "listening")

@@ -3165,6 +3165,27 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
     @Command
     fun deviceAction(invoke: Invoke) {
         val args = invoke.parseArgs(DeviceActionArgs::class.java)
+        if (args.action in listOf("flashlight_on", "flashlight_off") &&
+            ContextCompat.checkSelfPermission(activity, android.Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED
+        ) {
+            activity.runOnUiThread {
+                try {
+                    ActivityCompat.requestPermissions(activity, arrayOf(android.Manifest.permission.CAMERA), 105)
+                    invoke.resolve(JSObject().apply {
+                        put("ok", false)
+                        put("code", "needs_access")
+                        put("summary", "Allow camera access for the flashlight, then ask again.")
+                    })
+                } catch (error: Exception) {
+                    invoke.resolve(JSObject().apply {
+                        put("ok", false)
+                        put("code", "permission_denied")
+                        put("summary", "Android could not request camera access: ${error.message}")
+                    })
+                }
+            }
+            return
+        }
         autonomyScope.launch { invoke.resolve(DirectActions.device(activity, args)) }
     }
 

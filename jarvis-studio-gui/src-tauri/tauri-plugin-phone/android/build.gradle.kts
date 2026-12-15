@@ -59,6 +59,9 @@ android {
 }
 
 dependencies {
+    // Constrained Persian keyword decoding alongside openWakeWord, same PCM source.
+    implementation("com.alphacephei:vosk-android:0.3.75@aar")
+    implementation("net.java.dev.jna:jna:5.18.1@aar")
     // Explicit gesture-camera sessions; versions are pinned for reproducible APKs.
     implementation("androidx.camera:camera-camera2:1.4.2")
     implementation("androidx.camera:camera-lifecycle:1.4.2")

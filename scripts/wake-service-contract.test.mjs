@@ -43,3 +43,24 @@ test('every advertised device action has a native branch', () => {
   const handled = new Set([...native.matchAll(/^\s*"([a-z_]+)" ->/gm)].map(m => m[1]));
   assert.deepEqual(actions.filter(action => !handled.has(action)), []);
 });
+test('Persian acoustic detection feeds the same local cue/capture path, without another microphone', () => {
+  const manager = readFileSync(java + 'WakeWordManager.kt', 'utf8');
+  const spotter = readFileSync(java + 'PersianWakeSpotter.kt', 'utf8');
+  assert.match(manager, /persian\?\.accept\(chunk\)/);
+  assert.match(manager, /persianWake \|\| score > threshold/);
+  assert.match(manager, /beginCapture\(\)[\s\S]*?onDetected\(if \(persianWake\) 1f else score\)/);
+  assert.match(spotter, /Recognizer\(model, 16000f, grammar\)/);
+  assert.match(spotter, /partialResult/);
+  assert.doesNotMatch(spotter, /AudioRecord\(|SpeechRecognizer\.|https?:\/\//);
+});
+test('hardware permissions and failure guards are declared', () => {
+  for (const permission of ['CAMERA', 'FLASHLIGHT', 'WRITE_SETTINGS']) {
+    assert.ok(manifest.includes(`android.permission.${permission}`));
+  }
+  assert.match(manifest, /android.intent.category.LAUNCHER/);
+  assert.match(manifest, /android.permission.BIND_ACCESSIBILITY_SERVICE/);
+  const native = readFileSync(java + 'DirectActions.kt', 'utf8');
+  assert.match(native, /catch \(e: SecurityException\)/);
+  assert.match(native, /Settings.System.canWrite/);
+  assert.match(native, /JarvisAccessibilityService/);
+});

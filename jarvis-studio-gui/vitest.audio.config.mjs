@@ -4,6 +4,7 @@ import { defineConfig } from 'vitest/config';
 export default defineConfig({ test: { include: [
   'src/brain/platform/webspeech.test.ts',
   'src/brain/platform/stt.test.ts',
+  'src/brain/platform/wakeword.test.ts',
   'src/hooks/brain/useChatTurns.test.jsx',
   'src/brain/platform/edgeTtsConsent.test.ts',
   'src/brain/platform/geminiTtsConsent.test.ts',

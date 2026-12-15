@@ -29,6 +29,12 @@ jobs:
           npm ci
           npm run typecheck 2>&1 | tee "$RUNNER_TEMP/voice-reports/typecheck.txt"
           npm test -- --config vitest.speech.config.mjs src/hooks/brain/useVoice.test.jsx src/brain/platform/stt.test.ts src/brain/platform/webspeech.test.ts 2>&1 | tee "$RUNNER_TEMP/voice-reports/unit-tests.txt"
+      - name: Run complete regression suite and contracts
+        working-directory: jarvis-studio-gui
+        run: |
+          set -euo pipefail
+          npm test 2>&1 | tee "$RUNNER_TEMP/voice-reports/all-tests.txt"
+          npm run test:contracts 2>&1 | tee "$RUNNER_TEMP/voice-reports/contracts.txt"
       - name: Build existing frontend and Rust core
         working-directory: jarvis-studio-gui
         run: |

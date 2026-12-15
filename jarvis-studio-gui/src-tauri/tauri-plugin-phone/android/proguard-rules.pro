@@ -25,3 +25,7 @@
 # small logging runtime intact, including its stack-walking helpers.
 # https://github.com/google/flogger/issues/388
 -keep class com.google.common.flogger.** { *; }
+
+# JNA binds Vosk native symbols by interface and field name.
+-keep class org.vosk.** { *; }
+-keep class com.sun.jna.** { *; }

@@ -25,16 +25,20 @@ const WAKE_PHRASE =
   /(?:\b(?:hey|hi|hay|hei|ay|eh|kay|ok(?:ay)?|hello|yo)\b[\s,.!-]*|\ba[.,!]\s*)(?:j|ch|tr)[ae]r?v[aeiu]s\b/i;
 
 /** Persian wake ("های جیریوس"). The on-device engine still listens for the English
- *  phrase — rewriting that model is out of scope — but a Persian phrase in a
+ *  phrase; the parallel Vosk spotter handles Nex. A legacy Persian phrase in a
  *  transcript is accepted here, exactly like the English one. */
 const WAKE_PHRASE_FA =
   /(?:های|هِی|هی|اِی)[\s\u200C]*جیریوس(?![\u0621-\u063A\u0641-\u064A\u067E\u0686\u0698\u06A9\u06AF\u06CC])/i;
 
+/** Nex addresses accepted by the native Persian spotter as well as cloud STT.
+ * Word boundaries must be Unicode-aware: JS \b alone also matches inside Persian. */
+const WAKE_PHRASE_NEX = /(?<![\p{L}\p{N}_])(?:سلام[\s\u200C]+)?(?:نکس|نیکس|nex|neks)(?:[\s\u200C]+(?:بیدار|فعال)[\s\u200C]+شو)?(?![\p{L}\p{N}_])/iu;
+
 /** End offset of the LAST wake phrase in `text`, or -1. */
 function lastWakeEnd(text: string): number {
   let end = -1;
-  for (const re of [WAKE_PHRASE, WAKE_PHRASE_FA]) {
-    for (const m of text.matchAll(new RegExp(re.source, "gi"))) {
+  for (const re of [WAKE_PHRASE, WAKE_PHRASE_FA, WAKE_PHRASE_NEX]) {
+    for (const m of text.matchAll(new RegExp(re.source, "giu"))) {
       const e = (m.index ?? 0) + m[0].length;
       if (e > end) end = e;
     }
@@ -79,6 +83,7 @@ export async function setWakeSensitivity(level: number): Promise<void> {
 function stripWake(text: string): string {
   return text
     .replace(WAKE, "")
+    .replace(new RegExp(WAKE_PHRASE_NEX.source, "giu"), "")
     .replace(new RegExp(WAKE_PHRASE_FA.source, "gi"), "")
     .replace(/^[\s,.:;!?\-،؛؟…]+/, "")
     .trim();

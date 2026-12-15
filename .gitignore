@@ -50,3 +50,6 @@ jarvis-studio-gui/src-tauri/tauri-plugin-phone/android/tts-fetch/
 *.aab
 .test-tmp/
 jarvis-studio-gui/android-update.json
+
+# Generated official Persian wake acoustic model (prepare-persian-wake.py)
+jarvis-studio-gui/src-tauri/tauri-plugin-phone/android/src/main/assets/wake-fa/

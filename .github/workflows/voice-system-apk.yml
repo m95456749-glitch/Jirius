@@ -159,6 +159,8 @@ jobs:
         run: |
           set -euo pipefail
           python3 scripts/verify_arvo_android_apk.py --tauri-config jarvis-studio-gui/src-tauri/tauri.conf.json 2>&1 | tee "$RUNNER_TEMP/arvo-debug-report/voice-csp-preflight.txt"
+      - name: Prepare hash-pinned official Persian wake acoustic model
+        run: python3 scripts/prepare-persian-wake.py
       - name: Require offline wake assets and a clean system-voice build
         run: |
           set -euo pipefail

@@ -463,3 +463,17 @@ describe("polling", () => {
     expect(invokeMock).toHaveBeenCalledTimes(2);
   });
 });
+
+describe("Persian Nex acoustic transcript contract", () => {
+  for (const phrase of ["نکس بیدار شو", "نکس فعال شو", "سلام نکس", "نکس", "Nex", "Neks", "نیکس"]) {
+    it(`accepts ${phrase} and preserves the following command`, () => {
+      expect(heardWakePhrase(phrase)).toBe(true);
+      expect(commandAfterWake(`${phrase}، چراغ قوه رو بزن`)).toBe("چراغ قوه رو بزن");
+      expect(commandAfterWake(phrase)).toBe("");
+    });
+  }
+  it("rejects substrings and keeps the last full address", () => {
+    for (const text of ["next", "annex", "نکست", "فونکس"]) expect(heardWakePhrase(text)).toBe(false);
+    expect(commandAfterWake("سلام نکس نه، نکس فعال شو، نور صفحه رو کم کن")).toBe("نور صفحه رو کم کن");
+  });
+});
