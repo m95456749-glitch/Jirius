@@ -71,6 +71,11 @@ android {
     kotlinOptions {
         jvmTarget = "1.8"
     }
+    // MediaPlayer.openRawResourceFd needs an uncompressed resource. This is set
+    // before AAPT/signing; delivery never recompresses or modifies signed APKs.
+    androidResources {
+        noCompress += "wav"
+    }
     buildFeatures {
         buildConfig = true
     }

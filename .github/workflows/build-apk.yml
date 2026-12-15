@@ -9,6 +9,8 @@ on:
       - "jarvis-studio-gui/core/**"
       - "scripts/fetch-tts-fa.mjs"
       - "scripts/verify-stable-signing.py"
+      - "scripts/package_android_release.py"
+      - "scripts/test_package_android_release.py"
       - "jarvis-studio-gui/src-tauri/gen/android/signing/**"
       - "jarvis-studio-gui/src-tauri/gen/android/app/build.gradle.kts"
       - "jarvis-studio-gui/src-tauri/tauri-plugin-phone/android/src/**"
@@ -16,7 +18,8 @@ on:
       - "jarvis-studio-gui/src-tauri/gen/android/app/proguard-rules.pro"
 
 permissions:
-  contents: read
+  # Direct release assets avoid the GitHub-generated artifact ZIP wrapper.
+  contents: write
 
 jobs:
   build:
@@ -149,6 +152,8 @@ jobs:
               matches = [name for name in apk_zip.namelist()
                          if name.startswith('res/') and name.endswith('.wav')
                          and hashlib.sha256(apk_zip.read(name)).hexdigest() == expected]
+              if len(matches) == 1 and apk_zip.getinfo(matches[0]).compress_type != zipfile.ZIP_STORED:
+                  raise SystemExit('Dilara WAV must be stored uncompressed for openRawResourceFd')
           if len(matches) != 1:
               raise SystemExit('Expected exactly one verified Dilara WAV in Android resources, found: ' + repr(matches))
           report = expected + '  ' + matches[0] + '\n'
@@ -163,19 +168,46 @@ jobs:
           "$analyzer" dex packages --defined-only "$apk" > "$RUNNER_TEMP/arvo-build-report/dex-packages.txt"
           grep -F 'com.jarvis.phone.EmbeddedTts' "$RUNNER_TEMP/arvo-build-report/dex-packages.txt"
           build_tools="$ANDROID_HOME/build-tools/35.0.0"
+          # Verify only: NEVER realign/repack an already signed APK.
+          "$build_tools/zipalign" -c -P 16 -v 4 "$apk" > "$RUNNER_TEMP/arvo-build-report/zipalign.txt"
+          unzip -t "$apk" > "$RUNNER_TEMP/arvo-build-report/apk-unzip-test.txt"
           python3 scripts/verify-stable-signing.py --apk "$apk" --apksigner "$build_tools/apksigner"
           "$build_tools/apksigner" verify --verbose --print-certs "$apk" > "$RUNNER_TEMP/arvo-build-report/signature.txt"
           echo 'APK_SIGNATURE=signed' >> "$GITHUB_ENV"
           sha256sum "$apk" | tee "$RUNNER_TEMP/arvo-build-report/apk-sha256.txt"
           wc -c "$apk"
           echo "APK_PATH=$apk" >> "$GITHUB_ENV"
-      - name: Upload verified ARM64 release APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: arvo-arm64-release-${{ env.APK_SIGNATURE }}
-          path: ${{ env.APK_PATH }}
-          if-no-files-found: error
-          retention-days: 14
+      - name: Package and validate Android-compatible ZIP32 delivery
+        shell: bash
+        run: |
+          set -euo pipefail
+          delivery="$RUNNER_TEMP/nex-delivery"
+          python3 -m unittest discover -s scripts -p test_package_android_release.py
+          python3 scripts/package_android_release.py "$APK_PATH" "$delivery"
+          unzip -t "$delivery/NEX-arm64-release.zip" | tee "$RUNNER_TEMP/arvo-build-report/delivery-unzip-test.txt"
+          test "$(unzip -Z1 "$delivery/NEX-arm64-release.zip")" = 'NEX-arm64-release.apk'
+          mkdir -p "$RUNNER_TEMP/nex-extracted"
+          unzip -q "$delivery/NEX-arm64-release.zip" -d "$RUNNER_TEMP/nex-extracted"
+          cmp "$APK_PATH" "$RUNNER_TEMP/nex-extracted/NEX-arm64-release.apk"
+          build_tools="$ANDROID_HOME/build-tools/35.0.0"
+          "$build_tools/zipalign" -c -P 16 -v 4 "$RUNNER_TEMP/nex-extracted/NEX-arm64-release.apk" > "$RUNNER_TEMP/arvo-build-report/extracted-zipalign.txt"
+          python3 scripts/verify-stable-signing.py --apk "$RUNNER_TEMP/nex-extracted/NEX-arm64-release.apk" --apksigner "$build_tools/apksigner"
+          cp "$delivery/SHA256SUMS.txt" "$RUNNER_TEMP/arvo-build-report/SHA256SUMS.txt"
+      - name: Publish direct APK and ZIP assets without an artifact wrapper
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag="nex-arm64-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          delivery="$RUNNER_TEMP/nex-delivery"
+          gh release create "$tag" --target "$GITHUB_SHA" --prerelease --latest=false \
+            --title "NEX ARM64 — ${GITHUB_SHA:0:12}" \
+            --notes "Signed ARM64 APK. ZIP32 contains only NEX-arm64-release.apk at its root. CRC, unzip -t, byte equality, zipalign and permanent signing identity verified. Source: $GITHUB_SHA" \
+            "$delivery/NEX-arm64-release.apk" "$delivery/NEX-arm64-release.zip" "$delivery/SHA256SUMS.txt"
+          echo "### Android-compatible direct downloads" >> "$GITHUB_STEP_SUMMARY"
+          echo "https://github.com/$GITHUB_REPOSITORY/releases/tag/$tag" >> "$GITHUB_STEP_SUMMARY"
       - name: Upload build diagnostics
         if: always()
         uses: actions/upload-artifact@v4
