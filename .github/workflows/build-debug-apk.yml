@@ -113,7 +113,7 @@ jobs:
           app_id=$("$analyzer" manifest application-id "$apk")
           test "$app_id" = 'com.arvo.app'
           test "$("$analyzer" manifest debuggable "$apk")" = 'true'
-          build_tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)
+          build_tools="$ANDROID_HOME/build-tools/35.0.0"
           python3 scripts/verify-arvo-apk-icons.py "$apk" "$build_tools/aapt" "$RUNNER_TEMP/arvo-debug-report/icon-verification"
           echo '::notice::Compiled manifest, adaptive layers and all 20 APK icon PNGs verified against the original artwork.'
           unzip -Z1 "$apk" > "$RUNNER_TEMP/arvo-debug-report/apk-contents.txt"
@@ -128,7 +128,7 @@ jobs:
           packaged_model=$(unzip -p "$apk" assets/tts-fa/model.onnx | sha256sum | cut -d ' ' -f 1)
           fetched_model=$(sha256sum "$plugin/src/embedded/assets/tts-fa/model.onnx" | cut -d ' ' -f 1)
           test "$packaged_model" = "$fetched_model"
-          build_tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)
+          build_tools="$ANDROID_HOME/build-tools/35.0.0"
           python3 scripts/verify-stable-signing.py --apk "$apk" --apksigner "$build_tools/apksigner"
           "$build_tools/apksigner" verify --verbose --print-certs "$apk" > "$RUNNER_TEMP/arvo-debug-report/signature.txt"
           grep -F 'CN=Android Debug' "$RUNNER_TEMP/arvo-debug-report/signature.txt"

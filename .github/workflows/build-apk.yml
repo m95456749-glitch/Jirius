@@ -145,7 +145,7 @@ jobs:
           fi
           "$analyzer" dex packages --defined-only "$apk" > "$RUNNER_TEMP/arvo-build-report/dex-packages.txt"
           grep -F 'com.jarvis.phone.EmbeddedTts' "$RUNNER_TEMP/arvo-build-report/dex-packages.txt"
-          build_tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)
+          build_tools="$ANDROID_HOME/build-tools/35.0.0"
           python3 scripts/verify-stable-signing.py --apk "$apk" --apksigner "$build_tools/apksigner"
           "$build_tools/apksigner" verify --verbose --print-certs "$apk" > "$RUNNER_TEMP/arvo-build-report/signature.txt"
           echo 'APK_SIGNATURE=signed' >> "$GITHUB_ENV"

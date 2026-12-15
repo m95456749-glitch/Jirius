@@ -37,7 +37,7 @@ def verify(apk=None, apksigner=None):
         digests = re.findall(r'^Signer #\d+ certificate SHA-256 digest:\s*([a-fA-F0-9:]+)\s*$',
                              result.stdout, re.MULTILINE)
         if len(digests) != 1 or digests[0].replace(':', '').lower() != expected:
-            raise ValueError('APK is not signed exclusively with the pinned NEX certificate')
+            raise ValueError(f'APK is not signed exclusively with the pinned NEX certificate: expected={expected}, found={digests}, output={result.stdout}')
     print('PASS: persistent NEX certificate SHA-256 ' + expected)
 
 
@@ -46,4 +46,14 @@ if __name__ == '__main__':
     parser.add_argument('--apk', type=Path)
     parser.add_argument('--apksigner', type=Path)
     args = parser.parse_args()
-    verify(args.apk, args.apksigner)
+    try:
+        verify(args.apk, args.apksigner)
+    except (ValueError, subprocess.CalledProcessError) as error:
+        details = str(error)
+        if isinstance(error, subprocess.CalledProcessError):
+            for output in (error.stdout, error.stderr):
+                if output:
+                    details += " " + (output.decode(errors="replace") if isinstance(output, bytes) else output)
+        # Preserve real tool diagnostics in GitHub annotations as well as local logs.
+        print("::error::" + details.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A"))
+        raise SystemExit(1)
