@@ -214,6 +214,12 @@ function matchSingle(folded: string): string | null {
 /** Exact relative-brightness requests: read/adjust the real device value, never
  * invent an absolute percentage. Negations/conditionals and chains stay with the model. */
 export function persianDeviceCommand(text: string): ToolCall | undefined {
+  const request = fold(text).replace(/[.!؟?]+$/u, "").trim().replace(/^(?:نکس|نکست|nex)[،,]?\s+/u, "");
+  const volume = request.match(/^(?:لطفا\s+)?(?:(?:صداتو|صدات|صدای خودت|صدا|ولیوم)(?:\s+(?:را|رو))?\s+(کم|آروم|آرام|زیاد|بلند)(?:تر)?\s*کن|(?:کم|آروم|آرام|زیاد|بلند)تر\s+بگو)$/);
+  if (volume) {
+    const down = /(?:کم|آروم|آرام)/.test(request);
+    return { id: "persian-volume", name: "device_control", args: { action: down ? "volume_down" : "volume_up", value: 1 } };
+  }
   const match = fold(text).match(/^(?:لطفا\s+)?(?:نور|روشنایی)\s*(?:صفحه|نمایشگر)\s*(?:(?:را|رو)\s+)?(کم|زیاد)\s*کن$/);
   if (!match) return undefined;
   return { id: "persian-brightness", name: "device_control", args: { action: match[1] === "کم" ? "brightness_down" : "brightness_up", value: 10 } };

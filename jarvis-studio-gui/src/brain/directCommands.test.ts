@@ -248,6 +248,9 @@ describe("chains of direct commands", () => {
 
 describe("Persian call tools", () => {
   it.each([
+    ["نکس صداتو کم کن", "device_control", { action: "volume_down", value: 1 }],
+    ["بلندتر بگو", "device_control", { action: "volume_up", value: 1 }],
+    ["صدا رو زیاد کن", "device_control", { action: "volume_up", value: 1 }],
     ["باتری چند درصده؟", "get_device_status", {}],
     ["چقدر شارژ دارم؟", "get_device_status", {}],
     ["دمای باتری چنده؟", "get_device_status", {}],

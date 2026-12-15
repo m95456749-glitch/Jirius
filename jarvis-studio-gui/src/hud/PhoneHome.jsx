@@ -70,19 +70,15 @@ export function LiveCallOrb({ active, status, onStart, onStop, transcript, pause
       <button
         type="button"
         className="live-call-orb"
+        title={label}
         aria-label={label}
         aria-pressed={Boolean(active)}
         disabled={!active && status !== "idle"}
         onClick={active ? onStop : onStart}
       >
-        <span className="live-call-core" aria-hidden="true" />
-        <span className="live-call-wave live-call-wave--outer" aria-hidden="true" />
-        <span className="live-call-wave live-call-wave--inner" aria-hidden="true" />
-        <span className="live-call-glyph" aria-hidden="true">
-          {active ? "■" : "◖◗"}
-        </span>
+        <Icon name={active ? "callEnd" : "call"} size={21} strokeWidth={1.8} />
       </button>
-      <p className="live-call-label">
+      <p className="live-call-label" role="status">
         {active
           ? {
               listening: "گوش می‌دهم…",
@@ -307,6 +303,7 @@ export function Composer({
         )}
         <input
           value={text}
+          dir="auto"
           onChange={(e) => setText(e.target.value)}
           onFocus={onWarm}
           placeholder={hint}

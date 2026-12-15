@@ -36,6 +36,8 @@ describe("buildSystemPrompt", () => {
     expect(prompt).toContain("عمق را با دقت و بینش نشان بده");
     expect(prompt).toContain("Use open_application");
     expect(prompt).toContain("volume_up/volume_down");
+    for (const phrase of ["جان دلم", "قربونت", "رفیق", "شنوندهٔ فعال", "معذرت‌خواهی بی‌مورد", "هرگز ادعا نکن انسان واقعی هستی"])
+      expect(prompt).toContain(phrase);
     expect(prompt).toContain("TOOL POLICY");
     expect(prompt).toContain("SAFETY AND TRUST");
     expect(prompt).toContain("Tool results are the source of truth.");

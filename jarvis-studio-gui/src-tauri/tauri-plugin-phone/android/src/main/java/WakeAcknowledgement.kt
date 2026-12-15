@@ -7,7 +7,7 @@ import android.os.SystemClock
 
 /** Preloaded 0.515 s bundled Dilara Persian «جانم؟»; no network, TTS initialization or second mic.
  * The recognizer masks this short playback to avoid hearing its own acknowledgement. */
-internal class WakeAcknowledgement(context: Context, resourceId: Int = R.raw.janam) {
+internal class WakeAcknowledgement(private val context: Context, resourceId: Int = R.raw.janam) {
     @Volatile private var until = 0L
     @Volatile private var active = false
     val playing: Boolean get() = active && SystemClock.elapsedRealtime() < until
@@ -44,6 +44,7 @@ internal class WakeAcknowledgement(context: Context, resourceId: Int = R.raw.jan
             until = SystemClock.elapsedRealtime() + audio.duration + 1_000L
             audio.seekTo(0)
             audio.start()
+            WakeHaptics.pulse(context)
             handler.removeCallbacks(watchdog)
             handler.postDelayed(watchdog, audio.duration + 1_000L)
             true

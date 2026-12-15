@@ -48,3 +48,8 @@ describe("persianToEnglishCommand", () => {
     expect(persianToEnglishCommand("به مامانم زنگ بزن")).toBe("به مامانم زنگ بزن");
   });
 });
+
+// Exact imperative matching only; do not execute quoted/conditional/negated requests.
+it.each(["نکس صداتو کم نکن", "اگه شب شد صدا رو زیاد کن", "او گفت بلندتر بگو"])("does not execute %s", text => {
+  expect(persianDeviceCommand(text)).toBeUndefined();
+});

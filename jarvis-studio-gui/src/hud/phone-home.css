@@ -517,154 +517,47 @@
 }
 
 /* One-tap call, compositor-only motion. No JS animation loop or hidden WebGL. */
-.live-call {
+/* Compact call action stays in the toolbar's right column, never over messages. */
+.ph-bar:has(.live-call) {
   display: grid;
-  justify-items: center;
-  grid-template-rows: 72px 20px 22px;
-  gap: 6px;
-  min-width: 0;
-  width: 100%;
-  margin: 0;
-  padding: 8px 0 12px;
-  text-align: center;
-  /* In-flow footer row, never a floating overlay over messages or the input. */
-  flex-shrink: 0;
+  grid-template-columns: minmax(0, 1fr) 44px;
+  column-gap: 10px;
+  align-items: center;
+  direction: ltr;
 }
+.ph-bar:has(.live-call) > .ph-field { grid-column: 1; grid-row: 1; }
+.live-call { grid-column: 2; grid-row: 1; width: 44px; height: 44px; }
 .live-call-orb {
-  position: relative;
-  isolation: isolate;
-  width: 72px;
-  height: 72px;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
   padding: 0;
+  border: 1px solid #83e5d83b;
+  border-radius: 15px;
+  background: #123b35;
+  color: #a1f4df;
+  cursor: pointer;
   touch-action: manipulation;
   -webkit-tap-highlight-color: transparent;
-  transition: transform 140ms ease-out, box-shadow 140ms ease-out;
-  border: 1px solid #ffffff24;
-  border-radius: 50%;
-  background: #0d1521;
-  color: #e7fcff;
-  cursor: pointer;
-  box-shadow: 0 8px 30px #0005;
+  transition: transform 140ms ease, background-color 140ms ease;
 }
-.live-call-core {
+.live-call.is-active .live-call-orb { color: #ffb9bd; background: #492329; border-color: #fa7e8944; }
+.live-call--listening.is-active .live-call-orb { animation: nex-call-presence 2.8s ease-in-out infinite; }
+.live-call-orb:active:not(:disabled) { transform: scale(0.94); }
+.live-call-orb:focus-visible { outline: 3px solid #7cedff; outline-offset: 3px; }
+.live-call-orb:disabled { opacity: 0.5; cursor: wait; }
+/* Announcements remain accessible without reserving two empty footer rows. */
+.live-call-label, .live-call-transcript {
   position: absolute;
-  inset: 12px;
-  z-index: -1;
-  border-radius: 50%;
-  background: radial-gradient(
-    circle at 32% 25%,
-    #c5f9ff 0%,
-    #55dce9 25%,
-    #178ba4 60%,
-    #142c42 100%
-  );
-}
-.live-call-glyph {
-  font-size: 26px;
-}
-.live-call-label {
-  margin: 0;
-  font-size: 14px;
-  line-height: 20px;
-  max-width: 100%;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
   overflow: hidden;
+  clip-path: inset(50%);
   white-space: nowrap;
-  text-overflow: ellipsis;
-  color: var(--text, #e4edf4);
 }
-.live-call-transcript {
-  width: min(100%, 32rem);
-  min-width: 0;
-  margin: 0;
-  font-size: 13px;
-  line-height: 22px;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  color: #bdd6de;
-}
-.live-call.is-active .live-call-core {
-  animation: nex-call-breathe 1.8s ease-in-out infinite alternate;
-}
-.live-call--speaking.is-active .live-call-core {
-  animation-duration: 0.65s;
-}
-.live-call-orb:focus-visible {
-  outline: 3px solid #7cedff;
-  outline-offset: 6px;
-}
-.live-call-orb:disabled {
-  cursor: wait;
-  opacity: 0.55;
-}
-.live-call.is-paused .live-call-core {
-  animation-play-state: paused;
-}
-@keyframes nex-call-breathe {
-  from {
-    transform: scale(0.9);
-    opacity: 0.7;
-  }
-  to {
-    transform: scale(1.06);
-    opacity: 1;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .live-call.is-active .live-call-core {
-    animation: none;
-  }
-}
-
-/* Thumb feedback changes only the composited button, never the footer geometry. */
-.live-call-orb:active:not(:disabled) {
-  transform: scale(0.96);
-  box-shadow: 0 3px 16px #0005;
-}
-@media (prefers-reduced-motion: reduce) {
-  .live-call-orb { transition: none; }
-}
-
-/* Two tiny compositor layers, no canvas, per-frame JS, blur or animated shadow.
-   Speech-state waves are decorative, not a claimed microphone amplitude meter. */
-.live-call-wave {
-  position: absolute;
-  inset: 5px;
-  border: 1px solid #8ceeff;
-  border-radius: 44% 56% 52% 48%;
-  pointer-events: none;
-  opacity: 0;
-}
-.live-call--listening.is-active .live-call-core {
-  animation: nex-call-listen 2.8s ease-in-out infinite;
-}
-.live-call--speaking.is-active .live-call-core {
-  animation: nex-call-voice 1.1s ease-in-out infinite;
-}
-.live-call--speaking.is-active .live-call-wave {
-  animation: nex-call-wave 1.6s ease-out infinite;
-}
-.live-call--speaking.is-active .live-call-wave--inner {
-  animation-delay: -0.8s;
-  border-color: #bcb2ff;
-}
-@keyframes nex-call-listen {
-  0%, 100% { transform: scale(0.92); opacity: 0.72; }
-  50% { transform: scale(1.08); opacity: 1; }
-}
-@keyframes nex-call-voice {
-  0%, 100% { transform: scale(0.96); opacity: 0.85; }
-  30% { transform: scale(1.1); opacity: 1; }
-  65% { transform: scale(1.02); opacity: 0.92; }
-}
-@keyframes nex-call-wave {
-  0% { transform: scale(0.78) rotate(0deg); opacity: 0; }
-  20% { opacity: 0.65; }
-  100% { transform: scale(1.2) rotate(65deg); opacity: 0; }
-}
-.live-call.is-paused .live-call-wave,
-.live-call.is-paused .live-call-core { animation-play-state: paused; }
-@media (prefers-reduced-motion: reduce) {
-  .live-call.is-active .live-call-core,
-  .live-call.is-active .live-call-wave { animation: none; }
-}
+@keyframes nex-call-presence { 0%, 100% { opacity: 0.78; } 50% { opacity: 1; } }
+.live-call.is-paused .live-call-orb { animation-play-state: paused; }
+@media (prefers-reduced-motion: reduce) { .live-call .live-call-orb { animation: none; transition: none; } }

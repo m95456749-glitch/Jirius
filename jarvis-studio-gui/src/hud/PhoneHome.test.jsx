@@ -208,7 +208,7 @@ it("the + holds a photo, a web search for the next request, and the routines on 
   await act(async () => view.unmount());
 });
 
-it("starts and ends a live call with an accessible one-tap orb", async () => {
+it("starts and ends a live call with an accessible compact phone button", async () => {
   const start = vi.fn(),
     stop = vi.fn();
   let view;
@@ -266,12 +266,11 @@ it("reserves the same label/transcript rows before and after starting a call", a
   await act(async () => view.unmount());
 });
 
-it("keeps speech waves decorative, bounded and pausable without changing the call control", async () => {
+it("removes the large sphere and keeps one compact phone action accessible", async () => {
   let view;
   await act(async () => { view = create(<LiveCallOrb active paused status="speaking" onStart={vi.fn()} onStop={vi.fn()} />); });
-  const waves = view.root.findAll(n => typeof n.props.className === "string" && n.props.className.startsWith("live-call-wave "));
-  expect(waves).toHaveLength(2);
-  expect(waves.every(n => n.props["aria-hidden"] === "true")).toBe(true);
+  expect(view.root.findAll(n => n.props.className === "live-call-core")).toHaveLength(0);
+  expect(view.root.findAllByType("svg")).toHaveLength(1);
   expect(view.toJSON().props.className).toContain("is-paused");
   expect(view.root.findByType("button").props["aria-label"]).toBe("پایان تماس صوتی");
   await act(async () => view.unmount());

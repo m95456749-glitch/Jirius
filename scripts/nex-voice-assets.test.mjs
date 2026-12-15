@@ -35,3 +35,14 @@ test('lockscreen surfacing never dismisses secure keyguard', () => {
   assert.match(source,/FLAG_SECURE/);
   assert.doesNotMatch(source,/requestDismissKeyguard|FLAG_DISMISS_KEYGUARD/);
 });
+
+test('one subtle haptic is tied to actual janam playback in both wake paths', () => {
+  const ack = read(native+'WakeAcknowledgement.kt');
+  assert.equal((ack.match(/WakeHaptics\.pulse\(context\)/g) || []).length, 1);
+  assert.ok(ack.indexOf('audio.start()') < ack.indexOf('WakeHaptics.pulse(context)'));
+  const haptic = read(native+'WakeHaptics.kt');
+  assert.match(haptic, /DURATION_MS = 45L/);
+  assert.match(haptic, /AMPLITUDE = 35/);
+  assert.match(haptic, /HAPTIC_FEEDBACK_ENABLED/);
+  assert.match(haptic, /hasVibrator/);
+});
