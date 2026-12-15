@@ -36,24 +36,24 @@ describe("speechEnd", () => {
   const endOf = (levels: number[], noSpeechTicks?: number) =>
     speechEnd(levels.slice(0, endsAt(levels, noSpeechTicks) + 1), noSpeechTicks);
 
-  it("ends at 700 ms of silence, never at 600 ms", () => {
+  it("ends at 1000 ms of silence, never at 900 ms", () => {
     const prefix = [...room(5), ...talk(20)];
-    expect(speechEnd([...prefix, ...room(6)])).toBeNull();
-    expect(speechEnd([...prefix, ...room(7)])).toEqual({ heard: true, silenceMs: 700 });
-    expect(endsAt([...prefix, ...room(30)])).toBe(prefix.length - 1 + 7);
+    expect(speechEnd([...prefix, ...room(9)])).toBeNull();
+    expect(speechEnd([...prefix, ...room(10)])).toEqual({ heard: true, silenceMs: 1000 });
+    expect(endsAt([...prefix, ...room(30)])).toBe(prefix.length - 1 + 10);
   });
   it("hears speech that starts immediately", () => {
     const at = endsAt([...talk(20), ...room(30)]);
     expect(at).toBeGreaterThanOrEqual(20 + 5);
-    expect(at).toBeLessThanOrEqual(20 + 7);
+    expect(at).toBeLessThanOrEqual(20 + 10);
   });
-  it("preserves a 600 ms breath and keeps a 700 ms tail after resuming", () => {
+  it("preserves a 600 ms breath and keeps a 1000 ms tail after resuming", () => {
     const parts = [...room(5), ...talk(10), ...room(6), ...talk(10)];
-    expect(endsAt([...parts, ...room(30)])).toBe(parts.length - 1 + 7);
-    expect(endOf([...parts, ...room(30)])).toEqual({ heard: true, silenceMs: 700 });
+    expect(endsAt([...parts, ...room(30)])).toBe(parts.length - 1 + 10);
+    expect(endOf([...parts, ...room(30)])).toEqual({ heard: true, silenceMs: 1000 });
   });
   it("a longer mid-command pause ends the current utterance", () => {
-    expect(endsAt([...room(5), ...talk(10), ...room(12), ...talk(10)])).toBe(5 + 10 - 1 + 7);
+    expect(endsAt([...room(5), ...talk(10), ...room(12), ...talk(10)])).toBe(5 + 10 - 1 + 10);
   });
   it("gives up after 8 s of nothing, ignoring a single blip", () => {
     const levels = [...room(30), 0.2, ...room(70)];

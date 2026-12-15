@@ -51,7 +51,7 @@ function pickRecordMime(): string {
 const TICK_MS = 100;
 // Low-latency endpoint: seven 100 ms quiet ticks. Pauses >=700 ms now end
 // the utterance, even after a resumed phrase; no hidden two-second tail.
-const SILENT_TICKS = 7;
+const SILENT_TICKS = 10;
 const NO_SPEECH_TICKS = 80; // 8 s with nothing that stands out
 
 /** How a recording ended. */

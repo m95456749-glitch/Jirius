@@ -217,6 +217,8 @@ class WakeWordManager(
         try {
             check(rec.state == AudioRecord.STATE_INITIALIZED) { "Failed to initialize AudioRecord" }
             try {
+                if (android.media.audiofx.AcousticEchoCanceler.isAvailable())
+                    android.media.audiofx.AcousticEchoCanceler.create(rec.audioSessionId)?.let { effects.add(it); it.enabled = true }
                 if (android.media.audiofx.NoiseSuppressor.isAvailable())
                     android.media.audiofx.NoiseSuppressor.create(rec.audioSessionId)?.let { effects.add(it); it.enabled = true }
                 if (android.media.audiofx.AutomaticGainControl.isAvailable())

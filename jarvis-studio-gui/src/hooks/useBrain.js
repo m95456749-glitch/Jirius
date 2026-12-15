@@ -243,6 +243,7 @@ export function useBrain() {
     }
   }, [storedRef]);
   const voice = useVoice({
+    status,
     stored,
     setStored,
     secretsReady,

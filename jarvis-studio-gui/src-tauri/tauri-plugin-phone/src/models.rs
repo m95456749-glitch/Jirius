@@ -138,6 +138,8 @@ pub struct GestureStartRequest {
 pub struct WakeWordStartRequest {
     #[serde(default)]
     pub reset_user_stop: bool,
+    #[serde(default)]
+    pub capture_active: Option<bool>,
 }
 
 /// Polled wake-word state. `seq` is a monotonic detection counter (JS reacts when it

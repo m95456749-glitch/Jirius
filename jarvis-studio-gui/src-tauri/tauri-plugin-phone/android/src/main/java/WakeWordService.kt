@@ -47,8 +47,12 @@ class WakeWordService : Service() {
         @Volatile
         var instance: WakeWordService? = null
         @Volatile private var stoppedByUser = false
-        const val CHANNEL_ID = "jarvis_wakeword"
+        const val CHANNEL_ID = "nex_microphone_ongoing_v2"
         const val NOTIF_ID = 4201
+        const val WAKE_NOTIF_ID = 4202
+        private const val WAKE_CHANNEL_ID = "nex_wake_entry_v1"
+        private const val LIFECYCLE_PREFS = "nex_wake_lifecycle_v1"
+        private const val ENABLED = "enabled"
         const val ACTION_STOP = "com.jarvis.phone.WAKEWORD_STOP"
 
         /** Set by PhonePlugin BEFORE calling [launch] — a companion (not instance)
@@ -100,6 +104,8 @@ class WakeWordService : Service() {
             get() = instance?.pausedForSpeech == true
 
         /** Temporarily release AudioRecord without stopping the foreground service. */
+        fun setCaptureActive(active: Boolean) { instance?.setCaptureLease(active) }
+
         fun pauseForSpeech() {
             instance?.pauseForSpeechInternal()
         }
@@ -157,7 +163,16 @@ class WakeWordService : Service() {
         var onStartResult: ((Boolean, String?) -> Unit)? = null
 
         /** Start (or no-op if already running) the wake-word foreground service. */
+        private fun enabled(context: Context): Boolean = context.getSharedPreferences(LIFECYCLE_PREFS, Context.MODE_PRIVATE).getBoolean(ENABLED, false)
+        private fun setEnabled(context: Context, value: Boolean): Boolean = try {
+            context.getSharedPreferences(LIFECYCLE_PREFS, Context.MODE_PRIVATE).edit().putBoolean(ENABLED, value).commit()
+        } catch (error: RuntimeException) {
+            android.util.Log.w(TAG, "Could not persist wake service choice", error)
+            false
+        }
+
         fun launch(context: Context) {
+            check(setEnabled(context, true)) { "Could not persist wake service choice" }
             val intent = Intent(context, WakeWordService::class.java)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 context.startForegroundService(intent)
@@ -167,6 +182,7 @@ class WakeWordService : Service() {
         }
 
         fun shutdown(context: Context) {
+            setEnabled(context, false)
             context.stopService(Intent(context, WakeWordService::class.java))
         }
 
@@ -232,10 +248,73 @@ class WakeWordService : Service() {
         catch (_: RuntimeException) { }
     }
 
+    private var captureActive = false
+    private val captureLeaseTimeout = Runnable { captureActive = false; resumeAfterSpeechInternal() }
+    private fun setCaptureLease(active: Boolean) {
+        captureActive = active
+        recycleHandler.removeCallbacks(captureLeaseTimeout)
+        if (active) {
+            pauseForSpeechInternal()
+            recycleHandler.postDelayed(captureLeaseTimeout, 45_000L)
+        } else resumeAfterSpeechInternal()
+    }
+
     private var manager: WakeWordManager? = null
     @Volatile private var pausedForSpeech = false
     private val recycleHandler = android.os.Handler(android.os.Looper.getMainLooper())
     private val recycleRunnable = Runnable { recycleEngine() }
+    private var recoveryAttempt = 0
+    private val recoveryRunnable = Runnable { recoverMicrophone() }
+
+    /** Bounded recovery inside an already authorized microphone FGS, never a boot alarm. */
+    private fun scheduleRecovery() {
+        recycleHandler.removeCallbacks(recoveryRunnable)
+        if (pausedForSpeech || isStoppedByUser || !enabled(this) || instance !== this) return
+        if (recoveryAttempt >= 5) { releaseListeningPower(); stopSelf(); return }
+        val delay = 1_000L shl recoveryAttempt++
+        recycleHandler.postDelayed(recoveryRunnable, delay)
+    }
+
+    private fun recoverMicrophone() {
+        if (manager != null || pausedForSpeech || isStoppedByUser || !enabled(this)) return
+        val candidate = newManager()
+        if (candidate.start()) {
+            manager = candidate
+            lastError = null
+            recoveryAttempt = 0
+            scheduleRecycle()
+        } else {
+            lastError = candidate.lastError
+            candidate.release()
+            scheduleRecovery()
+        }
+    }
+
+    private fun publishWakeEntry() {
+        try {
+            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            val launch = AssistInbox.wakeLaunchIntent(this) ?: return
+            val entry = PendingIntent.getActivity(this, WAKE_NOTIF_ID, launch, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+            val builder = NotificationCompat.Builder(this, WAKE_CHANNEL_ID)
+                .setSmallIcon(applicationInfo.icon)
+                .setContentTitle("نکس آمادهٔ شنیدن است")
+                .setContentText("برای ادامهٔ مکالمه لمس کنید؛ قفل امن دستگاه دور زده نمی‌شود.")
+                .setContentIntent(entry)
+                .addAction(0, "باز کردن مکالمه", entry)
+                .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+                .setOnlyAlertOnce(true)
+                .setAutoCancel(true)
+                .setTimeoutAfter(20_000L)
+            // Android/Play restrict FSI to permitted use cases. No call-category spoofing,
+            // no automatic settings launch, and no assumption that importance grants it.
+            val allowed = Build.VERSION.SDK_INT < 34 || nm.canUseFullScreenIntent()
+            if (allowed) builder.setFullScreenIntent(entry, true)
+            nm.notify(WAKE_NOTIF_ID, builder.build())
+        } catch (error: RuntimeException) {
+            android.util.Log.w(TAG, "Wake entry notification unavailable", error)
+        }
+    }
 
     private var acknowledgement: WakeAcknowledgement? = null
 
@@ -253,6 +332,7 @@ class WakeWordService : Service() {
             val seq = wakeSeq.incrementAndGet()
             pendingWakeSeq.set(seq)
             if (acknowledgement?.play() != true) playWakeCue(applicationContext)
+            publishWakeEntry()
             AssistInbox.surfaceForWake(applicationContext)
             // If Android/keyguard prevents automatic surfacing, keep a user-tappable
             // pending-command notification instead of silently losing the wake.
@@ -286,6 +366,7 @@ class WakeWordService : Service() {
         pausedForSpeech = true
         releaseListeningPower()
         recycleHandler.removeCallbacks(recycleRunnable)
+        recycleHandler.removeCallbacks(recoveryRunnable)
         manager?.release()
         manager = null
         try {
@@ -295,7 +376,7 @@ class WakeWordService : Service() {
     }
 
     private fun resumeAfterSpeechInternal() {
-        if (!pausedForSpeech) return
+        if (captureActive || !pausedForSpeech) return
         pausedForSpeech = false
         if (manager == null) {
             val resumed = newManager()
@@ -305,7 +386,9 @@ class WakeWordService : Service() {
                 scheduleRecycle()
             } else {
                 lastError = resumed.lastError
+                resumed.release()
                 android.util.Log.w(TAG, "resume after speech failed: ${resumed.lastError}")
+                scheduleRecovery()
             }
         }
         try {
@@ -339,7 +422,8 @@ class WakeWordService : Service() {
             // (which starts a brand-new service) takes over from here.
             lastError = mgr.lastError
             android.util.Log.w(TAG, "watchdog: recycle failed (reason=${mgr.lastError}) → stopSelf")
-            stopSelf()
+            mgr.release()
+            scheduleRecovery()
         }
     }
 
@@ -348,7 +432,12 @@ class WakeWordService : Service() {
         if (intent?.action == ACTION_STOP) {
             android.util.Log.i(TAG, "ACTION_STOP → stopSelf")
             stopByUser()
+            setEnabled(this, false)
             stopSelf()
+            return START_NOT_STICKY
+        }
+        if (!enabled(this) || isStoppedByUser) {
+            stopSelfResult(startId)
             return START_NOT_STICKY
         }
         if (pausedForSpeech) {
@@ -356,7 +445,7 @@ class WakeWordService : Service() {
                 onStartResult = null
                 callback(true, null)
             }
-            return START_NOT_STICKY
+            return START_STICKY
         }
         try {
             startForegroundCompat()
@@ -404,10 +493,10 @@ class WakeWordService : Service() {
             onStartResult = null
             cb?.invoke(ready, reason)
         }
-        // Not sticky: a restart after the process dies would come up in the background,
-        // where Android gives a microphone service no mic, showing "listening" for
-        // nothing. JS starts it again when NEX is opened (wakeword.ts).
-        return START_NOT_STICKY
+        // A system restart may restore an already user-enabled service. Android can
+        // still reject microphone/FGS access: the guarded start above stops without
+        // a restart loop. Force-stop, permission revocation and OEM kills are not bypassed.
+        return if (manager != null) START_STICKY else START_NOT_STICKY
     }
 
     private fun startForegroundCompat() {
@@ -431,12 +520,12 @@ class WakeWordService : Service() {
         }
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(applicationInfo.icon)
-            .setContentTitle(if (paused) "NEX is speaking" else if (pendingWakeSeq.get() != 0) "NEX heard you — tap to continue" else "NEX is listening")
-            .setContentText(if (paused) "Microphone paused during speech — tap Stop to turn wake word off" else "Say “Hey Nex” any time — tap Stop to turn this off")
+            .setContentTitle(if (captureActive) "NEX voice conversation" else if (paused) "NEX is speaking" else if (pendingWakeSeq.get() != 0) "NEX heard you — tap to continue" else "NEX is listening")
+            .setContentText(if (captureActive) "Microphone owned by your live call — tap Stop to stop wake listening" else if (paused) "Microphone paused during speech — tap Stop to turn wake word off" else "Say “Hey Nex” any time — tap Stop to turn this off")
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setSilent(true)
-            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
             .apply { if (contentPending != null) setContentIntent(contentPending) }
             .addAction(0, "Stop", stopPending)
             .build()
@@ -448,15 +537,25 @@ class WakeWordService : Service() {
             val channel = NotificationChannel(
                 CHANNEL_ID,
                 "Wake word listening",
-                NotificationManager.IMPORTANCE_LOW,
+                NotificationManager.IMPORTANCE_HIGH,
             ).apply { description = "Shown while NEX is listening for \"Hey Nex\"." }
+            channel.setSound(null, null)
             nm.createNotificationChannel(channel)
+            val wakeChannel = NotificationChannel(WAKE_CHANNEL_ID, "NEX wake entry", NotificationManager.IMPORTANCE_HIGH).apply {
+                description = "User-enabled wake entry; full screen only when Android permits it."
+                lockscreenVisibility = Notification.VISIBILITY_PRIVATE
+                setSound(null, null)
+            }
+            nm.createNotificationChannel(wakeChannel)
         }
     }
 
     override fun onDestroy() {
         android.util.Log.i(TAG, "onDestroy")
         recycleHandler.removeCallbacks(recycleRunnable)
+        recycleHandler.removeCallbacks(recoveryRunnable)
+        recycleHandler.removeCallbacks(captureLeaseTimeout)
+        try { (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).cancel(WAKE_NOTIF_ID) } catch (_: RuntimeException) { }
         releaseListeningPower()
         acknowledgement?.release()
         acknowledgement = null

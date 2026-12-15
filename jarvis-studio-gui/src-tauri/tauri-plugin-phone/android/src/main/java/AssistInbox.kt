@@ -35,6 +35,25 @@ object AssistInbox {
     var shown = false
 
     private var wakeAt = 0L
+    private const val WAKE_TOKEN = "com.jarvis.phone.WAKE_ENTRY_TOKEN"
+    private var wakeToken: String? = null
+
+    @Synchronized
+    fun wakeLaunchIntent(context: Context): Intent? {
+        val launch = context.packageManager.getLaunchIntentForPackage(context.packageName) ?: return null
+        val token = java.util.UUID.randomUUID().toString()
+        wakeToken = token
+        return launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP).putExtra(WAKE_TOKEN, token)
+    }
+
+    @Synchronized
+    fun takeWakeLaunch(intent: Intent?) {
+        val supplied = intent?.getStringExtra(WAKE_TOKEN) ?: return
+        intent.removeExtra(WAKE_TOKEN)
+        if (supplied != wakeToken) return
+        wakeToken = null
+        wakeAt = SystemClock.elapsedRealtime()
+    }
 
     /** NEX is showing as a sheet over another app, not as the full app. */
     @Volatile

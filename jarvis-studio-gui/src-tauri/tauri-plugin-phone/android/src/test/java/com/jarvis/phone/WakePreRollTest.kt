@@ -35,10 +35,10 @@ class WakePreRollTest {
         // "Hey Jarvis open YouTube": the tail of "Jarvis", then the command at once.
         val (end, c) = run("LLLLLLLLLL" + ".".repeat(100), seed = ShortArray(48_000) { 7 })
         assertTrue(c.speech)
-        assertEquals(18, end) // 720 ms (9 chunks) after the last loud one
+        assertEquals(22, end) // 1040 ms (13 chunks) after the last loud one
         val audio = c.audio()
         assertEquals(7, audio[0].toInt()) // the pre-roll leads the clip
-        assertEquals(48_000 + 19 * 1280, audio.size)
+        assertEquals(48_000 + 23 * 1280, audio.size)
         assertEquals(0, audio[48_000].toInt()) // then every chunk after the wake, none lost
     }
 
@@ -48,41 +48,41 @@ class WakePreRollTest {
         // isn't speech, so the command after the pause is not a resume: 700 ms still ends it.
         val (end, c) = run("LL" + ".".repeat(18) + "LLLLLL" + ".".repeat(100))
         assertTrue(c.speech)
-        assertEquals(34, end)
+        assertEquals(38, end)
     }
 
     @Test
-    fun `a 640 ms breath survives and resumed speech still ends after 720 ms`() {
+    fun `a 640 ms breath survives and resumed speech still ends after 1040 ms`() {
         val (end, c) = run("LLLLLL" + ".".repeat(8) + "LLLLLL" + ".".repeat(100))
         assertTrue(c.speech)
-        assertEquals(28, end)
+        assertEquals(32, end)
     }
 
     @Test
-    fun `a full endpoint pause submits the first command without a 5500ms floor`() {
+    fun `a 720ms mid-sentence pause does not submit the command`() {
         val (end, _) = run("LLLLLL" + ".".repeat(9) + "LLLLLL" + ".".repeat(100))
-        assertEquals(14, end)
+        assertEquals(33, end)
     }
 
     @Test
-    fun `nothing said - ends at 5500 ms with no speech, and the wake's own tail doesn't count`() {
+    fun `nothing said - ends at 5000 ms with no speech, and the wake's own tail doesn't count`() {
         val (end, c) = run("LLL" + ".".repeat(100))
         assertFalse(c.speech)
-        assertEquals(68, end) // 50 chunks = 5500 ms
+        assertEquals(62, end) // 50 chunks = 5000 ms
     }
 
     @Test
-    fun `scattered room blips are not speech - a silent wake ends at 5500 ms`() {
+    fun `scattered room blips are not speech - a silent wake ends at 5000 ms`() {
         val (end, c) = run("L" + ".L..".repeat(30))
         assertFalse(c.speech)
-        assertEquals(68, end)
+        assertEquals(62, end)
     }
 
     @Test
     fun `a long command is cut at the 15 s ceiling`() {
         val (end, c) = run("L".repeat(200))
         assertTrue(c.speech)
-        assertEquals(187, end) // 188 chunks = 15.05500 ms (the buffer fills half-way into the last)
+        assertEquals(187, end) // 188 chunks = 15.05000 ms (the buffer fills half-way into the last)
     }
 
     @Test fun acknowledgementDoesNotEnterAudioOrConsumeListeningBudget() {
@@ -91,7 +91,7 @@ class WakePreRollTest {
         assertFalse(capture.speech)
         assertArrayEquals(shortArrayOf(7), capture.audio())
         repeat(10) { assertFalse(capture.add(ShortArray(1280) { 8 }, true)) }
-        repeat(8) { assertFalse(capture.add(ShortArray(1280), false)) }
+        repeat(12) { assertFalse(capture.add(ShortArray(1280), false)) }
         assertTrue(capture.add(ShortArray(1280), false))
         assertTrue(capture.speech)
     }
@@ -101,14 +101,14 @@ class WakePreRollTest {
         assertFalse(capture.add(ShortArray(1280), true, maskPlayback = true))
         repeat(2) { assertFalse(capture.add(ShortArray(1280) { 42 }, true)) }
         assertTrue(capture.speech)
-        repeat(8) { assertFalse(capture.add(ShortArray(1280), false)) }
+        repeat(12) { assertFalse(capture.add(ShortArray(1280), false)) }
         assertTrue(capture.add(ShortArray(1280), false))
     }
 
-    @Test fun lateCommandStillEndsAfter700msSilence() {
-        val (end, capture) = run(".".repeat(65) + "LLLLLL" + ".".repeat(20))
+    @Test fun lateCommandEndsAfter1000msSilence() {
+        val (end, capture) = run(".".repeat(55) + "LLLLLL" + ".".repeat(20))
         assertTrue(capture.speech)
-        assertEquals(79, end)
+        assertEquals(73, end)
     }
 
     private fun chunk(rms: Double) =

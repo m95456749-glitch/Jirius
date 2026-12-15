@@ -140,6 +140,7 @@ internal class VolumeArgs {
 @InvokeArg
 internal class WakeWordStartArgs {
     var resetUserStop: Boolean = false
+    var captureActive: Boolean? = null
 }
 
 @InvokeArg
@@ -1440,6 +1441,13 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
     @Command
     fun startWakeWord(invoke: Invoke) {
         val args = invoke.parseArgs(WakeWordStartArgs::class.java)
+        args.captureActive?.let {
+            activity.runOnUiThread {
+                WakeWordService.setCaptureActive(it)
+                invoke.resolve(result(true, "Voice capture lease updated"))
+            }
+            return
+        }
         if (args.resetUserStop) WakeWordService.clearUserStop()
         if (WakeWordService.isStoppedByUser) {
             invoke.resolve(result(false, "Wake-word listening was stopped from its notification. Open NEX to resume it."))

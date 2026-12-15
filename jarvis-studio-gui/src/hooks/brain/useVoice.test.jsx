@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mic = { done: null, noSpeechMs: undefined, starts: 0 };
 let wake = null; // the options useVoice hands the wake singleton
+let barge;
 let heard = ""; // what the recogniser writes for the next recording
 
 vi.mock("../../brain/platform/cloudAudioConsent", () => ({
@@ -22,6 +23,13 @@ vi.mock("../../brain/platform", () => ({
 vi.mock("../../brain/platform/webspeech", () => ({
   webSpeechTTS: { stop: vi.fn(), speak: vi.fn(async () => {}) },
   stopTtsForCapture: vi.fn(async () => true),
+}));
+vi.mock("../../brain/platform/bargeIn", () => ({
+  BargeInCapture: class {
+    triggered = false;
+    async start(options) { barge = { options, capture: this }; }
+    cancel() { this.cancelled = true; }
+  },
 }));
 vi.mock("../../brain/platform/wakeword", () => ({
   syncWakeWord: (opts) => {
@@ -77,6 +85,7 @@ beforeEach(async () => {
   vi.stubGlobal("document", new EventTarget()); // never "visible": no assistant polling
   Object.assign(mic, { done: null, noSpeechMs: undefined, starts: 0, stops: 0, cancelled: false, onInterrupted: null });
   heard = "";
+  barge = null;
   sent = [];
   const voiceMarksRef = { current: null };
   props = {
@@ -491,5 +500,70 @@ describe("secure credential startup diagnostics", () => {
     await act(async () => renderer.update(createElement(App, props)));
     expect(props.pushWarning).toHaveBeenCalledWith(expect.stringContaining("کلید Groq"));
     expect(mic.starts).toBe(0);
+  });
+});
+
+
+describe("visible wake continuation", () => {
+  it("opens the next turn without another wake and exits on five seconds silence", async () => {
+    document.visibilityState = "visible";
+    await wakeSays("سلام");
+    expect(props.sendMessage).toHaveBeenCalledWith("سلام");
+    expect(voice.continuousVoice).toBe(true);
+    expect(mic.starts).toBe(1);
+    expect(mic.noSpeechMs).toBe(5000);
+    await speakerStops({ heard: false, silenceMs: 5000 });
+    expect(voice.continuousVoice).toBe(false);
+    expect(transcribe).not.toHaveBeenCalled();
+  });
+  it("does not start a live microphone from a hidden wake delivery", async () => {
+    document.visibilityState = "hidden";
+    await wakeSays("سلام");
+    expect(mic.starts).toBe(0);
+    expect(voice.continuousVoice).toBe(false);
+  });
+  it("accepts the standalone Persian farewell فعلاً", async () => {
+    await act(async () => voice.startContinuousVoice());
+    heard = "فعلاً";
+    await speakerStops();
+    expect(props.sendMessage).not.toHaveBeenCalled();
+    expect(voice.continuousVoice).toBe(false);
+  });
+});
+
+
+describe("local barge-in handoff", () => {
+  it("waits for native STOP and the captured command before opening the next main mic", async () => {
+    document.visibilityState = "visible";
+    await act(async () => voice.startContinuousVoice());
+    let finishReply;
+    props.sendMessage.mockImplementationOnce(() => new Promise(r => { finishReply = r; }));
+    heard = "سلام";
+    let turn;
+    await act(async () => { turn = mic.done({ heard: true, silenceMs: 1000 }); });
+    props.status = "speaking";
+    await act(async () => renderer.update(createElement(App, { ...props })));
+    expect(barge).not.toBeNull();
+    barge.capture.triggered = true;
+    await act(async () => barge.options.onStart());
+    expect(stopTtsForCapture).toHaveBeenCalled();
+    await act(async () => { finishReply(); });
+    expect(mic.starts).toBe(1);
+    heard = "ساعت چند است";
+    await act(async () => { await barge.options.onComplete(new Blob(["user PCM"])); await turn; });
+    expect(props.sendMessage).toHaveBeenLastCalledWith("ساعت چند است");
+    expect(mic.starts).toBe(2);
+  });
+  it("STOP discards an interrupted capture and never uploads its pending blob", async () => {
+    document.visibilityState = "visible";
+    await act(async () => voice.startContinuousVoice());
+    props.status = "speaking";
+    await act(async () => renderer.update(createElement(App, { ...props })));
+    barge.capture.triggered = true;
+    await act(async () => barge.options.onStart());
+    await act(async () => voice.stopContinuousVoice());
+    await act(async () => barge.options.onComplete(new Blob(["discarded"])));
+    expect(transcribe).not.toHaveBeenCalled();
+    expect(voice.continuousVoice).toBe(false);
   });
 });

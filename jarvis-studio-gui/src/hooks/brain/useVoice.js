@@ -18,6 +18,7 @@ import {
   transcribe,
 } from "../../brain/platform/stt";
 import { requireCloudAudioReady, CLOUD_AUDIO_SETTINGS_CHANGED } from "../../brain/platform/cloudAudioConsent";
+import { setVoiceCaptureLease } from "../../brain/platform/voiceCaptureLease";
 import { syncWakeWord } from "../../brain/platform/wakeword";
 import { saveStored } from "./storage";
 
@@ -82,6 +83,7 @@ export function useVoice({
   setStored,
   secretsReady,
   setStatus,
+  status,
   busyRef,
   brainRef,
   listeningRef,
@@ -95,6 +97,9 @@ export function useVoice({
   const [privacyRevision, setPrivacyRevision] = useState(0);
   const [liveTranscript, setLiveTranscript] = useState("");
   const previewAbortRef = useRef(null);
+  const bargeMonitorRef = useRef(null);
+  const bargePendingRef = useRef(null);
+  const bargeAvailableRef = useRef(true);
   const micRef = useRef(null); // MicRecorder (push-to-talk)
   const listenGenerationRef = useRef(0);
   // Hard ceiling on one push-to-talk recording (see startListen).
@@ -139,6 +144,8 @@ export function useVoice({
         if (!permission.ok) throw new Error(permission.summary || "Microphone permission is required.");
         // Wait for a confirmed native stop; never open a microphone on a failed bridge.
         if (!(await stopTtsForCapture())) throw new Error("Couldn't stop audio playback.");
+        if (generation !== listenGenerationRef.current) return false;
+        if (continuousRef.current) await setVoiceCaptureLease(true);
         if (generation !== listenGenerationRef.current) return false;
         if (!micRef.current) micRef.current = new MicRecorder();
         setLiveTranscript("");
@@ -226,6 +233,10 @@ export function useVoice({
 
   const cancelListen = useCallback(async () => {
     previewAbortRef.current?.abort();
+    bargeMonitorRef.current?.cancel();
+    bargeMonitorRef.current = null;
+    bargePendingRef.current?.resolve(null);
+    bargePendingRef.current = null;
     setLiveTranscript("");
     listenGenerationRef.current++;
     clearTimeout(listenTimerRef.current);
@@ -274,8 +285,9 @@ export function useVoice({
   // Stop recording, transcribe, and send the recognised text as a turn. `end`: how the
   // speaker stopped, when the recording ended by itself (MicRecorder.onSpeechEnd).
   const finishListen = useCallback(
-    async ({ auto, end } = {}) => {
-      if (!listeningRef.current || !micRef.current) return;
+    async ({ auto, end, providedBlob } = {}) => {
+      if (!providedBlob && (!listeningRef.current || !micRef.current)) return;
+      if (providedBlob && !continuousRef.current) return;
       const generation = listenGenerationRef.current;
       previewAbortRef.current?.abort();
       const heardAt = Date.now();
@@ -284,9 +296,9 @@ export function useVoice({
       clearTimeout(listenTimerRef.current);
       listeningRef.current = false;
       setStatus("thinking");
-      let blob = null;
+      let blob = providedBlob || null;
       try {
-        blob = await micRef.current.stop();
+        if (!providedBlob) blob = await micRef.current.stop();
       } catch {
         /* ignore */
       }
@@ -333,7 +345,7 @@ export function useVoice({
       }
       if (continuousRef.current && (stored.language || "fa") === "fa") text = normalizePersianTranscript(text);
       const farewell = text.replace(/[ً-ٰٟ]/g, "").replace(/‌/g, " ").replace(/[.!؟?،]/g, "").trim();
-      if (continuousRef.current && /^(?:فعلا\s+)?(?:خداحافظ|خدا حافظ|خسته نباشی)$/.test(farewell)) {
+      if (continuousRef.current && /^(?:(?:فعلا\s+)?(?:خداحافظ|خدا حافظ|خسته نباشی)|فعلا)$/.test(farewell)) {
         continuousRef.current = false;
         setContinuousVoice(false);
         setStatus("idle");
@@ -350,12 +362,16 @@ export function useVoice({
           auto,
         );
       } catch (error) {
-        if (!continuousRef.current) throw error;
-        continuousRef.current = false;
-        setContinuousVoice(false);
-        pushWarning("Voice conversation stopped: " + (error?.message || error));
-        if (!busyRef.current) setStatus("idle");
-        return;
+        // A confirmed barge-in intentionally stops AudioTrack. Preserve its PCM
+        // command instead of treating that expected playback interruption as STOP.
+        if (!bargePendingRef.current) {
+          if (!continuousRef.current) throw error;
+          continuousRef.current = false;
+          setContinuousVoice(false);
+          pushWarning("Voice conversation stopped: " + (error?.message || error));
+          if (!busyRef.current) setStatus("idle");
+          return;
+        }
       }
       if (!continuousRef.current || generation !== listenGenerationRef.current) return;
       if (failed || silent || !text.trim()) {
@@ -364,7 +380,17 @@ export function useVoice({
         pushWarning("Voice conversation stopped after silence or an error. Start it again to continue.");
         return;
       }
-      // sendMessage resolves after TTS, so the microphone is closed during playback.
+      const pendingBarge = bargePendingRef.current;
+      if (pendingBarge) {
+        const interrupted = await pendingBarge.promise;
+        if (bargePendingRef.current === pendingBarge) bargePendingRef.current = null;
+        if (!continuousRef.current || generation !== listenGenerationRef.current) return;
+        if (interrupted) {
+          await finishListenRef.current?.({ auto: true, providedBlob: interrupted, end: { heard: true, silenceMs: 1000 } });
+          return;
+        }
+      }
+      // sendMessage resolves after TTS, so the main STT microphone is closed during playback.
       // A chain may already have started a new recording; do not open another one.
       if (!listeningRef.current && !(await startListen({ autoSend: true }))) {
         continuousRef.current = false;
@@ -383,6 +409,63 @@ export function useVoice({
       setStatus,
     ],
   );
+
+  useEffect(() => {
+    if (!continuousVoice) return undefined;
+    const renew = setInterval(() => { void setVoiceCaptureLease(true).catch(() => {
+      bargeMonitorRef.current?.cancel();
+      bargePendingRef.current?.resolve(null);
+      bargeAvailableRef.current = false;
+    }); }, 15_000);
+    return () => { clearInterval(renew); void setVoiceCaptureLease(false).catch(() => {}); };
+  }, [continuousVoice]);
+
+  useEffect(() => {
+    if (!continuousVoice || status !== "speaking" || !bargeAvailableRef.current) return undefined;
+    if (typeof document !== "undefined" && document.visibilityState === "hidden") return undefined;
+    let disposed = false;
+    let monitor;
+    const generation = listenGenerationRef.current;
+    void import("../../brain/platform/bargeIn").then(({ BargeInCapture }) => {
+      if (disposed || !continuousRef.current || generation !== listenGenerationRef.current) return;
+      monitor = new BargeInCapture();
+      bargeMonitorRef.current = monitor;
+      let pending;
+      void monitor.start({
+        onStart: () => {
+          if (!continuousRef.current || generation !== listenGenerationRef.current) { monitor.cancel(); return; }
+          let resolve;
+          const promise = new Promise(r => { resolve = r; });
+          pending = { promise, resolve };
+          bargePendingRef.current = pending;
+          // Confirm native stop before any captured command can be submitted.
+          pending.stopped = stopTtsForCapture().catch(() => false);
+          void pending.stopped.then(stopped => {
+            if (!stopped) { monitor.cancel(); pending.resolve(null); }
+          });
+        },
+        onComplete: async blob => {
+          const stopped = pending && await pending.stopped;
+          if (stopped && continuousRef.current && generation === listenGenerationRef.current) pending.resolve(blob);
+          else pending?.resolve(null);
+          if (bargeMonitorRef.current === monitor) bargeMonitorRef.current = null;
+        },
+        onError: () => {
+          pending?.resolve(null);
+          if (bargeMonitorRef.current === monitor) bargeMonitorRef.current = null;
+          if (!disposed && continuousRef.current) {
+            bargeAvailableRef.current = false;
+            pushWarning("قطع پاسخ با صدا در این دستگاه آماده نیست؛ حذف اکو تأیید نشد یا میکروفون قطع شد. از دکمهٔ توقف استفاده کنید.");
+          }
+        },
+      });
+    }).catch(() => { bargeAvailableRef.current = false; });
+    return () => {
+      disposed = true;
+      // Keep an already triggered bounded capture through the speaking→idle edge.
+      if (!monitor?.triggered) { monitor?.cancel(); if (bargeMonitorRef.current === monitor) bargeMonitorRef.current = null; }
+    };
+  }, [continuousVoice, status, pushWarning]);
 
   // Error/silence exits also end the session; release the local model on every exit.
   useEffect(() => {
@@ -414,6 +497,7 @@ export function useVoice({
     if (continuousRef.current || busyRef.current || listeningRef.current || listenStartingRef.current) return;
     if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
     continuousRef.current = true;
+    bargeAvailableRef.current = true;
     setContinuousVoice(true);
     if (!(await startListen({ autoSend: true }))) {
       continuousRef.current = false;
@@ -452,6 +536,9 @@ export function useVoice({
       continuousRef.current = false;
       transcriptionAbortRef.current?.abort();
       previewAbortRef.current?.abort();
+      bargeMonitorRef.current?.cancel();
+      bargePendingRef.current?.resolve(null);
+      bargePendingRef.current = null;
       voskReleaseRef.current?.();
       voskReleaseRef.current = null;
       if (voiceTurnRef.current) turnAbortRef?.current?.abort();
@@ -570,10 +657,43 @@ export function useVoice({
             },
             // The wake capture always ends by itself (a pause, nothing said, its ceiling),
             // so a command that stops on a joiner listens on for the rest (sendHeard).
-            onCommand: (text, heard) => {
+            onCommand: async (text, heard) => {
               setLiveTranscript(text);
               setWakeTriggered((n) => n + 1);
-              void wakeHandlersRef.current?.sendHeard(text, heard, true);
+              // A visible wake entry becomes a bounded live call, not a one-shot.
+              // Hidden WebViews never open a foreground conversation microphone.
+              const foreground = typeof document !== "undefined" && document.visibilityState === "visible";
+              const generation = listenGenerationRef.current;
+              if (foreground) {
+                continuousRef.current = true;
+                bargeAvailableRef.current = true;
+                setContinuousVoice(true);
+              }
+              try {
+                if (foreground) await setVoiceCaptureLease(true);
+                if (generation !== listenGenerationRef.current) return;
+                try {
+                  await wakeHandlersRef.current?.sendHeard(text, heard, true);
+                } catch (error) {
+                  if (!bargePendingRef.current) throw error;
+                }
+                const pending = bargePendingRef.current;
+                if (pending) {
+                  const blob = await pending.promise;
+                  if (bargePendingRef.current === pending) bargePendingRef.current = null;
+                  if (!continuousRef.current || generation !== listenGenerationRef.current) return;
+                  if (blob) {
+                    await finishListenRef.current?.({ auto: true, providedBlob: blob, end: { heard: true, silenceMs: 1000 } });
+                    return;
+                  }
+                }
+                if (foreground && continuousRef.current && generation === listenGenerationRef.current && !listeningRef.current && !busyRef.current)
+                  if (!(await startListen({ autoSend: true }))) { continuousRef.current = false; setContinuousVoice(false); }
+              } catch (error) {
+                continuousRef.current = false;
+                setContinuousVoice(false);
+                pushWarning("مکالمهٔ بیدارباش متوقف شد: " + (error?.message || error));
+              }
             },
             onError: (msg) => pushWarning(`Wake word: ${msg}`),
             onFatal: (msg) => pushWarning(`“Hey Nex” stopped: ${msg}`),
@@ -605,6 +725,7 @@ export function useVoice({
     })();
     return () => { current = false; }; // singleton owns native lifecycle
   }, [
+    startListen,
     privacyRevision,
     secretsReady,
     alwaysOn,

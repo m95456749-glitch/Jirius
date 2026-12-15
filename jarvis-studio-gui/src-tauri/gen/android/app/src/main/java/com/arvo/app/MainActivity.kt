@@ -23,6 +23,7 @@ class MainActivity : TauriActivity() {
     super.onCreate(savedInstanceState)
     RoutineAlarms.takeTap(intent)
     ShareInbox.take(intent)
+    AssistInbox.takeWakeLaunch(intent)
     val woke = takeWakeAndLightScreen()
     if (AssistInbox.take(this, intent) || woke) AssistInbox.setCompact(this, true)
   }
@@ -31,7 +32,9 @@ class MainActivity : TauriActivity() {
   // or unlock secure keyguard. Android may still deny background starts.
   private fun takeWakeAndLightScreen(): Boolean {
     if (!AssistInbox.takeWake()) return false
-    window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+    window.addFlags(WindowManager.LayoutParams.FLAG_SECURE or WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    // Bounded entry window: do not keep a phone bright indefinitely after a false wake.
+    window.decorView.postDelayed({ window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }, 20_000L)
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
       setShowWhenLocked(true)
       setTurnScreenOn(true)
@@ -52,6 +55,7 @@ class MainActivity : TauriActivity() {
     RoutineAlarms.takeTap(intent)
     ShareInbox.take(intent)
     // The assistant gesture, or "Hey Jarvis" said over another app (WakeWordService).
+    AssistInbox.takeWakeLaunch(intent)
     val woke = takeWakeAndLightScreen()
     if (AssistInbox.take(this, intent) || woke) AssistInbox.setCompact(this, true)
   }
@@ -90,6 +94,7 @@ class MainActivity : TauriActivity() {
       @Suppress("DEPRECATION")
       window.clearFlags(WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON or WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED)
     }
+    window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     AssistInbox.shown = false
     AssistInbox.setCompact(this, false)
   }

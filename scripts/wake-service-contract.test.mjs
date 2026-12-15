@@ -14,7 +14,9 @@ test('wake listener stays a visible microphone FGS across task removal, with an 
   assert.match(service, /\.setOnlyAlertOnce\(true\)/);
   assert.match(service, /\.setSilent\(true\)/);
   assert.match(service, /\.addAction\(0, "Stop", stopPending\)/);
-  assert.doesNotMatch(service, /return START_STICKY\b/);
+  assert.match(service, /return START_STICKY/);
+  assert.match(service, /!enabled\(this\) \|\| isStoppedByUser/);
+  assert.match(service, /return START_NOT_STICKY/);
 });
 test('screen-off CPU lease is timed and released during speech and service destruction', () => {
   assert.match(service, /PARTIAL_WAKE_LOCK/);
@@ -71,8 +73,8 @@ test('Nex acknowledgement is a small local Persian clip, with a full listening w
   assert.equal(wav.readUInt32LE(24), 24000);
   assert.ok(wav.length > 10000 && wav.length < 40000);
   const capture = readFileSync(java + 'WakePreRoll.kt', 'utf8');
-  assert.match(capture, /MIN_LISTEN_MS = 700L/);
-  assert.match(capture, /SILENCE_MS = 700L/);
+  assert.match(capture, /MIN_LISTEN_MS = 1_000L/);
+  assert.match(capture, /SILENCE_MS = 1_000L/);
   assert.match(service, /acknowledgement\?\.play\(\)/);
   const manager = readFileSync(java + 'WakeWordManager.kt', 'utf8');
   assert.match(manager, /maskPlayback = acknowledging\(\)/);
