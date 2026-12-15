@@ -44,21 +44,16 @@ function pickRecordMime(): string {
 }
 
 const TICK_MS = 100;
-const SILENT_TICKS = 14; // 1.4 s of quiet after speech
-// Speech again after this much quiet (400 ms) means the speaker went on to another part
-// ("turn on the torch … and set an alarm"), and from then on it takes LONG_SILENT_TICKS
-// (2 s) of quiet to end: a 1.2 s pause between parts plus a word's fade reached the old
-// 1.4 s and sent half a chain (2026-12-04 audit). The wake capture does the same
-// (CommandCapture in WakePreRoll.kt).
-const RESUME_GAP_TICKS = 4;
-const LONG_SILENT_TICKS = 20;
+// Low-latency endpoint: seven 100 ms quiet ticks. Pauses >=700 ms now end
+// the utterance, even after a resumed phrase; no hidden two-second tail.
+const SILENT_TICKS = 7;
 const NO_SPEECH_TICKS = 80; // 8 s with nothing that stands out
 
 /** How a recording ended. */
 export interface SpeechEnd {
   /** Something stood out from the room. False: it ended with nothing said. */
   heard: boolean;
-  /** The quiet it waited for (the per-request timings): 1.4 s, 2 s after a resume, or
+  /** The quiet it waited for (the per-request timings): 700 ms, or
    *  the no-speech limit. */
   silenceMs: number;
 }
@@ -79,14 +74,11 @@ export function speechEnd(levels: number[], noSpeechTicks = NO_SPEECH_TICKS): Sp
   let last = -1; // the last tick of the last run of 2+ loud ones (a lone one is a blip)
   let run = 0;
   let quietest = Infinity;
-  let resumed = false;
   levels.forEach((level, i) => {
     // Loud must also be a rise: the WebView's noise suppressor takes ~2 s to settle on a
     // noisy room, and that only ever falls (measured in Chromium, 0.015 → 0.004).
     run = level > loud && level > quietest * 1.5 ? run + 1 : 0;
     if (run >= 2) {
-      // i - run - last: the quiet ticks between the last speech and this run's first tick.
-      if (last >= 0 && i - run - last >= RESUME_GAP_TICKS) resumed = true;
       last = i;
     }
     if (level > 0) quietest = Math.min(quietest, level);
@@ -96,7 +88,10 @@ export function speechEnd(levels: number[], noSpeechTicks = NO_SPEECH_TICKS): Sp
       ? { heard: false, silenceMs: noSpeechTicks * TICK_MS }
       : null;
   }
-  const silent = resumed ? LONG_SILENT_TICKS : SILENT_TICKS;
+  // Do not finalize on the first loud tick of resumed speech while waiting
+  // for its second confirming tick (especially after a 600 ms breath).
+  if (run > 0) return null;
+  const silent = SILENT_TICKS;
   return levels.length - 1 - last >= silent ? { heard: true, silenceMs: silent * TICK_MS } : null;
 }
 

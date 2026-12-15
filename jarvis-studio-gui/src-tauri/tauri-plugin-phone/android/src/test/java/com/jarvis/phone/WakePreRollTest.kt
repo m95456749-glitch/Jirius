@@ -35,53 +35,33 @@ class WakePreRollTest {
         // "Hey Jarvis open YouTube": the tail of "Jarvis", then the command at once.
         val (end, c) = run("LLLLLLLLLL" + ".".repeat(20), seed = ShortArray(48_000) { 7 })
         assertTrue(c.speech)
-        assertEquals(9 + 18, end) // 1.4 s (18 chunks) after the last loud one
+        assertEquals(9 + 9, end) // 720 ms (9 chunks) after the last loud one
         val audio = c.audio()
         assertEquals(7, audio[0].toInt()) // the pre-roll leads the clip
-        assertEquals(48_000 + 28 * 1280, audio.size)
+        assertEquals(48_000 + 19 * 1280, audio.size)
         assertEquals(0, audio[48_000].toInt()) // then every chunk after the wake, none lost
     }
 
     @Test
     fun `two breaths - a pause after the wake doesn't end it before the command`() {
         // wake tail, ~1.5 s waiting for the beep, then the command. The wake's own tail
-        // isn't speech, so the command after the pause is not a resume: 1.4 s still ends it.
+        // isn't speech, so the command after the pause is not a resume: 700 ms still ends it.
         val (end, c) = run("LL" + ".".repeat(18) + "LLLLLL" + ".".repeat(20))
         assertTrue(c.speech)
-        assertEquals(25 + 18, end)
+        assertEquals(25 + 9, end)
     }
 
     @Test
-    fun `a first pause of 1_2 s survives, and the speaker going on earns the 2 s window`() {
-        // "turn on the torch … and set an alarm": cut at its first breath with a 1 s window
-        // (2026-12-04).
-        val (end, c) = run("LLLLLL" + ".".repeat(15) + "LLLLLL" + ".".repeat(30))
+    fun `a 640 ms breath survives and resumed speech still ends after 720 ms`() {
+        val (end, c) = run("LLLLLL" + ".".repeat(8) + "LLLLLL" + ".".repeat(20))
         assertTrue(c.speech)
-        assertEquals(26 + 25, end) // 2 s (25 chunks) after the last loud one
+        assertEquals(19 + 9, end)
     }
 
     @Test
-    fun `after a resume, 1_2 s and 1_8 s pauses between the parts of a chain survive`() {
-        val (end, c) = run(
-            "LLLLLL" + ".".repeat(6) + // a 480 ms breath, then the speaker goes on: a resume
-                "LLLLLL" + ".".repeat(15) + // 1.2 s
-                "LLLLLL" + ".".repeat(23) + // 1.84 s
-                "LLLLLL" + ".".repeat(30),
-        )
-        assertTrue(c.speech)
-        assertEquals(67 + 25, end)
-    }
-
-    @Test
-    fun `a breath inside a phrase is not a resume - 1_4 s still ends it`() {
-        val (end, _) = run("LLLLLL" + "..." + "LLLLLL" + ".".repeat(30)) // 240 ms
-        assertEquals(14 + 18, end)
-    }
-
-    @Test
-    fun `before any resume a pause over 1_4 s ends the command`() {
-        val (end, _) = run("LLLLLL" + ".".repeat(18) + "LLLLLL" + ".".repeat(30))
-        assertEquals(5 + 18, end)
+    fun `a 720 ms pause ends the turn before later speech`() {
+        val (end, _) = run("LLLLLL" + ".".repeat(9) + "LLLLLL")
+        assertEquals(5 + 9, end)
     }
 
     @Test

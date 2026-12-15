@@ -3,6 +3,8 @@ import { defineConfig } from 'vitest/config';
 // without a Rust/WASM or Android SDK installation. The default suite still builds core.
 export default defineConfig({ test: { include: [
   'src/brain/platform/webspeech.test.ts',
+  'src/brain/platform/stt.test.ts',
+  'src/hooks/brain/useChatTurns.test.jsx',
   'src/brain/platform/edgeTtsConsent.test.ts',
   'src/brain/platform/geminiTtsConsent.test.ts',
   'src/brain/providers/streaming.test.ts',

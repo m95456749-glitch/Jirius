@@ -20,7 +20,7 @@ npm run test:contracts
 git diff --check
 ```
 
-`test:audio` runs core-independent audio/privacy/persona/transport suites without the Rust/WASM setup. It does not replace the default full test suite or Android build. Current focused result: 70 tests passed; contract result: 10 golden fixtures passed.
+`test:audio` runs core-independent audio/privacy/persona/transport suites without the Rust/WASM setup. It does not replace the default full test suite or Android build. Current focused result: 100 tests passed; contract result: 10 golden fixtures passed.
 
 The Kotlin Edge protocol, queue and PCM test sources were also compiled and executed with a standalone Kotlin assertion runner: 14 tests passed. This is not a Gradle/JUnit Android integration build. The previous Gradle attempt could not download its distribution in this environment; full Android compilation remains a CI requirement.
 
@@ -29,3 +29,21 @@ The Kotlin Edge protocol, queue and PCM test sources were also compiled and exec
 On Redmi 13X, test both Persian voices, long replies, repeated turns, STOP during consent lookup/synthesis/playback, consent revocation, network loss, and screen/background lifecycle. Observe AudioTrack underruns, thread cleanup and thermal behavior under sustained use.
 
 Sub-500 ms first **audible** speech and gapless playback are performance targets, not validated guarantees. Edge network connection, service synthesis, MP3 decode and Android focus/output latency remain outside a local queue's control. The present sequential sentence synthesis overlaps with queued playback but may underrun on slow networks; it does not insert artificial inter-sentence sleeps. Measure from final answer approval to first audible PCM separately from model generation/review time. Do not bypass the final-answer gate to meet a latency target.
+
+## Low-latency endpoint and preparation
+
+Tap-to-talk now ends after seven 100 ms quiet ticks (700 ms). Wake capture uses
+700 ms too (observed at 720 ms with 80 ms chunks). Resumed speech no longer adds
+a two-second tail. Short breaths survive; pauses >=700 ms may split a multi-part
+request. Existing no-speech limits, wake-tail grace and max recording duration stay
+unchanged. The VAD does not finalize on the first loud tick of a resumed word.
+
+Edge authorization/bridge preparation runs alongside model generation, without
+sending transcript text or starting synthesis. Only the approved, displayed final
+reply can finish that prepared stream. Unused preparation is cancelled; settings,
+STOP and mute are checked before playback. Sentence synthesis/playback retain the
+bounded native overlap documented above. This is not speculative speech generation
+before answer review, and does not guarantee a particular end-to-end network latency.
+
+Endpoint validation: 13 standalone Kotlin wake/pre-roll/VAD tests passed, plus the
+STT and React preparation-order regression suites included in `test:audio`.

@@ -95,6 +95,18 @@ export function useChatTurns({
       let spoken;
       let approvedReply;
       const request = { ...chat.request, signal: stop.signal };
+      // Prepare authorization/bridge while the model works. This sends no transcript
+      // and cannot synthesize audio: finish() still waits for approval + chat.finish().
+      const initialSpeechConfig = storedRef.current;
+      const preparedOptions = {
+        engine: "edge",
+        language: initialSpeechConfig.language === "en" ? "en" : "fa",
+        voice: initialSpeechConfig.ttsVoice,
+      };
+      const preparedEdge = !mutedRef.current && initialSpeechConfig.tts === "edge" && !stop.signal.aborted
+        ? webSpeechTTS.beginStream(preparedOptions, stop.signal).catch(() => null)
+        : Promise.resolve(null);
+      let preparationUsed = false;
       try {
         // The user may stop while beginChat persists the user message. Do not
         // start an action/model request after that asynchronous boundary.
@@ -140,9 +152,13 @@ export function useChatTurns({
             voice: speechConfig.ttsVoice,
           };
           speech = (async () => {
-            const stream = approvedReply === spoken
-              ? await webSpeechTTS.beginStream(speechOptions, stop.signal)
-              : null;
+            const prepared = await preparedEdge;
+            const sameSettings = speechOptions.engine === "edge" &&
+              speechOptions.language === preparedOptions.language &&
+              speechOptions.voice === preparedOptions.voice;
+            const stream = approvedReply === spoken && sameSettings ? prepared : null;
+            preparationUsed = Boolean(stream);
+            if (prepared && !stream) await prepared.cancel();
             if (stop.signal.aborted || mutedRef.current) {
               await stream?.cancel();
               return;
@@ -179,6 +195,7 @@ export function useChatTurns({
           pushWarning("Speech playback failed: " + (error?.message || error));
         }
       } finally {
+        if (!preparationUsed) await (await preparedEdge)?.cancel();
         if (turnAbortRef.current === stop) turnAbortRef.current = null;
         busyRef.current = false;
         setStatus("idle");

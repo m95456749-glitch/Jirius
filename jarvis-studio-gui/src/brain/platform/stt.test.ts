@@ -36,43 +36,24 @@ describe("speechEnd", () => {
   const endOf = (levels: number[], noSpeechTicks?: number) =>
     speechEnd(levels.slice(0, endsAt(levels, noSpeechTicks) + 1), noSpeechTicks);
 
-  it("ends 1.4 s after the speaker stops, not before", () => {
-    const levels = [...room(5), ...talk(20), ...room(30)];
-    expect(endsAt(levels)).toBe(5 + 20 - 1 + 14);
-    expect(endOf(levels)).toEqual({ heard: true, silenceMs: 1400 });
+  it("ends at 700 ms of silence, never at 600 ms", () => {
+    const prefix = [...room(5), ...talk(20)];
+    expect(speechEnd([...prefix, ...room(6)])).toBeNull();
+    expect(speechEnd([...prefix, ...room(7)])).toEqual({ heard: true, silenceMs: 700 });
+    expect(endsAt([...prefix, ...room(30)])).toBe(prefix.length - 1 + 7);
   });
-  it("hears a command that starts the instant the mic opens", () => {
+  it("hears speech that starts immediately", () => {
     const at = endsAt([...talk(20), ...room(30)]);
-    expect(at).toBeGreaterThanOrEqual(20 + 11);
-    expect(at).toBeLessThanOrEqual(20 + 14);
+    expect(at).toBeGreaterThanOrEqual(20 + 5);
+    expect(at).toBeLessThanOrEqual(20 + 7);
   });
-  it("waits through a short pause", () => {
-    const first = [...room(5), ...talk(10), ...room(10), ...talk(10)];
-    expect(endsAt([...first, ...room(30)])).toBeGreaterThan(first.length);
+  it("preserves a 600 ms breath and keeps a 700 ms tail after resuming", () => {
+    const parts = [...room(5), ...talk(10), ...room(6), ...talk(10)];
+    expect(endsAt([...parts, ...room(30)])).toBe(parts.length - 1 + 7);
+    expect(endOf([...parts, ...room(30)])).toEqual({ heard: true, silenceMs: 700 });
   });
-  it("lets a first pause of 1.2 s go by, and waits 2 s once the speaker went on", () => {
-    // "turn on the torch … and set an alarm" (2026-12-04): the 1.4 s window plus a word's
-    // fade was borderline, and one cut pause ran half the chain.
-    const levels = [...room(5), ...talk(10), ...room(12), ...talk(10), ...room(30)];
-    expect(endsAt(levels)).toBe(5 + 10 + 12 + 10 - 1 + 20);
-    expect(endOf(levels)).toEqual({ heard: true, silenceMs: 2000 });
-  });
-  it("after a resume, 1.2 s and 1.8 s pauses between the parts of a chain go by", () => {
-    const parts = [
-      ...room(5),
-      ...talk(10),
-      ...room(6), // a 600 ms breath, then the speaker goes on: a resume
-      ...talk(10),
-      ...room(12), // 1.2 s
-      ...talk(10),
-      ...room(18), // 1.8 s
-      ...talk(10),
-    ];
-    expect(endsAt([...parts, ...room(30)])).toBe(parts.length - 1 + 20);
-  });
-  it("doesn't take a breath inside a phrase for a resume", () => {
-    const parts = [...room(5), ...talk(10), ...room(3), ...talk(10)]; // 300 ms
-    expect(endsAt([...parts, ...room(30)])).toBe(parts.length - 1 + 14);
+  it("a longer mid-command pause ends the current utterance", () => {
+    expect(endsAt([...room(5), ...talk(10), ...room(12), ...talk(10)])).toBe(5 + 10 - 1 + 7);
   });
   it("gives up after 8 s of nothing, ignoring a single blip", () => {
     const levels = [...room(30), 0.2, ...room(70)];
