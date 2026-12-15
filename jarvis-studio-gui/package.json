@@ -24,7 +24,8 @@
     "test:contracts": "node ../scripts/check-contracts.mjs",
     "test:release-gate": "node --test ../scripts/foundation-gate.test.mjs",
     "check:foundation-gate": "node ../scripts/foundation-gate.mjs",
-    "test:audio": "vitest run --config vitest.audio.config.mjs"
+    "test:audio": "vitest run --config vitest.audio.config.mjs",
+    "test:voice-dryrun": "vitest run --config vitest.voice-dryrun.config.mjs"
   },
   "dependencies": {
     "@fontsource/inter": "^5.2.8",

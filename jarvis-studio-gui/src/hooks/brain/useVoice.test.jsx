@@ -467,3 +467,29 @@ describe("explicit foreground voice conversation (mocked engines)", () => {
     expect(mic.starts).toBe(1);
   });
 });
+
+describe("secure credential startup diagnostics", () => {
+  it("does not treat pending secure hydration as a deleted key or stop native wake", async () => {
+    const previousWake = wake;
+    props.secretsReady = false;
+    props.stored = {};
+    await act(async () => renderer.update(createElement(App, props)));
+    expect(wake).toBe(previousWake);
+    props.pushWarning.mockClear();
+    await act(async () => voice.startListen({ autoSend: true }));
+    expect(mic.starts).toBe(0);
+    expect(props.pushWarning).toHaveBeenCalledWith(expect.stringContaining("بارگذاری"));
+    props.secretsReady = true;
+    props.stored = { groqKey: "gsk_test" };
+    await act(async () => renderer.update(createElement(App, props)));
+    await act(async () => voice.startListen({ autoSend: true }));
+    expect(mic.starts).toBe(1);
+  });
+  it("visibly warns when secure hydration finishes without any STT credential", async () => {
+    props.stored = {};
+    props.pushWarning.mockClear();
+    await act(async () => renderer.update(createElement(App, props)));
+    expect(props.pushWarning).toHaveBeenCalledWith(expect.stringContaining("کلید Groq"));
+    expect(mic.starts).toBe(0);
+  });
+});

@@ -116,6 +116,10 @@ export function useVoice({
   const startListen = useCallback(
     async ({ autoSend, chain } = {}) => {
       if (busyRef.current || listeningRef.current || listenStartingRef.current) return false;
+      if (!secretsReady) {
+        pushWarning("کلیدهای امن هنوز در حال بارگذاری هستند؛ چند لحظه صبر کنید.");
+        return false;
+      }
       // Build-time opt-in affects only the foreground conversation session. The
       // normal tap/wake/cloud paths remain unchanged, and local failures never upload audio.
       const localConversation = import.meta.env.VITE_VOSK_OFFLINE === "1" && continuousRef.current;
@@ -162,6 +166,7 @@ export function useVoice({
             listeningRef.current = false;
             micRef.current?.cancel();
             transcriptionAbortRef.current?.abort();
+            previewAbortRef.current?.abort();
             continuousRef.current = false;
             setContinuousVoice(false);
             setStatus("idle");
@@ -207,6 +212,7 @@ export function useVoice({
       // refused to start.
     },
     [
+      secretsReady,
       stored.groqKey,
       stored.vertexSaJson,
       pushWarning,
@@ -531,6 +537,9 @@ export function useVoice({
   );
 
   useEffect(() => {
+    // Secure hydration is asynchronous on a cold launch/update. An empty initial
+    // React snapshot is not proof of a deleted key: do not shut down the singleton.
+    if (!secretsReady) return undefined;
     const groqKey = (stored.groqKey || "").trim();
     const saJson = (stored.vertexSaJson || "").trim();
     // Hand the desired state to the app-global singleton (brain/platform/wakeword).
@@ -571,7 +580,10 @@ export function useVoice({
           }
         : null;
     let current = true;
-    if (!wanted) syncWakeWord(null);
+    if (!wanted) {
+      syncWakeWord(null);
+      if (alwaysOn) pushWarning("بیدارباش غیرفعال است: کلید Groq یا حساب Vertex برای تبدیل گفتار تنظیم نشده است. تنظیمات صدا را بررسی کنید.");
+    }
     else void (async () => {
       try {
         await requireCloudAudioReady({ groqKey, vertexSaJson: saJson });
@@ -584,11 +596,17 @@ export function useVoice({
           return;
         }
         syncWakeWord(wanted);
-      } catch { if (current) syncWakeWord(null); }
+      } catch {
+        if (current) {
+          syncWakeWord(null);
+          pushWarning("بیدارباش آماده نیست: ارائه‌دهندهٔ تبدیل گفتار، کلید و رضایت ارسال صدا را در تنظیمات بررسی کنید.");
+        }
+      }
     })();
     return () => { current = false; }; // singleton owns native lifecycle
   }, [
     privacyRevision,
+    secretsReady,
     alwaysOn,
     stored.groqKey,
     stored.vertexSaJson,

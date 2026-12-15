@@ -146,3 +146,21 @@ describe("WebView configuration credential boundary", () => {
     expect(sanitizePublicConfig({ geminiKey: "x", theme: "dark" })).toEqual({ theme: "dark" });
   });
 });
+
+it("retains a migrated Groq key across simulated upgrades/public-setting rewrites", async () => {
+  const kv = memoryKv({ config: JSON.stringify({ groqKey: "synthetic-upgrade-key", theme: "dark" }) });
+  const { bridge, secure } = bridgeWith();
+  const legacy = loadAndPurgeLegacyConfig(kv, "config");
+  expect((await hydrateConfigSecrets(bridge, legacy.legacySecrets)).migrated).toContain("groqKey");
+  for (let upgrade = 0; upgrade < 3; upgrade++) {
+    savePublicConfig(kv, "config", { theme: "light", groqKey: "must-not-overwrite-secure-store" });
+    const loaded = loadAndPurgeLegacyConfig(kv, "config");
+    const restored = await hydrateConfigSecrets(bridge, loaded.legacySecrets);
+    expect(restored.secrets.groqKey).toBe("synthetic-upgrade-key");
+    expect(restored.failures).toEqual([]);
+    expect(kv.get("config")).not.toContain("synthetic-upgrade-key");
+  }
+  expect(secure.get("groqKey")).toBe("synthetic-upgrade-key");
+  expect(bridge.delete).not.toHaveBeenCalled();
+  expect(bridge.set).toHaveBeenCalledTimes(1);
+});
