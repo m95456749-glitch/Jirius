@@ -294,3 +294,29 @@ class VerifyArvoApkTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
+
+class PersianWakeVerificationTests(unittest.TestCase):
+    def test_opt_in_does_not_allow_missing_runtime_or_unverified_assets(self):
+        with open_fixture(BASE_ENTRIES) as apk:
+            with self.assertRaisesRegex(ApkVerificationError, 'Persian wake'):
+                verify_apk_zip(apk, persian_wake=True)
+
+    def test_opt_in_verifies_native_wake_model_against_source(self):
+        entries = dict(BASE_ENTRIES)
+        entries['lib/arm64-v8a/libvosk.so'] = arm64_elf()
+        entries['classes2.dex'] = b'Lorg/vosk/Recognizer;'
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp)
+            for path in REQUIRED_ASSETS:
+                (source / Path(path).name).write_bytes(entries[path])
+            for relative in ['am/final.mdl', 'conf/model.conf', 'conf/mfcc.conf', 'graph/HCLr.fst', 'graph/Gr.fst', 'ivector/final.ie', 'source-sha256']:
+                file = source / 'wake-fa' / relative
+                file.parent.mkdir(parents=True, exist_ok=True)
+                file.write_bytes(b'synthetic verified model')
+                entries['assets/wake-fa/' + relative] = file.read_bytes()
+            with open_fixture(entries) as apk:
+                verify_apk_zip(apk, source_assets=source, persian_wake=True)
+            entries['assets/wake-fa/am/final.mdl'] = b'tampered'
+            with open_fixture(entries) as apk:
+                with self.assertRaisesRegex(ApkVerificationError, 'differs from verified source'):
+                    verify_apk_zip(apk, source_assets=source, persian_wake=True)

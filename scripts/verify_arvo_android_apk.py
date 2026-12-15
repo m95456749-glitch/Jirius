@@ -183,6 +183,7 @@ def verify_apk_zip(
     apk: zipfile.ZipFile,
     source_assets: Path | None = None,
     web_assets: Path | None = None,
+    persian_wake: bool = False,
 ) -> None:
     """Raise unless an open ZIP meets the content contract; optionally byte-compare models."""
     try:
@@ -247,7 +248,7 @@ def verify_apk_zip(
         errors.append("ONNX Runtime native library missing from lib/arm64-v8a/")
 
     vosk_payloads = sorted(path for path in names if _is_vosk_payload(path))
-    if vosk_payloads:
+    if vosk_payloads and not persian_wake:
         errors.append("Vosk model path unexpectedly packaged: " + ", ".join(vosk_payloads))
     vosk_tar_contents = sorted(
         path for path in names if _zip_member_is_vosk_tar(apk, path)
@@ -277,8 +278,29 @@ def verify_apk_zip(
         errors.append("Android System TextToSpeech reference missing from DEX")
     if sherpa_dex:
         errors.append("Sherpa ONNX classes unexpectedly found in: " + ", ".join(sherpa_dex))
-    if vosk_dex:
+    if vosk_dex and not persian_wake:
         errors.append("Vosk classes unexpectedly found in: " + ", ".join(vosk_dex))
+
+    if persian_wake:
+        required_fa = ["am/final.mdl", "conf/model.conf", "conf/mfcc.conf", "graph/HCLr.fst", "graph/Gr.fst", "ivector/final.ie", "source-sha256"]
+        for relative in required_fa:
+            path = "assets/wake-fa/" + relative
+            if path not in names or not _read_member(apk, path):
+                errors.append("Persian wake model asset missing or empty: " + path)
+        if "lib/arm64-v8a/libvosk.so" not in names or not vosk_dex:
+            errors.append("Persian wake requires ARM64 Vosk runtime and DEX classes")
+        unexpected = [path for path in vosk_payloads if not path.startswith("assets/wake-fa/") and path != "lib/arm64-v8a/libvosk.so"]
+        if unexpected:
+            errors.append("Unexpected Vosk payload outside Persian wake model: " + ", ".join(unexpected))
+        if source_assets is None or not (source_assets / "wake-fa/source-sha256").is_file():
+            errors.append("Persian wake verification requires prepared --source-assets")
+        else:
+            for source in (source_assets / "wake-fa").rglob("*"):
+                if not source.is_file():
+                    continue
+                path = "assets/" + source.relative_to(source_assets).as_posix()
+                if path not in names or hashlib.sha256(_read_member(apk, path)).digest() != hashlib.sha256(source.read_bytes()).digest():
+                    errors.append("Persian wake asset differs from verified source: " + path)
 
     web_paths = sorted(
         path for path in names
@@ -355,12 +377,13 @@ def verify_apk_file(
     path: Path,
     source_assets: Path | None = None,
     web_assets: Path | None = None,
+    persian_wake: bool = False,
 ) -> None:
     if not path.is_file():
         raise ApkVerificationError(f"APK file does not exist: {path}")
     try:
         with zipfile.ZipFile(path, "r") as apk:
-            verify_apk_zip(apk, source_assets, web_assets)
+            verify_apk_zip(apk, source_assets, web_assets, persian_wake)
     except zipfile.BadZipFile as exc:
         raise ApkVerificationError(f"not a valid APK ZIP: {exc}") from exc
 
@@ -380,13 +403,14 @@ def main(argv: list[str] | None = None) -> int:
         "--tauri-config", type=Path,
         help="verify the source Tauri connect-src host allowlist (can be used without an APK)",
     )
+    parser.add_argument("--persian-wake", action="store_true", help="require the new native Persian wake model and compare it with prepared source assets")
     args = parser.parse_args(argv)
     if args.apk is None and args.tauri_config is None:
         parser.error("provide an APK, --tauri-config, or both")
 
     try:
         if args.apk is not None:
-            verify_apk_file(args.apk, args.source_assets, args.web_assets)
+            verify_apk_file(args.apk, args.source_assets, args.web_assets, args.persian_wake)
         if args.tauri_config is not None:
             verify_tauri_config(args.tauri_config)
     except (ApkVerificationError, OSError) as exc:
@@ -397,8 +421,8 @@ def main(argv: list[str] | None = None) -> int:
         print(
             "PASS: APK content has ARM64 ELF libraries, ONNX Runtime and required "
             "wake/gesture assets; Android System TTS and required Groq/Google routes "
-            "were verified; no Vosk model, Sherpa file payload, optional-engine DEX class "
-            "or recognized embedded credential was found."
+            "were verified; no Sherpa payload or recognized embedded credential was found. "
+            + ("Native Persian wake model/runtime verified." if args.persian_wake else "No Vosk payload was found.")
         )
         if args.source_assets is not None:
             print("PASS: packaged wake/gesture asset bytes match the repository source files.")
