@@ -561,3 +561,5 @@
 @keyframes nex-call-presence { 0%, 100% { opacity: 0.78; } 50% { opacity: 1; } }
 .live-call.is-paused .live-call-orb { animation-play-state: paused; }
 @media (prefers-reduced-motion: reduce) { .live-call .live-call-orb { animation: none; transition: none; } }
+/* Keep the toolbar glow within the viewport too; it must not add horizontal scroll. */
+.ph-bar:has(.live-call) > .ph-glow { left: 0; right: 0; }
