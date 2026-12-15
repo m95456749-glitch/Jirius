@@ -249,6 +249,8 @@ describe("chains of direct commands", () => {
 describe("Persian call tools", () => {
   it.each([
     ["باتری چند درصده؟", "get_device_status", {}],
+    ["چقدر شارژ دارم؟", "get_device_status", {}],
+    ["دمای باتری چنده؟", "get_device_status", {}],
     ["تایمر ده دقیقه ای بذار", "set_timer", { seconds: 600 }],
     ["فردا ساعت هفت صبح بیدارم کن", "set_alarm", { hour: 7, minute: 0, day: "tomorrow" }],
   ])("routes %s", (text, name, args) => {

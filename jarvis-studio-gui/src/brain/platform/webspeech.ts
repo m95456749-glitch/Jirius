@@ -403,7 +403,6 @@ async function beginEdgeSpeechStream(
   let started = false;
   let finished = false;
   let cancelled = false;
-  let raw = "";
   let streamError: unknown;
   let writes: Promise<void> = Promise.resolve();
   let nativeCancel: Promise<void> | null = null;
@@ -503,12 +502,12 @@ async function beginEdgeSpeechStream(
     // synthesis: a sentence boundary is not evidence that a turn passed review.
     push(delta: string): boolean {
       if (finished || cancelled || !delta) return false;
-      raw = (raw + delta).slice(-64_000);
+      // Do not copy/retain speculative tokens on every delta. The reviewed
+      // text supplied to finish() is the only synthesis source.
       return false;
     },
     reset() {
       if (finished || cancelled) return;
-      raw = "";
       buffer.reset();
     },
     async finish(finalText: string) {

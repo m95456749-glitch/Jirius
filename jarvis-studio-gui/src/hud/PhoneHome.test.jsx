@@ -265,3 +265,14 @@ it("reserves the same label/transcript rows before and after starting a call", a
   }
   await act(async () => view.unmount());
 });
+
+it("keeps speech waves decorative, bounded and pausable without changing the call control", async () => {
+  let view;
+  await act(async () => { view = create(<LiveCallOrb active paused status="speaking" onStart={vi.fn()} onStop={vi.fn()} />); });
+  const waves = view.root.findAll(n => typeof n.props.className === "string" && n.props.className.startsWith("live-call-wave "));
+  expect(waves).toHaveLength(2);
+  expect(waves.every(n => n.props["aria-hidden"] === "true")).toBe(true);
+  expect(view.toJSON().props.className).toContain("is-paused");
+  expect(view.root.findByType("button").props["aria-label"]).toBe("پایان تماس صوتی");
+  await act(async () => view.unmount());
+});

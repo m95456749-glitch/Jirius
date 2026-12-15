@@ -624,3 +624,47 @@
 @media (prefers-reduced-motion: reduce) {
   .live-call-orb { transition: none; }
 }
+
+/* Two tiny compositor layers, no canvas, per-frame JS, blur or animated shadow.
+   Speech-state waves are decorative, not a claimed microphone amplitude meter. */
+.live-call-wave {
+  position: absolute;
+  inset: 5px;
+  border: 1px solid #8ceeff;
+  border-radius: 44% 56% 52% 48%;
+  pointer-events: none;
+  opacity: 0;
+}
+.live-call--listening.is-active .live-call-core {
+  animation: nex-call-listen 2.8s ease-in-out infinite;
+}
+.live-call--speaking.is-active .live-call-core {
+  animation: nex-call-voice 1.1s ease-in-out infinite;
+}
+.live-call--speaking.is-active .live-call-wave {
+  animation: nex-call-wave 1.6s ease-out infinite;
+}
+.live-call--speaking.is-active .live-call-wave--inner {
+  animation-delay: -0.8s;
+  border-color: #bcb2ff;
+}
+@keyframes nex-call-listen {
+  0%, 100% { transform: scale(0.92); opacity: 0.72; }
+  50% { transform: scale(1.08); opacity: 1; }
+}
+@keyframes nex-call-voice {
+  0%, 100% { transform: scale(0.96); opacity: 0.85; }
+  30% { transform: scale(1.1); opacity: 1; }
+  65% { transform: scale(1.02); opacity: 0.92; }
+}
+@keyframes nex-call-wave {
+  0% { transform: scale(0.78) rotate(0deg); opacity: 0; }
+  20% { opacity: 0.65; }
+  100% { transform: scale(1.2) rotate(65deg); opacity: 0; }
+}
+.live-call.is-paused .live-call-wave,
+.live-call.is-paused .live-call-core { animation-play-state: paused; }
+@media (prefers-reduced-motion: reduce) {
+  .live-call.is-active .live-call-core,
+  .live-call.is-active .live-call-wave { animation: none; }
+}

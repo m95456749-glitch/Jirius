@@ -76,6 +76,8 @@ export function LiveCallOrb({ active, status, onStart, onStop, transcript, pause
         onClick={active ? onStop : onStart}
       >
         <span className="live-call-core" aria-hidden="true" />
+        <span className="live-call-wave live-call-wave--outer" aria-hidden="true" />
+        <span className="live-call-wave live-call-wave--inner" aria-hidden="true" />
         <span className="live-call-glyph" aria-hidden="true">
           {active ? "■" : "◖◗"}
         </span>

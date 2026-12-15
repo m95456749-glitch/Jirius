@@ -19,6 +19,16 @@ describe("voice device status", () => {
     expect(result.summary).toContain("35.4");
     expect(result.summary).toContain("دمای باتری");
   });
+  it("does not claim success for absent or invalid sensor readings", async () => {
+    vi.mocked(fetchNativeStats).mockResolvedValue({ batteryPct: -1, temp: NaN });
+    expect((await deviceStatus({ type: "device_status" }, {} as never)).ok).toBe(false);
+  });
+  it("preserves a real zero or subzero battery temperature", async () => {
+    vi.mocked(fetchNativeStats).mockResolvedValue({ batteryPct: 0, temp: -2 });
+    const result = await deviceStatus({ type: "device_status" }, {} as never);
+    expect(result.ok).toBe(true);
+    expect(result.data).toMatchObject({ batteryPct: 0, batteryTemperatureC: -2 });
+  });
   it("never invents stats when native telemetry is unavailable", async () => {
     vi.mocked(fetchNativeStats).mockResolvedValue(null);
     expect((await deviceStatus({ type: "device_status" }, {} as never)).ok).toBe(false);

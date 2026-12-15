@@ -36,6 +36,8 @@ export function directCommand(
     .replace(/(^|\s)هفت(?=\s|$)/g, (_m, space) => space + "7")
     .replace(/‌/g, " ")
     .trim();
+  if (/^(?:چقدر شارژ دارم|شارژم چقدره)[؟?]?$/.test(fa))
+    return { id: "direct-status", name: "get_device_status", args: {} };
   if (/^(?:شارژ|باتری|وضعیت باتری|دمای باتری)(?: گوشی)?(?: چنده| چند درصده| چقدره)?[؟?]?$/.test(fa))
     return { id: "direct-status", name: "get_device_status", args: {} };
   const timer = fa.match(/^(?:یک |یه )?تایمر (\d+) دقیقه(?: ای)?(?: (?:بذار|بگذار|تنظیم کن))?$/);

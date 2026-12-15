@@ -90,6 +90,18 @@ describe("native speech command ordering", () => {
     expect(commands.map(([, args]) => args.text).join(" ")).not.toContain("Unreviewed");
   });
 
+  it("dispatches the first reviewed sentence without advancing any timer", async () => {
+    native.invoke.mockResolvedValue({ ok: true, speaking: false });
+    const stream = await webSpeechTTS.beginStream({ engine: "edge", language: "fa", voice: "fa-IR-DilaraNeural" });
+    const done = stream!.finish("سلام. آماده‌ام.");
+    // Drain promises only: no debounce, batching timer or sentence-delay is allowed.
+    for (let i = 0; i < 30; i++) await Promise.resolve();
+    const commands = native.invoke.mock.calls.filter(([name]) => name === "plugin:phone|edge_speech_stream");
+    expect(commands[0][1]).toMatchObject({ action: "start", text: "سلام.", voice: "fa-IR-DilaraNeural" });
+    await vi.runAllTimersAsync();
+    await done;
+  });
+
   it("removes fenced code before sentence segmentation and preserves Persian half-spaces", async () => {
     native.invoke.mockResolvedValue({ ok: true, speaking: false });
     const stream = await webSpeechTTS.beginStream({ engine: "edge", language: "fa", voice: "fa-IR-FaridNeural" });

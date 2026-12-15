@@ -102,7 +102,7 @@ export const deviceStatus: Handler = async () => {
       : null;
   const temp = typeof stats.temp === "number" && Number.isFinite(stats.temp) ? stats.temp : null;
   return {
-    ok: true,
+    ok: pct !== null || temp !== null,
     summary: `شارژ باتری: ${pct === null ? "نامشخص" : pct + " درصد"}؛ ${typeof stats.charging !== "boolean" ? "وضعیت شارژ نامشخص" : stats.charging ? "در حال شارژ" : "در حال شارژ نیست"}؛ دمای باتری: ${temp === null ? "نامشخص" : temp + " درجهٔ سانتی‌گراد"}.`,
     data: { batteryPct: pct, charging: stats.charging ?? null, batteryTemperatureC: temp },
   };

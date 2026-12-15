@@ -1838,11 +1838,19 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
             if (level in 0..100) out.put("batteryPct", level)
             val filter = IntentFilter(Intent.ACTION_BATTERY_CHANGED)
             val status = ctx.registerReceiver(null, filter)
-            val plugged = status?.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) ?: 0
-            val charging = plugged != 0
-            out.put("charging", charging)
-            val tempTenth = status?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0) ?: 0
-            if (tempTenth > 0) out.put("temp", tempTenth / 10.0)
+            // Some vendors do not implement CAPACITY; use only real sticky extras.
+            if (level !in 0..100 && status != null) {
+                val raw = status.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
+                val scale = status.getIntExtra(BatteryManager.EXTRA_SCALE, -1)
+                if (scale > 0 && raw in 0..scale) out.put("batteryPct", raw * 100L / scale)
+            }
+            val plugged = status?.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0)
+            val charging = plugged != null && plugged != 0
+            if (plugged != null) out.put("charging", charging)
+            if (status?.hasExtra(BatteryManager.EXTRA_TEMPERATURE) == true) {
+                val tempTenth = status.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0)
+                out.put("temp", tempTenth / 10.0)
+            }
             // Time-to-full/empty isn't on all SDK levels — read sticky-broadcast extras when present.
             val remainSec = if (charging) {
                 status?.getIntExtra("android.os.extra.CHARGING_TIME", -1) ?: -1

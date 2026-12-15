@@ -40,8 +40,9 @@ internal object EdgeTtsProtocol {
     fun ssmlMessage(requestId: String, voice: String, text: String, timestamp: String): String {
         val parts = voice.split('-')
         val locale = if (parts.size >= 2) "${parts[0]}-${parts[1]}" else "en-US"
+        val rate = if (voice == "fa-IR-DilaraNeural") "+6%" else "+0%"
         val ssml = "<speak version='1.0' xmlns='http://www.w3.org/2001/10/synthesis' " +
-            "xml:lang='$locale'><voice name='$voice'><prosody pitch='+0Hz' rate='+0%' volume='+0%'>" +
+            "xml:lang='$locale'><voice name='$voice'><prosody pitch='+0Hz' rate='$rate' volume='+0%'>" +
             "${EdgeTtsText.escapeXml(text)}</prosody></voice></speak>"
         return "X-RequestId:$requestId\r\n" +
             "Content-Type:application/ssml+xml\r\n" +
