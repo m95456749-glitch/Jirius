@@ -1238,11 +1238,15 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
                         client.cancel()
                     }
                     ensureEdgeSpeechCurrent(generation)
+                    val pauseLimiter = if (segment.contains(',') || segment.contains('،')) PcmPauseLimiter() else null
                     EdgeMp3Decoder.decode(mp3, {
                         generation == speakGeneration && !voicePluginDestroyed && edgeTtsConsentGranted
                     }) { pcm ->
-                        enqueueEdgePcm(player, pcm, generation)
-                        decodedBytes += pcm.size
+                        val flowing = pauseLimiter?.process(pcm) ?: pcm
+                        if (flowing.isNotEmpty()) {
+                            enqueueEdgePcm(player, flowing, generation)
+                            decodedBytes += flowing.size
+                        }
                     }
                 }
             }

@@ -30,8 +30,16 @@ export const INFO_TOOLS: ToolDef[] = [
   },
   {
     name: "get_weather",
-    description: "Current weather + a few days' forecast for the user.",
-    lower: () => ({ type: "weather" }),
+    description: "Free Open-Meteo weather. Supply city for an explicit city (including cities in Iran); omit for the user's location.",
+    params: { city: str("Optional city name, Persian or English.") },
+    lower: (a) => a.city ? ({ type: "weather", city: a.city }) : ({ type: "weather" }),
+  },
+  {
+    name: "search_wikipedia",
+    description: "Search Persian Wikipedia for scientific, historical and encyclopedic knowledge, free and without an API key. Cite the returned sources and acknowledge uncertainty.",
+    params: { query: str("Topic to search in Persian.") },
+    required: ["query"],
+    lower: (a) => ({ type: "wikipedia", query: a.query ?? "" }),
   },
   {
     name: "get_news",

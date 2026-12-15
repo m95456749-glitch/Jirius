@@ -46,9 +46,9 @@ test('every advertised device action has a native branch', () => {
 test('Persian acoustic detection feeds the same local cue/capture path, without another microphone', () => {
   const manager = readFileSync(java + 'WakeWordManager.kt', 'utf8');
   const spotter = readFileSync(java + 'PersianWakeSpotter.kt', 'utf8');
-  assert.match(manager, /persian\?\.accept\(chunk\)/);
-  assert.match(manager, /persianWake \|\| score > threshold/);
-  assert.match(manager, /beginCapture\(\)[\s\S]*?onDetected\(if \(persianWake\) 1f else score\)/);
+  assert.match(manager, /persian\.accept\(chunk\)/);
+  assert.doesNotMatch(manager, /predictWakeWord|hey_jarvis/);
+  assert.match(manager, /beginCapture\(\)[\s\S]*?onDetected\(1f\)/);
   assert.match(spotter, /Recognizer\(model, 16000f, grammar\)/);
   assert.match(spotter, /partialResult/);
   assert.doesNotMatch(spotter, /AudioRecord\(|SpeechRecognizer\.|https?:\/\//);
@@ -63,4 +63,17 @@ test('hardware permissions and failure guards are declared', () => {
   assert.match(native, /catch \(e: SecurityException\)/);
   assert.match(native, /Settings.System.canWrite/);
   assert.match(native, /JarvisAccessibilityService/);
+});
+test('Nex acknowledgement is a small local Persian clip, with a full listening window and echo masking', () => {
+  const wav = readFileSync('jarvis-studio-gui/src-tauri/tauri-plugin-phone/android/src/main/assets/voice/janam.wav');
+  assert.equal(wav.toString('ascii', 0, 4), 'RIFF');
+  assert.equal(wav.readUInt32LE(24), 22050);
+  assert.ok(wav.length > 10000 && wav.length < 40000);
+  const capture = readFileSync(java + 'WakePreRoll.kt', 'utf8');
+  assert.match(capture, /MIN_LISTEN_MS = 5_500L/);
+  assert.match(capture, /SILENCE_MS = 700L/);
+  assert.match(service, /acknowledgement\?\.play\(\)/);
+  const manager = readFileSync(java + 'WakeWordManager.kt', 'utf8');
+  assert.match(manager, /if \(acknowledging\(\)\) ShortArray\(chunk.size\)/);
+  assert.doesNotMatch(manager, /OnnxModelRunner|predictWakeWord/);
 });

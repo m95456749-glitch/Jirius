@@ -2,7 +2,7 @@
  *
  * useSpeech — talking: mute, stop, and `speak` for lines outside a turn.
  * useVoice  — listening: push/tap-to-talk (mic → Groq Whisper / Vertex Chirp → brain),
- *             the phone's assistant button (AssistInbox.kt), and "Hey Jarvis". The wake
+ *             the phone's assistant button (AssistInbox.kt), and "Hey Nex". The wake
  *             word stays an app-global singleton (syncWakeWord): the effect only hands
  *             it the wanted config and never tears it down (CLAUDE.md rule 6). */
 
@@ -23,7 +23,7 @@ import { saveStored } from "./storage";
 
 // Longest a single push-to-talk recording may run before it sends itself. Without
 // a ceiling a forgotten second tap leaves listeningRef true, and isBusy() reads it,
-// so "Hey Jarvis" goes quietly dead for the rest of the session.
+// so "Hey Nex" goes quietly dead for the rest of the session.
 const MAX_LISTEN_MS = 30_000;
 // Listening for the rest of a chain (see sendHeard): the speaker stopped mid-sentence, so
 // the rest comes at once or not at all. The wake capture's own no-speech limit, not
@@ -52,7 +52,7 @@ export function useSpeech({ setStatus, busyRef, listeningRef, listenStartingRef,
   // Speak a line via device TTS (unless muted). Used by the greeting + anywhere we
   // talk outside the sendMessage flow. Never gets the status stuck.
   const speak = useCallback(
-    async (text) => {
+    async (text, voiceOptions = {}) => {
       // Not into an open mic: the assistant button can start recording before the greeting.
       if (mutedRef.current || !text || listeningRef.current || listenStartingRef.current) return;
       try {
@@ -63,6 +63,7 @@ export function useSpeech({ setStatus, busyRef, listeningRef, listenStartingRef,
           apiKey: config.geminiKey,
           language: config.language === "en" ? "en" : "fa",
           voice: config.ttsVoice,
+          ...voiceOptions,
         });
       } catch (error) {
         pushWarning?.("Speech playback failed: " + (error?.message || error));
@@ -166,7 +167,7 @@ export function useVoice({
             chain ? CHAIN_NO_SPEECH_MS : undefined,
           );
         // Tap-to-talk needs a second tap to send. If it never comes, listeningRef
-        // stays true — and since isBusy() reads it, "Hey Jarvis" goes silently dead
+        // stays true — and since isBusy() reads it, "Hey Nex" goes silently dead
         // for the rest of the session. Send what we have instead of hanging.
         clearTimeout(listenTimerRef.current);
         listenTimerRef.current = setTimeout(() => {
@@ -447,7 +448,7 @@ export function useVoice({
     else startListen({ autoSend: true });
   }, [startListen, finishListen, listeningRef]);
 
-  // A voice request that comes while NEX is busy (the assistant button, "Hey Jarvis"):
+  // A voice request that comes while NEX is busy (the assistant button, "Hey Nex"):
   // a reply being spoken stops, so the request can be heard; a turn still working says
   // so, and the request is dropped, never queued. True once NEX is free to listen.
   const freeToListen = useCallback(async () => {
@@ -490,7 +491,7 @@ export function useVoice({
     setAssistCompact(await closeAssist(full));
   }, []);
 
-  // ── "Hey Jarvis" wake word (on-device openWakeWord via tauri-plugin-phone) ──
+  // ── "Hey Nex" wake word (on-device openWakeWord via tauri-plugin-phone) ──
   // Runs whenever the toggle is on and a transcription credential exists. The
   // native engine listens locally for free; on detection we record the command,
   // transcribe it (Groq Whisper or Vertex Chirp) and hand it to the brain.
@@ -549,7 +550,7 @@ export function useVoice({
               void wakeHandlersRef.current?.sendHeard(text, heard, true);
             },
             onError: (msg) => pushWarning(`Wake word: ${msg}`),
-            onFatal: (msg) => pushWarning(`“Hey Jarvis” stopped: ${msg}`),
+            onFatal: (msg) => pushWarning(`“Hey Nex” stopped: ${msg}`),
           }
         : null;
     let current = true;

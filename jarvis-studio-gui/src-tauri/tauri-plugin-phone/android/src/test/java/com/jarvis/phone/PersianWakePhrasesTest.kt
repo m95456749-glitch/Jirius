@@ -5,7 +5,7 @@ import org.junit.Test
 
 class PersianWakePhrasesTest {
     @Test fun acceptsRequestedAddresses() {
-        for (phrase in listOf("نکس بیدار شو", "نکس فعال شو", "سلام نکس", "نکس", "Nex", "Neks", "نیکس")) {
+        for (phrase in listOf("نکس بیدار شو", "Hey Nex", "سلام نکس", "نکس", "Nex", "Neks", "نیکس")) {
             assertTrue(phrase, PersianWakePhrases.matches(phrase))
             assertTrue(PersianWakePhrases.matches("$phrase چراغ قوه رو بزن"))
         }

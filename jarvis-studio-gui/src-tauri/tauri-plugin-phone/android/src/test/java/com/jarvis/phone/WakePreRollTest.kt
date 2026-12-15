@@ -33,12 +33,12 @@ class WakePreRollTest {
     @Test
     fun `one breath - a command right after the wake is kept, from its first word`() {
         // "Hey Jarvis open YouTube": the tail of "Jarvis", then the command at once.
-        val (end, c) = run("LLLLLLLLLL" + ".".repeat(20), seed = ShortArray(48_000) { 7 })
+        val (end, c) = run("LLLLLLLLLL" + ".".repeat(100), seed = ShortArray(48_000) { 7 })
         assertTrue(c.speech)
-        assertEquals(9 + 9, end) // 720 ms (9 chunks) after the last loud one
+        assertEquals(68, end) // 720 ms (9 chunks) after the last loud one
         val audio = c.audio()
         assertEquals(7, audio[0].toInt()) // the pre-roll leads the clip
-        assertEquals(48_000 + 19 * 1280, audio.size)
+        assertEquals(48_000 + 69 * 1280, audio.size)
         assertEquals(0, audio[48_000].toInt()) // then every chunk after the wake, none lost
     }
 
@@ -46,43 +46,49 @@ class WakePreRollTest {
     fun `two breaths - a pause after the wake doesn't end it before the command`() {
         // wake tail, ~1.5 s waiting for the beep, then the command. The wake's own tail
         // isn't speech, so the command after the pause is not a resume: 700 ms still ends it.
-        val (end, c) = run("LL" + ".".repeat(18) + "LLLLLL" + ".".repeat(20))
+        val (end, c) = run("LL" + ".".repeat(18) + "LLLLLL" + ".".repeat(100))
         assertTrue(c.speech)
-        assertEquals(25 + 9, end)
+        assertEquals(68, end)
     }
 
     @Test
     fun `a 640 ms breath survives and resumed speech still ends after 720 ms`() {
-        val (end, c) = run("LLLLLL" + ".".repeat(8) + "LLLLLL" + ".".repeat(20))
+        val (end, c) = run("LLLLLL" + ".".repeat(8) + "LLLLLL" + ".".repeat(100))
         assertTrue(c.speech)
-        assertEquals(19 + 9, end)
+        assertEquals(68, end)
     }
 
     @Test
-    fun `a 720 ms pause ends the turn before later speech`() {
-        val (end, _) = run("LLLLLL" + ".".repeat(9) + "LLLLLL")
-        assertEquals(5 + 9, end)
+    fun `the minimum listening window allows a delayed command after an early pause`() {
+        val (end, _) = run("LLLLLL" + ".".repeat(9) + "LLLLLL" + ".".repeat(100))
+        assertEquals(68, end)
     }
 
     @Test
-    fun `nothing said - ends at 4 s with no speech, and the wake's own tail doesn't count`() {
-        val (end, c) = run("LLL" + ".".repeat(60))
+    fun `nothing said - ends at 5500 ms with no speech, and the wake's own tail doesn't count`() {
+        val (end, c) = run("LLL" + ".".repeat(100))
         assertFalse(c.speech)
-        assertEquals(49, end) // 50 chunks = 4 s
+        assertEquals(68, end) // 50 chunks = 5500 ms
     }
 
     @Test
-    fun `scattered room blips are not speech - a silent wake ends at 4 s`() {
-        val (end, c) = run("L" + ".L..".repeat(20))
+    fun `scattered room blips are not speech - a silent wake ends at 5500 ms`() {
+        val (end, c) = run("L" + ".L..".repeat(30))
         assertFalse(c.speech)
-        assertEquals(49, end)
+        assertEquals(68, end)
     }
 
     @Test
     fun `a long command is cut at the 15 s ceiling`() {
         val (end, c) = run("L".repeat(200))
         assertTrue(c.speech)
-        assertEquals(187, end) // 188 chunks = 15.04 s (the buffer fills half-way into the last)
+        assertEquals(187, end) // 188 chunks = 15.05500 ms (the buffer fills half-way into the last)
+    }
+
+    @Test fun lateCommandStillEndsAfter700msSilence() {
+        val (end, capture) = run(".".repeat(65) + "LLLLLL" + ".".repeat(20))
+        assertTrue(capture.speech)
+        assertEquals(79, end)
     }
 
     private fun chunk(rms: Double) =

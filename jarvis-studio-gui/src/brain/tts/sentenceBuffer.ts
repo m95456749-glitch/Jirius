@@ -55,7 +55,7 @@ function nextBoundary(text: string, final: boolean, start = 0): number {
       while (end < text.length && (text[end] === "\n" || text[end] === "\r")) end++;
       return i > 0 ? i : end;
     }
-    if (!".!?؟۔;؛,،".includes(char)) continue;
+    if (!".!?؟۔;؛".includes(char)) continue;
     // A tiny comma clause ("مرسی،" / "Thanks,") should share one Edge
     // request with what follows, including when the comma ends a network delta.
     if ((char === "," || char === "،") &&

@@ -63,7 +63,7 @@ object AssistInbox {
     }
 
     /**
-     * "Hey Jarvis" heard while NEX is off screen: bring it up as the sheet. JS's own
+     * "Hey Nex" heard while NEX is off screen: bring it up as the sheet. JS's own
      * wake handling then takes the command and answers; the WebView, paused about a
      * minute after NEX left the screen, resumes with it. Never bypass a locked
      * screen, and not while a phone task drives another app: there the wake runs unseen,

@@ -17,7 +17,7 @@ internal object EdgeTtsText {
         val chunks = mutableListOf<String>()
         // Keep short comma-led conversational phrases in the same synthesis call.
         // The JS sentence buffer follows the same rule; native speak() must too.
-        val sentences = Regex("(?<=[.!?؟۔;؛,،])(?:[ \\t]+|\\n+)|\\n+").split(clean)
+        val sentences = Regex("(?<=[.!?؟۔;؛])(?:[ \\t]+|\\n+)|\\n+").split(clean)
         var pending = ""
         for (sentence in sentences) {
             val part = listOf(pending, sentence.trim()).filter { it.isNotEmpty() }.joinToString(" ")

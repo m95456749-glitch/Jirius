@@ -3,10 +3,11 @@
  * web pages, places, directions, QR codes, image generation) and the local clock/date.
  */
 
+import { cityWeather, persianWikipedia } from "../freeInfo";
 import * as http from "../http";
 import { type Handler, httpCtxOf } from "./shared";
 
-export const weather: Handler = (_spec, deps) => http.getWeather(httpCtxOf(deps));
+export const weather: Handler = (spec, deps) => spec.city ? cityWeather(String(spec.city)) : http.getWeather(httpCtxOf(deps));
 export const news: Handler = (spec) => http.getNews(String(spec.topic ?? ""));
 export const searchWeb: Handler = (spec, deps) =>
   http.webSearch(String(spec.query ?? ""), httpCtxOf(deps));
@@ -34,3 +35,5 @@ export const day: Handler = () => ({
     day: "numeric",
   })}.`,
 });
+
+export const wikipedia: Handler = (spec) => persianWikipedia(String(spec.query ?? ""));

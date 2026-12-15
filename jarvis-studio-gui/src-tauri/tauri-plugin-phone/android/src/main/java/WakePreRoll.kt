@@ -48,7 +48,8 @@ class CommandCapture(seed: ShortArray, private val sampleRate: Int) {
         /** Low-latency endpoint, rounded to 720 ms by the 80 ms capture chunks.
          * Pauses longer than this end a turn; no two-second resumed-speech tail. */
         const val SILENCE_MS = 700L
-        const val NO_SPEECH_MS = 4_000L
+        const val NO_SPEECH_MS = 5_500L
+        const val MIN_LISTEN_MS = 5_500L
         /** 10 s cut a 12 s chain (2026-12-04); the pre-roll adds up to 3 s to the clip. */
         const val MAX_MS = 15_000L
     }
@@ -77,7 +78,7 @@ class CommandCapture(seed: ShortArray, private val sampleRate: Int) {
         }
         val silence = SILENCE_MS
         return ms >= MAX_MS || size == buf.size ||
-            if (speech) run == 0 && ms - lastLoudMs >= silence else ms >= NO_SPEECH_MS
+            if (speech) ms >= MIN_LISTEN_MS && run == 0 && ms - lastLoudMs >= silence else ms >= NO_SPEECH_MS
     }
 
     fun audio(): ShortArray = buf.copyOf(size)

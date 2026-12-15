@@ -13,11 +13,11 @@ describe("speech sentence buffer", () => {
       expect(buffer.finish()).toEqual([]);
     }
   });
-  it("allows four-word clauses and flushes a final short clause", () => {
+  it("keeps every comma clause in one request", () => {
     const buffer = new SpeechSentenceBuffer("fa");
-    expect(buffer.push("این یک مثال است، ")).toEqual(["این یک مثال است،"]);
+    expect(buffer.push("این یک مثال است، ")).toEqual([]);
     expect(buffer.push("خب، ")).toEqual([]);
-    expect(buffer.finish()).toEqual(["خب،"]);
+    expect(buffer.finish()).toEqual(["این یک مثال است، خب،"]);
   });
 
   it("holds unfinished prose and drains the last sentence", () => {

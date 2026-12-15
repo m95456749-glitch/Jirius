@@ -1119,7 +1119,7 @@ export default function Settings({
             label="Groq"
             configured={sysInfo.has_groq_key}
             note={t(
-              "Optional. Uses Whisper for “Hey Jarvis” and voice input instead of Chirp. Chat stays on Vertex.",
+              "Optional. Uses Whisper for “Hey Nex” and voice input instead of Chirp. Chat stays on Vertex.",
             )}
             value={groqKey}
             onChange={setGroqKey}
@@ -1296,7 +1296,7 @@ export default function Settings({
         {IS_MOBILE ? (
           <>
             <Toggle
-              label={t("“Hey Jarvis” wake word")}
+              label={t("“Hey Nex” wake word")}
               checked={wakeWordOn}
               onChange={setWakeWordOn}
               hint={t(
@@ -1359,11 +1359,11 @@ export default function Settings({
         )}
         <div className="sp-field sp-row">
           <span className="sp-label">{t("Wake phrase")}</span>
-          <span className="sp-value">{t("Hey Jarvis (bundled model)")}</span>
+          <span className="sp-value">{t("Hey Nex (bundled model)")}</span>
         </div>
         <p className="sp-desc">
           {t(
-            "The bundled wake-word model supports “Hey Jarvis”; “Hey NEX” is not supported.",
+            "The bundled wake-word model supports “Hey Nex”; “Hey NEX” is not supported.",
           )}
         </p>
       </Group>

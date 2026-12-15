@@ -1,10 +1,10 @@
-/* Wake word ("Hey Jarvis") — ANDROID FORK.
+/* Wake word ("Hey Nex") — ANDROID FORK.
  *
- * openWakeWord listens on-device (free, instant, always running). On a detection the
+ * The constrained Persian Nex decoder listens on-device. On a detection the
  * native engine keeps recording until the command ends and hands over ONE clip — the
  * seconds before the wake plus the command (CommandCapture in WakePreRoll.kt). It is
- * transcribed once; the command counts only if the recogniser also heard "Hey Jarvis" in
- * it, and is whatever follows that. The mic is never handed over, so "Hey Jarvis, open X"
+ * transcribed once; the command counts only if the recogniser also heard "Hey Nex" in
+ * it, and is whatever follows that. The mic is never handed over, so "Hey Nex, open X"
  * in one breath keeps its first words (the old WebView-mic handoff lost ~0.5–1 s).
  *
  * The old Whisper-in-a-loop hack (record 3.5s → API → regex → repeat) is gone.
@@ -15,29 +15,14 @@ import { transcribe, isNoiseTranscript } from "./stt";
 import { inTauri } from "../tools/httpClient";
 import { base64ToBytes } from "../tools/base64";
 
-const WAKE = /\b(?:hey\s+|ok(?:ay)?\s+|hi\s+)?j[ae][rv]+i[s5]\b/i;
-
-/** "Hey Jarvis" the way a recogniser writes it: a greeting, then the name. Whisper also
- *  spells the name Jervis, Javis or Travis, and hears "Hey" as "Kay" or "A." (live
- *  2026-09-27). A bare "Jarvis" doesn't count — "my Jarvis app" is someone talking ABOUT
- *  JARVIS, which is how the 2026-09-26 false wake started. */
-const WAKE_PHRASE =
-  /(?:\b(?:hey|hi|hay|hei|ay|eh|kay|ok(?:ay)?|hello|yo)\b[\s,.!-]*|\ba[.,!]\s*)(?:j|ch|tr)[ae]r?v[aeiu]s\b/i;
-
-/** Persian wake ("های جیریوس"). The on-device engine still listens for the English
- *  phrase; the parallel Vosk spotter handles Nex. A legacy Persian phrase in a
- *  transcript is accepted here, exactly like the English one. */
-const WAKE_PHRASE_FA =
-  /(?:های|هِی|هی|اِی)[\s\u200C]*جیریوس(?![\u0621-\u063A\u0641-\u064A\u067E\u0686\u0698\u06A9\u06AF\u06CC])/i;
-
 /** Nex addresses accepted by the native Persian spotter as well as cloud STT.
  * Word boundaries must be Unicode-aware: JS \b alone also matches inside Persian. */
-const WAKE_PHRASE_NEX = /(?<![\p{L}\p{N}_])(?:سلام[\s\u200C]+)?(?:نکس|نیکس|nex|neks)(?:[\s\u200C]+(?:بیدار|فعال)[\s\u200C]+شو)?(?![\p{L}\p{N}_])/iu;
+const WAKE_PHRASE_NEX = /(?<![\p{L}\p{N}_])(?:(?:سلام|هی|های|hey)[\s\u200C]+)?(?:نکس|نیکس|nex|neks)(?:[\s\u200C]+(?:بیدار)[\s\u200C]+شو)?(?![\p{L}\p{N}_])/iu;
 
 /** End offset of the LAST wake phrase in `text`, or -1. */
 function lastWakeEnd(text: string): number {
   let end = -1;
-  for (const re of [WAKE_PHRASE, WAKE_PHRASE_FA, WAKE_PHRASE_NEX]) {
+  for (const re of [WAKE_PHRASE_NEX]) {
     for (const m of text.matchAll(new RegExp(re.source, "giu"))) {
       const e = (m.index ?? 0) + m[0].length;
       if (e > end) end = e;
@@ -82,9 +67,7 @@ export async function setWakeSensitivity(level: number): Promise<void> {
 
 function stripWake(text: string): string {
   return text
-    .replace(WAKE, "")
     .replace(new RegExp(WAKE_PHRASE_NEX.source, "giu"), "")
-    .replace(new RegExp(WAKE_PHRASE_FA.source, "gi"), "")
     .replace(/^[\s,.:;!?\-،؛؟…]+/, "")
     .trim();
 }
@@ -93,7 +76,7 @@ function stripWake(text: string): string {
  *  can hold talk from before it). null when no wake phrase was heard — a false wake. */
 export function commandAfterWake(text: string): string | null {
   const end = lastWakeEnd(text);
-  return end < 0 ? null : stripWake(text.slice(end));
+  return end < 0 ? null : stripWake(text.slice(end)).replace(/^جانم[؟?!،,.\s]*/u, "");
 }
 
 export interface WakeWordOpts {
@@ -116,7 +99,7 @@ export interface WakeWordOpts {
 }
 
 // ── Stuck-listener recovery ───────────────────────────────────────────────────
-// Reported live: "after a timer is set, NEX stopped responding to Hey Jarvis."
+// Reported live: "after a timer is set, NEX stopped responding to Hey Nex."
 // The obvious mechanism — the Clock intent stealing foreground and the mic
 // foreground-service resume being refused — was MEASURED AND RULED OUT:
 // EXTRA_SKIP_UI keeps NEX as topResumedActivity and polling never pauses.
@@ -419,7 +402,7 @@ export class WakeWordListener {
       let text = "";
       try {
         const wav = new Blob([base64ToBytes(c.wav)], { type: "audio/wav" });
-        // The hint is the name alone, never the command prompt's "Hey Jarvis": Whisper can
+        // The hint is the name alone, never the command prompt's "Hey Nex": Whisper can
         // echo its prompt, and an echo of "Jarvis" has no greeting, so it can't pass the
         // wake check on its own.
         text = await this.transcribeBlob(wav, { prompt: "Jirius" });
@@ -430,10 +413,10 @@ export class WakeWordListener {
 
       // The on-device model also fires on conversation that only sounds close (live
       // 2026-09-26), and its scores can't tell them apart: genuine wakes on this phone
-      // scored as low as 0.37. So a command counts only if "Hey Jarvis" is in the clip.
+      // scored as low as 0.37. So a command counts only if "Hey Nex" is in the clip.
       const clean = commandAfterWake(text);
       if (clean === null) {
-        console.info(`[wake] ignored — no "Hey Jarvis" in the clip: "${text.slice(0, 60)}"`);
+        console.info(`[wake] ignored — no "Hey Nex" in the clip: "${text.slice(0, 60)}"`);
         return;
       }
       // Drop empty commands and Whisper's stock silence hallucinations ("thank you",
@@ -462,7 +445,7 @@ export class WakeWordListener {
     const key = (this.opts.groqKey || "").trim();
     if (!key) {
       return Promise.reject(
-        new Error("Add a Groq API key to transcribe commands after “Hey Jarvis”."),
+        new Error("Add a Groq API key to transcribe commands after “Hey Nex”."),
       );
     }
     return transcribe(blob, { groqKey: key, ...o });

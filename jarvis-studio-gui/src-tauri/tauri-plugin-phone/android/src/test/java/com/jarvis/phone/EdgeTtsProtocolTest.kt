@@ -99,7 +99,7 @@ class EdgeTtsProtocolTest {
     fun shortCommaClausesStayInOneSynthesisRequest() {
         assertEquals(listOf("مرسی، تو چه خبر؟"), EdgeTtsText.split("مرسی، تو چه خبر؟"))
         assertEquals(listOf("Thanks, how are you?"), EdgeTtsText.split("Thanks, how are you?"))
-        assertEquals(listOf("این یک مثال است،", "بله."), EdgeTtsText.split("این یک مثال است، بله."))
+        assertEquals(listOf("این یک مثال است، بله."), EdgeTtsText.split("این یک مثال است، بله."))
         assertEquals(listOf("خب،"), EdgeTtsText.split("خب،"))
         assertEquals(listOf("می‌شود، درست است؟"), EdgeTtsText.split("می‌شود، درست است؟"))
     }

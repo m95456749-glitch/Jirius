@@ -207,11 +207,11 @@ describe("native wake recovery", () => {
 });
 
 describe("commandAfterWake", () => {
-  it("is what follows the last 'Hey Jarvis' — talk before it in the pre-roll is dropped", () => {
-    expect(commandAfterWake("Hey Jarvis, open YouTube.")).toBe("open YouTube.");
-    expect(commandAfterWake("so anyway. Hey Jarvis what's the time")).toBe("what's the time");
-    expect(commandAfterWake("Hey Jarvis. Hey Jarvis, pause")).toBe("pause");
-    expect(commandAfterWake("Hey Jarvis.")).toBe("");
+  it("is what follows the last 'Hey Nex' — talk before it in the pre-roll is dropped", () => {
+    expect(commandAfterWake("Hey Nex, open YouTube.")).toBe("open YouTube.");
+    expect(commandAfterWake("so anyway. Hey Nex what's the time")).toBe("what's the time");
+    expect(commandAfterWake("Hey Nex. Hey Nex, pause")).toBe("pause");
+    expect(commandAfterWake("Hey Nex.")).toBe("");
   });
 
   it("is null when the clip has no wake phrase — a false wake", () => {
@@ -246,20 +246,8 @@ describe("wake sensitivity settings", () => {
 });
 
 describe("heardWakePhrase", () => {
-  it("accepts how Whisper writes a spoken 'Hey Jarvis'", () => {
-    for (const t of [
-      "Hey Jarvis.",
-      "Hey, Jarvis!",
-      "hey jarvis what's the time",
-      "Hi Jarvis",
-      "Okay, Jarvis",
-      "Hey Jervis",
-      "Hey Javis",
-      "Hey Travis",
-      "so anyway. Hey JARVIS",
-      // Live 2026-09-27, a spoken "Hey Jarvis" came back as these:
-      "Kay Jarvis.",
-      "A. Jarvis",
+  it("accepts how Whisper writes a spoken 'Hey Nex'", () => {
+    for (const t of ["Hey Nex.", "Nex", "Neks", "نکس", "سلام نکس", "نکس بیدار شو", "so anyway. Hey NEX"
     ]) {
       expect(heardWakePhrase(t), t).toBe(true);
     }
@@ -282,22 +270,22 @@ describe("heardWakePhrase", () => {
     }
   });
 
-  it("accepts the Persian wake phrase (the on-device engine still listens for English)", () => {
-    for (const t of ["های جیریوس", "هِی جیریوس", "هی جیریوس", "اِی جیریوس", "های جیریوس چراغ را روشن کن"]) {
-      expect(heardWakePhrase(t), t).toBe(true);
+  it("rejects retired Jarvis wake phrases", () => {
+    for (const t of ["Hey Jarvis", "های جیریوس", "هِی جیریوس", "هی جیریوس"]) {
+      expect(heardWakePhrase(t), t).toBe(false);
     }
   });
 });
 
 describe("commandAfterWake (Persian)", () => {
   it("returns the Persian command after the Persian wake phrase", () => {
-    expect(commandAfterWake("های جیریوس چراغ را روشن کن")).toBe("چراغ را روشن کن");
-    expect(commandAfterWake("های جیریوس، زمان‌سنج پنج دقیقه")).toBe("زمان‌سنج پنج دقیقه");
+    expect(commandAfterWake("سلام نکس چراغ را روشن کن")).toBe("چراغ را روشن کن");
+    expect(commandAfterWake("سلام نکس، زمان‌سنج پنج دقیقه")).toBe("زمان‌سنج پنج دقیقه");
   });
 
   it("still prefers the LAST wake phrase, English or Persian", () => {
-    expect(commandAfterWake("Hey Jarvis. های جیریوس پاسخ بده")).toBe("پاسخ بده");
-    expect(commandAfterWake("های جیریوس. Hey Jarvis, open YouTube.")).toBe("open YouTube.");
+    expect(commandAfterWake("Hey Nex. سلام نکس پاسخ بده")).toBe("پاسخ بده");
+    expect(commandAfterWake("سلام نکس. Hey Nex, open YouTube.")).toBe("open YouTube.");
   });
 
   it("rejects a bare Persian name with no greeting", () => {
@@ -337,12 +325,12 @@ describe("the one-clip command", () => {
   }
 
   it("keeps a one-breath command whole, from one transcription", async () => {
-    const { onWake, onCommand, transcribe } = listen("Hey Jarvis, open YouTube.");
+    const { onWake, onCommand, transcribe } = listen("Hey Nex, open YouTube.");
     await run(onWake, { wav: WAV, speech: true });
     // With when it was heard: that also marks the request as said aloud (useVoice).
     expect(onCommand).toHaveBeenCalledWith("open YouTube.", whenHeard);
     expect(transcribe).toHaveBeenCalledTimes(1);
-    // The hint is the name alone: the command prompt names "Hey JARVIS", and Whisper can
+    // The hint is the name alone: the command prompt names "Hey NEX", and Whisper can
     // echo its prompt on noise — which would pass every false wake.
     const [blob, o] = transcribe.mock.calls[0]!;
     expect(o).toEqual({ prompt: "Jirius" });
@@ -356,14 +344,14 @@ describe("the one-clip command", () => {
   });
 
   it("never sends a clip with nothing said after the wake to the recogniser", async () => {
-    const { onWake, onCommand, transcribe } = listen("Hey Jarvis.");
+    const { onWake, onCommand, transcribe } = listen("Hey Nex.");
     await run(onWake, { wav: WAV, speech: false });
     expect(transcribe).not.toHaveBeenCalled();
     expect(onCommand).not.toHaveBeenCalled();
   });
 
   it("drops a wake followed only by a silence hallucination", async () => {
-    const { onWake, onCommand } = listen("Hey Jarvis. Thank you.");
+    const { onWake, onCommand } = listen("Hey Nex. Thank you.");
     await run(onWake, { wav: WAV, speech: true });
     expect(onCommand).not.toHaveBeenCalled();
   });
@@ -385,7 +373,7 @@ describe("the one-clip command", () => {
           : { seq: 1, listening: true, preRoll: WAV, speech: true }
         : undefined,
     );
-    const { onWake, onCommand } = listen("Hey Jarvis set a timer for five minutes");
+    const { onWake, onCommand } = listen("Hey Nex set a timer for five minutes");
     await run(onWake, undefined);
     expect(polls).toBe(4);
     expect(onCommand).toHaveBeenCalledWith("set a timer for five minutes", whenHeard);
@@ -394,7 +382,7 @@ describe("the one-clip command", () => {
   it("says why when it is busy, and never queues the command", async () => {
     // Native had beeped and buzzed, then nothing (2026-12-04).
     const onBusy = vi.fn(async () => false);
-    const { onWake, onCommand, transcribe } = listen("Hey Jarvis, open YouTube.", { onBusy });
+    const { onWake, onCommand, transcribe } = listen("Hey Nex, open YouTube.", { onBusy });
     await run(onWake, { wav: WAV, speech: true });
     expect(onBusy).toHaveBeenCalledTimes(1);
     expect(transcribe).not.toHaveBeenCalled();
@@ -403,13 +391,13 @@ describe("the one-clip command", () => {
 
   it("goes ahead when being busy was only a reply being read out, now cut short", async () => {
     const onBusy = vi.fn(async () => true);
-    const { onWake, onCommand } = listen("Hey Jarvis, stop the music.", { onBusy });
+    const { onWake, onCommand } = listen("Hey Nex, stop the music.", { onBusy });
     await run(onWake, { wav: WAV, speech: true });
     expect(onCommand).toHaveBeenCalledWith("stop the music.", whenHeard);
   });
 
   it("never stops the engine to take the microphone", async () => {
-    const { onWake } = listen("Hey Jarvis, open YouTube.");
+    const { onWake } = listen("Hey Nex, open YouTube.");
     await run(onWake, { wav: WAV, speech: true });
     expect(invokeMock).not.toHaveBeenCalledWith("plugin:phone|stop_wake_word");
   });
@@ -465,7 +453,7 @@ describe("polling", () => {
 });
 
 describe("Persian Nex acoustic transcript contract", () => {
-  for (const phrase of ["نکس بیدار شو", "نکس فعال شو", "سلام نکس", "نکس", "Nex", "Neks", "نیکس"]) {
+  for (const phrase of ["نکس بیدار شو", "نکس بیدار شو", "سلام نکس", "نکس", "Nex", "Neks", "نیکس"]) {
     it(`accepts ${phrase} and preserves the following command`, () => {
       expect(heardWakePhrase(phrase)).toBe(true);
       expect(commandAfterWake(`${phrase}، چراغ قوه رو بزن`)).toBe("چراغ قوه رو بزن");
@@ -474,6 +462,6 @@ describe("Persian Nex acoustic transcript contract", () => {
   }
   it("rejects substrings and keeps the last full address", () => {
     for (const text of ["next", "annex", "نکست", "فونکس"]) expect(heardWakePhrase(text)).toBe(false);
-    expect(commandAfterWake("سلام نکس نه، نکس فعال شو، نور صفحه رو کم کن")).toBe("نور صفحه رو کم کن");
+    expect(commandAfterWake("سلام نکس نه، نکس بیدار شو، نور صفحه رو کم کن")).toBe("نور صفحه رو کم کن");
   });
 });

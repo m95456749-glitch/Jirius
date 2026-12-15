@@ -13,7 +13,7 @@ import android.os.IBinder
 import androidx.core.app.NotificationCompat
 
 /**
- * Foreground service that owns the "Hey Jarvis" listener. Its whole reason to exist:
+ * Foreground service that owns the "Hey Nex" listener. Its whole reason to exist:
  * Android will NOT let a background app touch the microphone at all (enforced by
  * AppOpsManager since Android 9, and since Android 14 a foreground service must
  * explicitly declare the "microphone" type or startForeground() throws) — before this,
@@ -171,7 +171,7 @@ class WakeWordService : Service() {
         }
 
         /**
-         * Instant beep + haptic buzz the MOMENT "Hey Jarvis" is detected — before
+         * Instant beep + haptic buzz the MOMENT "Hey Nex" is detected — before
          * command capture even starts. openWakeWord's own audio-buffering (mel-
          * spectrogram context window) is an inherent ~1s+ of the perceived wake delay
          * that isn't fixable at the JS/native-glue layer (measured: our poll-based
@@ -237,18 +237,22 @@ class WakeWordService : Service() {
     private val recycleHandler = android.os.Handler(android.os.Looper.getMainLooper())
     private val recycleRunnable = Runnable { recycleEngine() }
 
+    private var acknowledgement: WakeAcknowledgement? = null
+
     override fun onCreate() {
         super.onCreate()
         instance = this
         createChannel()
+        acknowledgement = WakeAcknowledgement(applicationContext)
     }
 
     private fun newManager() = WakeWordManager(
         applicationContext,
+        acknowledging = { acknowledgement?.playing == true },
         onDetected = { _ ->
             val seq = wakeSeq.incrementAndGet()
             pendingWakeSeq.set(seq)
-            playWakeCue(applicationContext)
+            if (acknowledgement?.play() != true) playWakeCue(applicationContext)
             AssistInbox.surfaceForWake(applicationContext)
             // If Android/keyguard prevents automatic surfacing, keep a user-tappable
             // pending-command notification instead of silently losing the wake.
@@ -428,7 +432,7 @@ class WakeWordService : Service() {
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(applicationInfo.icon)
             .setContentTitle(if (paused) "NEX is speaking" else if (pendingWakeSeq.get() != 0) "NEX heard you — tap to continue" else "NEX is listening")
-            .setContentText(if (paused) "Microphone paused during speech — tap Stop to turn wake word off" else "Say “Hey Jarvis” any time — tap Stop to turn this off")
+            .setContentText(if (paused) "Microphone paused during speech — tap Stop to turn wake word off" else "Say “Hey Nex” any time — tap Stop to turn this off")
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setSilent(true)
@@ -445,7 +449,7 @@ class WakeWordService : Service() {
                 CHANNEL_ID,
                 "Wake word listening",
                 NotificationManager.IMPORTANCE_LOW,
-            ).apply { description = "Shown while NEX is listening for \"Hey Jarvis\"." }
+            ).apply { description = "Shown while NEX is listening for \"Hey Nex\"." }
             nm.createNotificationChannel(channel)
         }
     }
@@ -454,6 +458,8 @@ class WakeWordService : Service() {
         android.util.Log.i(TAG, "onDestroy")
         recycleHandler.removeCallbacks(recycleRunnable)
         releaseListeningPower()
+        acknowledgement?.release()
+        acknowledgement = null
         manager?.release()
         manager = null
         clearPendingWake() // release() can flush a final pre-roll; never replay it after shutdown

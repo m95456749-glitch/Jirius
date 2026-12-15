@@ -103,15 +103,13 @@ export function useConversations({
   // from the backend; on the phone there's none, so the brain greets itself).
   const greetedRef = useRef(false);
   useEffect(() => {
-    if (greetedRef.current || !hasKey || !conversationHydrated) return;
+    if (greetedRef.current || !conversationHydrated) return;
     greetedRef.current = true;
-    const hour = new Date().getHours();
-    const part = hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
-    const text = `${part}, sir. NEX online and at your service. How can I help?`;
+    const text = "سلام! نکس آماده‌ست، در خدمتم.";
     setMessages((prev) =>
       prev.length ? prev : [{ role: "jarvis", text, actions: [], finalized: true, id: uid() }],
     );
-    void speak(text);
+    void speak(text, { engine: "edge", language: "fa", voice: "fa-IR-DilaraNeural" });
   }, [hasKey, speak, conversationHydrated, setMessages]);
 
   return {

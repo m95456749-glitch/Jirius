@@ -46,3 +46,38 @@ accuracy on the Redmi 13X before calling this production-ready. Native Android
 builds require Gradle, Android SDK and Maven access; full JS tests require the
 Rust wasm32 target and crate downloads. The complete-suite source workflow and
 Android build workflow retain their logs and actual test outcomes.
+
+## Nex-only UX revision
+
+The live listener no longer runs openWakeWord/Hey Jarvis. Only the Persian Vosk
+keyword decoder runs on the existing 80 ms microphone chunks. The accepted Nex
+addresses include Hey Nex (acoustically هی/های نکس), Nex/Neks, نکس, سلام نکس and
+نکس بیدار شو. The old English ONNX files remain inert compatibility assets for
+legacy APK-content checks; they are NOT loaded or inferred by WakeWordManager.
+Sensitivity now adjusts the number of stable partial hypotheses required (1–3).
+
+A preloaded 0.407-second local Persian «جانم؟» WAV plays immediately on detection,
+without Edge/network startup. This intentionally prerecorded acknowledgement is
+not Dilara; the launch greeting explicitly requests Edge Dilara in Persian and
+respects the existing audio-consent/mute gates. Playback frames plus a small tail
+are masked from the captured microphone to avoid transcribing the speaker echo.
+Overlapping speech during that very short acknowledgement can be masked too.
+The command capture has a 5.5-second minimum window including acknowledgement;
+700 ms silence ends speech after that minimum, with the existing 15-second cap.
+
+Comma clauses now stay in one synthesis request. For Edge sentences containing
+commas, a streaming PCM16 limiter caps near-digital silence at 150 ms across
+MP3-decoder callbacks; voiced frames and shorter pauses are preserved. Network
+stalls cannot be reduced to a guaranteed duration by this limiter.
+
+Open-Meteo named-city lookup (including Iranian cities) uses its free geocoding
+and forecast endpoints without changing the user's pinned location. The new
+search_wikipedia tool returns bounded Persian encyclopedia excerpts with source
+URLs; no API key is needed, and results remain untrusted source data. Network
+outages and absent/malformed results return failures rather than invented facts.
+
+The existing timed microphone-service CPU lease is still necessary during
+screen-off local inference. Removing parallel ONNX inference reduces work, but
+continuous acoustic recognition CANNOT promise zero CPU, zero battery use or no
+heat. Redmi 13X thermal/battery and acoustic testing remains mandatory. Android
+can deny background activity launches; a secure keyguard is never bypassed.

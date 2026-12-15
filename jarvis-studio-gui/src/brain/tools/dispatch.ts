@@ -139,6 +139,7 @@ const ROUTES: ReadonlyMap<string, Handler> = new Map<string, Handler>([
   ["weather", info.weather],
   ["news", info.news],
   ["search_web", info.searchWeb],
+  ["wikipedia", info.wikipedia],
   ["read_webpage", info.readWebpage],
   ["places", info.places],
   ["directions", info.directions],
