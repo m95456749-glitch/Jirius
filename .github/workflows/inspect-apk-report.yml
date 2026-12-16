@@ -1,0 +1,39 @@
+name: Inspect APK manifest diagnostic
+on:
+  push:
+    branches: ["arena/758b37b1-jirius"]
+    paths: [".github/workflows/inspect-apk-report.yml"]
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: Build APK run with diagnostic artifact
+        required: true
+permissions:
+  actions: read
+  contents: read
+jobs:
+  inspect:
+    if: github.ref == 'refs/heads/arena/758b37b1-jirius'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Inspect retained merged manifest
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ inputs.run_id }}
+        run: |
+          gh run download "${RUN_ID:-49810356268}" --repo "$GITHUB_REPOSITORY" --name arvo-build-diagnostics --dir /tmp/report
+          python3 - <<'PY'
+          from pathlib import Path
+          import sys
+          sys.path.insert(0, 'scripts')
+          from verify_android_manifest import verify
+          try:
+              verify(Path('/tmp/report/merged-manifest.xml').read_text())
+          except Exception as error:
+              print('::error::' + str(error))
+          for name in ('manifest-check.txt', 'final-signature.txt', 'reported-apk-signature.txt'):
+              path = Path('/tmp/report') / name
+              if path.exists():
+                  print('::notice::' + name + ': ' + path.read_text().replace('\n', '%0A'))
+          PY
