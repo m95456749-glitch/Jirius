@@ -2,7 +2,7 @@ name: Build APK
 on:
   workflow_dispatch:
   push:
-    branches: ["arena/758b37b1-jirius"]
+    branches: ["arena/a463bbe1-jirius"]
     paths:
       - ".github/workflows/build-apk.yml"
       - "jarvis-studio-gui/src/**"
@@ -30,7 +30,7 @@ permissions:
 jobs:
   build:
     # Do not build another branch or the old hard-coded source revision.
-    if: github.ref == 'refs/heads/arena/758b37b1-jirius'
+    if: github.ref == 'refs/heads/arena/a463bbe1-jirius'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
