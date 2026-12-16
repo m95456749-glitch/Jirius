@@ -82,6 +82,9 @@
         android:theme="@style/Theme.jarvis_studio_gui"
         android:allowBackup="false"
         android:usesCleartextTraffic="${usesCleartextTraffic}">
+        <!-- Internal biometric prompt activity contributed by the Tauri plugin.
+             Explicitly private; no external intent entry point is needed. -->
+        <activity android:name="app.tauri.biometric.BiometricActivity" android:exported="false" />
         <!-- Every config change, so Android never relaunches the activity: tao ends the whole
              process when it's destroyed. assetsPaths = an overlay changed (fonts, theme colours). -->
         <activity

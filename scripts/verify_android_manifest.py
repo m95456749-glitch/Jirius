@@ -33,4 +33,8 @@ def verify(text):
 
 
 if __name__ == '__main__':
-    verify(open(sys.argv[1], encoding='utf-8').read())
+    try:
+        verify(open(sys.argv[1], encoding='utf-8').read())
+    except (ValueError, ET.ParseError) as error:
+        print('::error::' + str(error))
+        raise SystemExit(1)

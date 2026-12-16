@@ -9,6 +9,9 @@ on:
       - "jarvis-studio-gui/core/**"
       - "scripts/fetch-tts-fa.mjs"
       - "scripts/verify-stable-signing.py"
+      - "scripts/verify_android_manifest.py"
+      - "scripts/test_android_manifest.py"
+      - "jarvis-studio-gui/src-tauri/gen/android/app/src/main/AndroidManifest.xml"
       - "scripts/package_android_release.py"
       - "scripts/test_package_android_release.py"
       - "jarvis-studio-gui/src-tauri/gen/android/signing/**"
@@ -154,6 +157,7 @@ jobs:
             --out "$RUNNER_TEMP/final-signed.apk" "$RUNNER_TEMP/aligned.apk"
           cp "$RUNNER_TEMP/final-signed.apk" "$apk"
           "$tools/apksigner" verify --verbose --print-certs "$apk" | tee "$report/final-signature.txt"
+          "$tools/apksigner" verify --verbose --print-certs --min-sdk-version 23 "$apk" | tee "$report/signature-v1-v2.txt"
           python3 -m unittest discover -s scripts -p test_android_manifest.py
       - name: Inspect application ID, voice assets, ABI, and signing
         shell: bash
@@ -212,6 +216,7 @@ jobs:
           "$build_tools/apksigner" verify --verbose --print-certs "$apk" > "$RUNNER_TEMP/arvo-build-report/signature.txt"
           echo 'APK_SIGNATURE=signed' >> "$GITHUB_ENV"
           sha256sum "$apk" | tee "$RUNNER_TEMP/arvo-build-report/apk-sha256.txt"
+          echo "::notice::Verified APK bytes=$(wc -c < "$apk") SHA256=$(sha256sum "$apk" | cut -d ' ' -f 1)"
           wc -c "$apk"
           echo "APK_PATH=$apk" >> "$GITHUB_ENV"
       - name: Package and validate Android-compatible ZIP32 delivery
@@ -250,7 +255,7 @@ jobs:
             --notes "NEX ${version}, Android versionCode ${code}. Signed with the unchanged permanent certificate; v1 and v2 cryptographically verified. Versioned APK is byte-identical to NEX-arm64-release.apk. ZIP32 contains only NEX-arm64-release.apk at its root. CRC, unzip -t and zipalign verified. Source: $GITHUB_SHA" \
             "$delivery/$named_apk" "$delivery/NEX-arm64-release.apk" "$delivery/NEX-arm64-release.zip" "$delivery/SHA256SUMS.txt" \
             "$RUNNER_TEMP/arvo-build-report/final-signature.txt" "$RUNNER_TEMP/arvo-build-report/manifest-check.txt" \
-            "$RUNNER_TEMP/arvo-build-report/reported-apk-signature.txt"
+            "$RUNNER_TEMP/arvo-build-report/reported-apk-signature.txt" "$RUNNER_TEMP/arvo-build-report/signature-v1-v2.txt"
           echo "### Android-compatible direct downloads" >> "$GITHUB_STEP_SUMMARY"
           echo "https://github.com/$GITHUB_REPOSITORY/releases/tag/$tag" >> "$GITHUB_STEP_SUMMARY"
       - name: Upload build diagnostics
