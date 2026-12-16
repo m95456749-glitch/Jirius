@@ -346,18 +346,20 @@ class WakeWordService : Service() {
             onDetected = { _ ->
                 // Manager has already released AudioRecord. Latch DORMANT before any
                 // acknowledgement, UI callback, notification or TTS can race a restart.
-                acquireDetectionPower()
                 MicrophoneOwnership.beginConversation()
                 setCaptureLease(true)
+                // pauseForSpeechInternal releases old event locks; acquire this wake's
+                // bounded CPU lease AFTER that pause so screen-off janam can run.
+                acquireDetectionPower()
                 val announce: (Boolean) -> Unit = {
                     if (instance === this && captureActive && !isStoppedByUser) {
-                        releaseDetectionPower()
                         handoffPending = true
                         val seq = wakeSeq.incrementAndGet()
                         pendingWakeSeq.set(seq)
                         publishWakeEntry()
                         AssistInbox.surfaceForWake(applicationContext)
                         onDetected?.invoke()
+                        releaseDetectionPower()
                     }
                 }
                 recycleHandler.postAtFrontOfQueue {

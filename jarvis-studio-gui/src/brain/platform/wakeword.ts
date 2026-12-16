@@ -227,6 +227,7 @@ export class WakeWordListener {
         if (!this.on || this.handling || document.hidden) return;
         // Returning to NEX is an explicit foreground resume; only this path and the
         // initial user-enabled start may clear a notification Stop.
+        void this.poll(); // deliver retained handoff as soon as the page becomes visible
         void this.requestNativeStart(true);
       };
       document.addEventListener("visibilitychange", this.onVisible);

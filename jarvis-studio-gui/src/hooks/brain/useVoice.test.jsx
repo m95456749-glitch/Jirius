@@ -94,7 +94,7 @@ function App(input) {
 beforeEach(async () => {
   vi.stubGlobal("window", new EventTarget());
   vi.stubGlobal("document", new EventTarget()); // never "visible": no assistant polling
-  Object.assign(mic, { done: null, noSpeechMs: undefined, starts: 0, stops: 0, cancelled: false, onInterrupted: null });
+  Object.assign(mic, { done: null, noSpeechMs: undefined, starts: 0, stops: 0, native: false, cancelled: false, onInterrupted: null });
   heard = "";
   barge = null;
   sent = [];
@@ -619,5 +619,18 @@ it("hands a wake to the same selected live-call STT and displays partial words",
   await act(async () => wake.onNativeWake());
   expect(mic.starts).toBe(starts);
   expect(transcribe).not.toHaveBeenCalled();
+  await act(async () => voice.stopContinuousVoice());
+});
+
+it("does not force a different STT provider when the proven call pipeline uses Groq", async () => {
+  const { requireCloudAudioReady } = await import("../../brain/platform/cloudAudioConsent");
+  vi.mocked(requireCloudAudioReady).mockResolvedValue("groq");
+  await act(async () => wake.onNativeWake());
+  expect(mic.starts).toBe(1);
+  expect(mic.native).toBe(false);
+  heard = "سلام رفیق";
+  await speakerStops();
+  expect(transcribe).toHaveBeenCalled();
+  expect(props.sendMessage).toHaveBeenCalledWith("سلام رفیق");
   await act(async () => voice.stopContinuousVoice());
 });
