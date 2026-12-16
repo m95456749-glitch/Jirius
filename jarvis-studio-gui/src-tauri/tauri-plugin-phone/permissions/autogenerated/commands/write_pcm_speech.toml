@@ -1,0 +1,13 @@
+# Automatically generated - DO NOT EDIT!
+
+"$schema" = "../../schemas/schema.json"
+
+[[permission]]
+identifier = "allow-write-pcm-speech"
+description = "Enables the write_pcm_speech command without any pre-configured scope."
+commands.allow = ["write_pcm_speech"]
+
+[[permission]]
+identifier = "deny-write-pcm-speech"
+description = "Denies the write_pcm_speech command without any pre-configured scope."
+commands.deny = ["write_pcm_speech"]

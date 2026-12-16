@@ -1,0 +1,78 @@
+{
+  "mirror_commit": "188bdf502aab87852c89c1cff9eb4c82c1dd4234",
+  "official_archive_identity": "unverified",
+  "files": {
+    "README": {
+      "bytes": 24,
+      "sha256": "1f51538baada60b1c7251606e9a585763feb492a60b0b6451452a2e2bb437a7e"
+    },
+    "am/final.mdl": {
+      "bytes": 15379548,
+      "sha256": "c58139052502c0d25d4d0776b0af0803b45f238a9a9473de9e7e93ce3e7024ee"
+    },
+    "conf/mfcc.conf": {
+      "bytes": 128,
+      "sha256": "cdb0d516e5b8886092f1d840c628107703a65b571dc3b16b888a9a3978958b96"
+    },
+    "conf/model.conf": {
+      "bytes": 289,
+      "sha256": "dd7178da0e99fdbe489816c1e9702c3daa28e02accacc2993e0becb7af33b80c"
+    },
+    "graph/Gr.fst": {
+      "bytes": 41476165,
+      "sha256": "16ab80deb396ad47fd336de13172907b0a49ee6eac55448e991852cf33a42ff5"
+    },
+    "graph/HCLr.fst": {
+      "bytes": 33718634,
+      "sha256": "c71ac432f72e441dd347bd8a60eab5ccf7c7ac5b450820786b7c0782ed93266d"
+    },
+    "graph/disambig_tid.int": {
+      "bytes": 50,
+      "sha256": "2da87a4d60dfea8bef8753bd65630715afa27957f62b6d906d594f77fffd7847"
+    },
+    "graph/phones/word_boundary.int": {
+      "bytes": 1266,
+      "sha256": "c5fd3a8dab9153b230bce38e6f74bf5a3f267f12d3d6d851c02baba6e7e2fe21"
+    },
+    "ivector/final.dubm": {
+      "bytes": 168048,
+      "sha256": "f19193771899d47c87468be766e01c26e2f19032cc66232200e3ad8c4b58a5c7"
+    },
+    "ivector/final.ie": {
+      "bytes": 9927287,
+      "sha256": "7aed9910c08888528f0082edd7c075753f396b47a50d24dea240379821beba34"
+    },
+    "ivector/final.ie.id": {
+      "bytes": 33,
+      "sha256": "9c1d71c94fcf6a087e5388b55c7a969dc237f0d9bbb4c1344e51c9772a3fc36c"
+    },
+    "ivector/final.mat": {
+      "bytes": 44975,
+      "sha256": "40ef340c0379c934b66a328452c8265323ea76055fadaff2dd13f411068d82e4"
+    },
+    "ivector/global_cmvn.stats": {
+      "bytes": 1083,
+      "sha256": "583069988ab98ab0a21b74a62e09202c382335276489bf81216563e416b572e0"
+    },
+    "ivector/online_cmvn.conf": {
+      "bytes": 95,
+      "sha256": "a2f3571754b64297cb7efb2e7ca3df61995c5a45fcbb97188f90613552bb2dfe"
+    },
+    "ivector/splice.conf": {
+      "bytes": 35,
+      "sha256": "9f0c5f7c82d18eaf25d8bce470efa9f7741f88411fe428774bc0a9bb69a24756"
+    },
+    "test/test.txt": {
+      "bytes": 41,
+      "sha256": "699ff8d73748f63eea0f173e62d01b1b3db1211f59d8fe4a6f4a69f393115e0d"
+    },
+    "test/test.wav": {
+      "bytes": 523052,
+      "sha256": "4a656d803a1e07eb3707365433dccdac7cf2f055d0e0aeae2084d4f6dd255bc3"
+    },
+    "test/test_simple.py": {
+      "bytes": 414,
+      "sha256": "6c57831b18e189d34e87c68304a55054af78a0f203cddc849e0a232b3d6f11da"
+    }
+  }
+}

@@ -1,0 +1,803 @@
+/* NEX's voice, both ways (WebView speech, platform/webspeech.ts + stt.ts).
+ *
+ * useSpeech — talking: mute, stop, and `speak` for lines outside a turn.
+ * useVoice  — listening: push/tap-to-talk (mic → Groq Whisper / Vertex Chirp → brain),
+ *             the phone's assistant button (AssistInbox.kt), and "Hey Nex". The wake
+ *             word stays an app-global singleton (syncWakeWord): the effect only hands
+ *             it the wanted config and never tears it down (CLAUDE.md rule 6). */
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import { closeAssist, ensureMicrophonePermission, pollAssist } from "../../brain/platform";
+import { stopTtsForCapture, webSpeechTTS } from "../../brain/platform/webspeech";
+import {
+  MicRecorder,
+  endsOnJoiner,
+  isNoiseTranscript,
+  joinChain,
+  normalizePersianTranscript,
+  transcribe,
+} from "../../brain/platform/stt";
+import { NativeMicRecorder } from "../../brain/platform/nativeSpeech";
+import { requireCloudAudioReady, CLOUD_AUDIO_SETTINGS_CHANGED } from "../../brain/platform/cloudAudioConsent";
+import { setVoiceCaptureLease } from "../../brain/platform/voiceCaptureLease";
+import { syncWakeWord } from "../../brain/platform/wakeword";
+import { saveStored } from "./storage";
+
+// Longest a single push-to-talk recording may run before it sends itself. Without
+// a ceiling a forgotten second tap leaves listeningRef true, and isBusy() reads it,
+// so "Hey Nex" goes quietly dead for the rest of the session.
+const MAX_LISTEN_MS = 30_000;
+// Listening for the rest of a chain (see sendHeard): the speaker stopped mid-sentence, so
+// the rest comes at once or not at all. The wake capture's own no-speech limit, not
+// tap-to-talk's 8 s, which a false "…then." would sit through before being sent.
+const CHAIN_NO_SPEECH_MS = 4_000;
+// In an explicitly started foreground session, tolerate short pauses without
+// uploading silence. Still cap inactivity and stop on background/explicit STOP.
+
+const BUSY_WARNING = "Still working on your last request — STOP cancels it.";
+
+export function useSpeech({ setStatus, busyRef, listeningRef, listenStartingRef, pushWarning, storedRef }) {
+  const [muted, setMutedState] = useState(false);
+  const mutedRef = useRef(false); // read inside async sendMessage (state would be stale)
+
+  const setMute = useCallback((next) => {
+    const v = Boolean(next);
+    mutedRef.current = v;
+    setMutedState(v);
+    if (v) webSpeechTTS.stop(); // muting mid-sentence cuts current speech
+  }, []);
+  const stopSpeech = useCallback(() => {
+    webSpeechTTS.stop();
+    setStatus("idle");
+  }, [setStatus]);
+
+  // Speak a line via device TTS (unless muted). Used by the greeting + anywhere we
+  // talk outside the sendMessage flow. Never gets the status stuck.
+  const speak = useCallback(
+    async (text, voiceOptions = {}) => {
+      // Not into an open mic: the assistant button can start recording before the greeting.
+      if (mutedRef.current || !text || listeningRef.current || listenStartingRef.current) return;
+      try {
+        setStatus("speaking");
+        const config = storedRef?.current || {};
+        await webSpeechTTS.speak(text, {
+          engine: config.tts === "gemini" || config.tts === "edge" ? config.tts : "android",
+          apiKey: config.geminiKey,
+          language: config.language === "en" ? "en" : "fa",
+          voice: config.ttsVoice,
+          ...voiceOptions,
+        });
+      } catch (error) {
+        pushWarning?.("Speech playback failed: " + (error?.message || error));
+      } finally {
+        if (!busyRef.current && !listeningRef.current) setStatus("idle");
+      }
+    },
+    [setStatus, busyRef, listeningRef, listenStartingRef, pushWarning, storedRef],
+  );
+
+  return { muted, mutedRef, setMute, stopSpeech, speak };
+}
+
+export function useVoice({
+  stored,
+  setStored,
+  secretsReady,
+  setStatus,
+  status,
+  busyRef,
+  brainRef,
+  listeningRef,
+  listenStartingRef,
+  voiceMarksRef,
+  turnAbortRef,
+  sendMessage,
+  pushWarning,
+  warmUp,
+}) {
+  const [privacyRevision, setPrivacyRevision] = useState(0);
+  const [liveTranscript, setLiveTranscript] = useState("");
+  const previewAbortRef = useRef(null);
+  const bargeMonitorRef = useRef(null);
+  const bargePendingRef = useRef(null);
+  const bargeAvailableRef = useRef(true);
+  const micRef = useRef(null); // MicRecorder (push-to-talk)
+  const listenGenerationRef = useRef(0);
+  // Hard ceiling on one push-to-talk recording (see startListen).
+  const listenTimerRef = useRef(undefined);
+  const finishListenRef = useRef(null);
+  // The first part of a chain the speaker paused in, while the mic records the rest.
+  const chainRef = useRef(null);
+  // Explicit foreground-only conversation session. Never persisted and no wake word.
+  const [continuousVoice, setContinuousVoice] = useState(false);
+  const continuousRef = useRef(false);
+  const voiceTurnRef = useRef(false);
+  const transcriptionAbortRef = useRef(null);
+  const voskReleaseRef = useRef(null);
+
+  // ── Voice input (push-to-talk → mic → Groq Whisper → brain) ────────────────
+  // `autoSend`: send when the speaker stops (tap-to-talk, assistant button). Hold-to-talk
+  // callers leave it off and call finishListen on release. `chain`: the first part of a
+  // chain cut by a pause; finishListen sends it with what this recording hears.
+  const startListen = useCallback(
+    async ({ autoSend, chain, nativeWake = false } = {}) => {
+      if (busyRef.current || listeningRef.current || listenStartingRef.current) return false;
+      if (!secretsReady) {
+        pushWarning("کلیدهای امن هنوز در حال بارگذاری هستند؛ چند لحظه صبر کنید.");
+        return false;
+      }
+      // Build-time opt-in affects only the foreground conversation session. The
+      // normal tap/wake/cloud paths remain unchanged, and local failures never upload audio.
+      const localConversation = import.meta.env.VITE_VOSK_OFFLINE === "1" && continuousRef.current;
+      const generation = ++listenGenerationRef.current;
+      listenStartingRef.current = true;
+      try {
+        // Wake and the device-proven live-call control use identical provider,
+        // consent, recorder, partial-result and send/TTS code paths.
+        const provider = (nativeWake || (continuousRef.current && !bargeAvailableRef.current)) ? "android" : localConversation ? null : await requireCloudAudioReady(stored);
+        if (!localConversation && provider !== "android" && !stored.groqKey && !stored.vertexSaJson)
+          throw new Error("Voice input needs either a Vertex AI Service Account or Groq API key. Add one in Settings.");
+        if (generation !== listenGenerationRef.current) return false;
+        const permission = await ensureMicrophonePermission();
+        if (generation !== listenGenerationRef.current) return false;
+        if (!permission.ok) throw new Error(permission.summary || "Microphone permission is required.");
+        // Wait for a confirmed native stop; never open a microphone on a failed bridge.
+        if (!(await stopTtsForCapture())) throw new Error("Couldn't stop audio playback.");
+        if (generation !== listenGenerationRef.current) return false;
+        // Await actual native AudioRecord release for EVERY foreground capture.
+        await setVoiceCaptureLease(true);
+        if (generation !== listenGenerationRef.current) return false;
+        micRef.current?.cancel();
+        micRef.current = provider === "android"
+          ? new NativeMicRecorder(stored.language, setLiveTranscript)
+          : new MicRecorder();
+        setLiveTranscript("");
+        previewAbortRef.current?.abort();
+        const previewAbort = new AbortController();
+        previewAbortRef.current = previewAbort;
+        let previewBusy = false;
+        await micRef.current.start({
+          onPreview: continuousRef.current && stored.groqKey && !localConversation ? async (blob) => {
+            if (previewBusy || previewAbort.signal.aborted || generation !== listenGenerationRef.current) return;
+            previewBusy = true;
+            try {
+              const partial = await transcribe(blob, { groqKey: stored.groqKey, language: stored.language, signal: previewAbort.signal, allowNativeFallback: false });
+              if (!previewAbort.signal.aborted && generation === listenGenerationRef.current && !isNoiseTranscript(partial))
+                setLiveTranscript(normalizePersianTranscript(partial));
+            } catch { /* A preview is provisional: final transcription owns errors/results. */ }
+            finally { previewBusy = false; }
+          } : undefined,
+          voiceProcessing: true, // request AGC/NS/AEC for tap-to-talk as well as live calls
+          shouldContinue: () => generation === listenGenerationRef.current,
+          onInterrupted: () => {
+            if (generation !== listenGenerationRef.current) return;
+            listenGenerationRef.current++;
+            clearTimeout(listenTimerRef.current);
+            listeningRef.current = false;
+            micRef.current?.cancel();
+            transcriptionAbortRef.current?.abort();
+            previewAbortRef.current?.abort();
+            continuousRef.current = false;
+            setContinuousVoice(false);
+            setStatus("idle");
+            pushWarning("دسترسی میکروفن قطع شد؛ مجوز میکروفن را در تنظیمات Android بررسی کنید. Microphone access stopped. Check Android microphone permissions and try again.");
+          },
+        });
+        if (generation !== listenGenerationRef.current) {
+          await micRef.current.stop();
+          return false;
+        }
+        listeningRef.current = true;
+        chainRef.current = chain || null;
+        setStatus("listening");
+        // The user talks for a few seconds: time enough to open the model's connection.
+        warmUp?.();
+        if (autoSend)
+          micRef.current.onSpeechEnd(
+            (end) => void finishListenRef.current?.({ auto: true, end }),
+            continuousRef.current ? 5_000 : chain ? CHAIN_NO_SPEECH_MS : undefined,
+          );
+        // Tap-to-talk needs a second tap to send. If it never comes, listeningRef
+        // stays true — and since isBusy() reads it, "Hey Nex" goes silently dead
+        // for the rest of the session. Send what we have instead of hanging.
+        clearTimeout(listenTimerRef.current);
+        listenTimerRef.current = setTimeout(() => {
+          // A broken/silent analyser cannot trigger a paid transcription loop.
+          void finishListenRef.current?.(continuousRef.current
+            ? { auto: true, end: { heard: false, silenceMs: MAX_LISTEN_MS } }
+            : undefined);
+        }, MAX_LISTEN_MS);
+        return true;
+      } catch (e) {
+        if (generation !== listenGenerationRef.current) return false;
+        pushWarning("Couldn't access the microphone: " + (e?.message || e));
+        listeningRef.current = false;
+        micRef.current?.cancel();
+        if (!continuousRef.current) void setVoiceCaptureLease(false).catch(() => {});
+        setStatus("idle");
+        return false;
+      } finally {
+        listenStartingRef.current = false;
+      }
+      // vertexSaJson is read above but was missing here, so a Vertex-only user (who
+      // never gets a Groq key) kept the pre-hydration closure all session and the mic
+      // refused to start.
+    },
+    [
+      secretsReady,
+      stored.groqKey,
+      stored.vertexSaJson,
+      pushWarning,
+      busyRef,
+      listeningRef,
+      listenStartingRef,
+      setStatus,
+      warmUp,
+    ],
+  );
+
+  const cancelListen = useCallback(async () => {
+    previewAbortRef.current?.abort();
+    bargeMonitorRef.current?.cancel();
+    bargeMonitorRef.current = null;
+    bargePendingRef.current?.resolve(null);
+    bargePendingRef.current = null;
+    setLiveTranscript("");
+    listenGenerationRef.current++;
+    clearTimeout(listenTimerRef.current);
+    const wasListening = listeningRef.current;
+    listeningRef.current = false;
+    chainRef.current = null; // cancelled: the first part goes too
+    if (wasListening && micRef.current) {
+      try {
+        if (micRef.current instanceof NativeMicRecorder) micRef.current.cancel();
+        else await micRef.current.stop();
+      } catch {
+        /* Discard, never transcribe. */
+      }
+    }
+    if (!continuousRef.current)
+      void setVoiceCaptureLease(false).catch(() => {});
+    if (wasListening && !busyRef.current) setStatus("idle");
+  }, [listeningRef, busyRef, setStatus]);
+
+  // Every spoken request goes out here: tap-to-talk, the assistant button and "Hey
+  // Jarvis". `heard` (when it was heard, for the turn timings) also marks it as said
+  // aloud, so the reply stays short (`spoken`, brain/index.ts). One that a pause ended
+  // (`cut`) on a joiner — "turn on the torch and" — was cut mid-chain, not finished
+  // (2026-12-04, "chained commands hardly work"): the mic opens again at once, as for
+  // tap-to-talk, and finishListen sends both parts as one request. A second tap or a
+  // released hold is the user's own end and isn't second-guessed.
+  const sendHeard = useCallback(
+    async (text, heard, cut) => {
+      if (cut && endsOnJoiner(text)) {
+        if (await startListen({ autoSend: true, chain: text })) return;
+        text = joinChain(text, ""); // the mic wouldn't open: the first part alone
+      }
+      if (!text) {
+        setStatus((cur) => (cur === "thinking" ? "idle" : cur));
+        return;
+      }
+      voiceMarksRef.current = heard;
+      const ours = continuousRef.current;
+      if (ours) voiceTurnRef.current = true;
+      try {
+        await sendMessage(text); // appends the user bubble + asks the brain
+      } finally {
+        if (ours) voiceTurnRef.current = false;
+      }
+    },
+    [startListen, sendMessage, setStatus, voiceMarksRef],
+  );
+
+  // Stop recording, transcribe, and send the recognised text as a turn. `end`: how the
+  // speaker stopped, when the recording ended by itself (MicRecorder.onSpeechEnd).
+  const finishListen = useCallback(
+    async ({ auto, end, providedBlob } = {}) => {
+      if (!providedBlob && (!listeningRef.current || !micRef.current)) return;
+      if (providedBlob && !continuousRef.current) return;
+      const generation = listenGenerationRef.current;
+      previewAbortRef.current?.abort();
+      const heardAt = Date.now();
+      const chain = chainRef.current;
+      chainRef.current = null;
+      clearTimeout(listenTimerRef.current);
+      listeningRef.current = false;
+      setStatus("thinking");
+      let blob = providedBlob || null;
+      try {
+        if (!providedBlob) blob = await micRef.current.stop();
+      } catch {
+        /* ignore */
+      }
+      if (generation !== listenGenerationRef.current) return;
+      let text = "";
+      let failed = false;
+      // A session with no detected speech must not upload silence or loop forever.
+      const silent = Boolean(end && !end.heard && (chain || continuousRef.current));
+      const localConversation = import.meta.env.VITE_VOSK_OFFLINE === "1" && continuousRef.current;
+      if (blob && !silent) {
+        const abort = new AbortController();
+        transcriptionAbortRef.current = abort;
+        try {
+          if ("nativeError" in blob) throw blob.nativeError;
+          if ("nativeTranscript" in blob) text = blob.nativeTranscript;
+          else if (localConversation) {
+            const { transcribeVoskOffline, releaseVoskOffline } = await import("../../brain/platform/voskOffline");
+            if (abort.signal.aborted || generation !== listenGenerationRef.current) return;
+            voskReleaseRef.current = releaseVoskOffline;
+            text = await transcribeVoskOffline(blob, abort.signal);
+          } else {
+            text = await transcribe(blob, {
+              groqKey: stored.groqKey,
+              vertexSaJson: stored.vertexSaJson,
+              language: stored.language,
+              signal: abort.signal,
+            });
+          }
+        } catch (e) {
+          failed = true;
+          if (!abort.signal.aborted) pushWarning(e?.message || "تبدیل صوت ناموفق بود؛ اتصال شبکه را بررسی کنید.");
+        } finally {
+          if (transcriptionAbortRef.current === abort) transcriptionAbortRef.current = null;
+          // Explicitly drop the large recording while the async turn may await TTS.
+          // eslint-disable-next-line no-useless-assignment
+          blob = null;
+        }
+      }
+      if (failed && generation === listenGenerationRef.current) {
+        continuousRef.current = false;
+        setContinuousVoice(false);
+        setStatus("idle");
+        void setVoiceCaptureLease(false).catch(() => {});
+        return; // Keep the actionable Persian error; do not overwrite it or send an empty turn.
+      }
+      // A stop/background event during upload invalidates the result before it reaches the brain.
+      if (generation !== listenGenerationRef.current) return;
+      if (text.trim()) setLiveTranscript(text);
+      // Five seconds without speech ends the call quietly, without upload or retry.
+      // A chained partial phrase must still be sent exactly once below.
+      if (continuousRef.current && silent && !chain) {
+        continuousRef.current = false;
+        setContinuousVoice(false);
+        setStatus("idle");
+        return;
+      }
+      if (continuousRef.current && (stored.language || "fa") === "fa") text = normalizePersianTranscript(text);
+      const farewell = text.replace(/[ً-ٰٟ]/g, "").replace(/‌/g, " ").replace(/[.!؟?،]/g, "").trim();
+      if (continuousRef.current && /^(?:(?:فعلا\s+)?(?:خداحافظ|خدا حافظ|خسته نباشی)|فعلا)$/.test(farewell)) {
+        continuousRef.current = false;
+        setContinuousVoice(false);
+        setStatus("idle");
+        return;
+      }
+      // Ordinary conversation can legitimately be a short greeting or thank-you.
+      if ((auto || chain) && !continuousRef.current && isNoiseTranscript(text)) text = "";
+      // A chain's first part goes with what came after it, or alone without its joiner.
+      if (chain) text = joinChain(chain, text);
+      try {
+        await sendHeard(
+          text,
+          { heardAt, transcribedAt: Date.now(), silenceMs: end?.silenceMs ?? 0 },
+          auto,
+        );
+      } catch (error) {
+        // A confirmed barge-in intentionally stops AudioTrack. Preserve its PCM
+        // command instead of treating that expected playback interruption as STOP.
+        if (!bargePendingRef.current) {
+          if (!continuousRef.current) throw error;
+          continuousRef.current = false;
+          setContinuousVoice(false);
+          pushWarning("Voice conversation stopped: " + (error?.message || error));
+          if (!busyRef.current) setStatus("idle");
+          return;
+        }
+      }
+      if (!continuousRef.current || generation !== listenGenerationRef.current) {
+        if (!continuousRef.current) void setVoiceCaptureLease(false).catch(() => {});
+        return;
+      }
+      if (failed || silent || !text.trim()) {
+        continuousRef.current = false;
+        setContinuousVoice(false);
+        pushWarning("Voice conversation stopped after silence or an error. Start it again to continue.");
+        return;
+      }
+      const pendingBarge = bargePendingRef.current;
+      if (pendingBarge) {
+        const interrupted = await pendingBarge.promise;
+        if (bargePendingRef.current === pendingBarge) bargePendingRef.current = null;
+        if (!continuousRef.current || generation !== listenGenerationRef.current) return;
+        if (interrupted) {
+          await finishListenRef.current?.({ auto: true, providedBlob: interrupted, end: { heard: true, silenceMs: 1000 } });
+          return;
+        }
+      }
+      // sendMessage resolves after TTS, so the main STT microphone is closed during playback.
+      // A chain may already have started a new recording; do not open another one.
+      if (!listeningRef.current && !(await startListen({ autoSend: true }))) {
+        continuousRef.current = false;
+        setContinuousVoice(false);
+      }
+    },
+    [
+      startListen,
+      busyRef,
+      stored.groqKey,
+      stored.vertexSaJson,
+      stored.language,
+      sendHeard,
+      pushWarning,
+      listeningRef,
+      setStatus,
+    ],
+  );
+
+  useEffect(() => {
+    if (!continuousVoice) return undefined;
+    const renew = setInterval(() => { void setVoiceCaptureLease(true).catch(() => {
+      bargeMonitorRef.current?.cancel();
+      bargePendingRef.current?.resolve(null);
+      bargeAvailableRef.current = false;
+    }); }, 15_000);
+    return () => {
+      clearInterval(renew);
+      void (async () => {
+        micRef.current?.cancel();
+        await stopTtsForCapture();
+        if (!continuousRef.current) await setVoiceCaptureLease(false);
+      })().catch(() => {});
+    };
+  }, [continuousVoice]);
+
+  useEffect(() => {
+    if (!continuousVoice || status !== "speaking" || !bargeAvailableRef.current) return undefined;
+    if (typeof document !== "undefined" && document.visibilityState === "hidden") return undefined;
+    let disposed = false;
+    let monitor;
+    const generation = listenGenerationRef.current;
+    void import("../../brain/platform/bargeIn").then(({ BargeInCapture }) => {
+      if (disposed || !continuousRef.current || generation !== listenGenerationRef.current) return;
+      monitor = new BargeInCapture();
+      bargeMonitorRef.current = monitor;
+      let pending;
+      void monitor.start({
+        onStart: () => {
+          if (!continuousRef.current || generation !== listenGenerationRef.current) { monitor.cancel(); return; }
+          let resolve;
+          const promise = new Promise(r => { resolve = r; });
+          pending = { promise, resolve };
+          bargePendingRef.current = pending;
+          // Confirm native stop before any captured command can be submitted.
+          pending.stopped = stopTtsForCapture().catch(() => false);
+          void pending.stopped.then(stopped => {
+            if (!stopped) { monitor.cancel(); pending.resolve(null); }
+          });
+        },
+        onComplete: async blob => {
+          const stopped = pending && await pending.stopped;
+          if (stopped && continuousRef.current && generation === listenGenerationRef.current) pending.resolve(blob);
+          else pending?.resolve(null);
+          if (bargeMonitorRef.current === monitor) bargeMonitorRef.current = null;
+        },
+        onError: () => {
+          pending?.resolve(null);
+          if (bargeMonitorRef.current === monitor) bargeMonitorRef.current = null;
+          if (!disposed && continuousRef.current) {
+            bargeAvailableRef.current = false;
+            pushWarning("قطع پاسخ با صدا در این دستگاه آماده نیست؛ حذف اکو تأیید نشد یا میکروفون قطع شد. از دکمهٔ توقف استفاده کنید.");
+          }
+        },
+      });
+    }).catch(() => { bargeAvailableRef.current = false; });
+    return () => {
+      disposed = true;
+      // Keep an already triggered bounded capture through the speaking→idle edge.
+      if (!monitor?.triggered) { monitor?.cancel(); if (bargeMonitorRef.current === monitor) bargeMonitorRef.current = null; }
+    };
+  }, [continuousVoice, status, pushWarning]);
+
+  // Error/silence exits also end the session; release the local model on every exit.
+  useEffect(() => {
+    if (!continuousVoice) {
+      voskReleaseRef.current?.();
+      voskReleaseRef.current = null;
+    }
+  }, [continuousVoice]);
+
+  // startListen's auto-send timer needs finishListen, which is defined after it.
+  useEffect(() => {
+    finishListenRef.current = finishListen;
+  }, [finishListen]);
+
+  const stopContinuousVoice = useCallback(() => {
+    if (!continuousRef.current) return;
+    continuousRef.current = false;
+    setContinuousVoice(false);
+    transcriptionAbortRef.current?.abort();
+    voskReleaseRef.current?.();
+    voskReleaseRef.current = null;
+    if (voiceTurnRef.current) turnAbortRef?.current?.abort();
+    void cancelListen();
+    webSpeechTTS.stop();
+    if (!busyRef.current) setStatus("idle");
+  }, [cancelListen, busyRef, setStatus, turnAbortRef]);
+
+  const startContinuousVoice = useCallback(async (nativeWake = false) => {
+    if (continuousRef.current || busyRef.current || listeningRef.current || listenStartingRef.current) return false;
+    if (typeof document !== "undefined" && document.visibilityState === "hidden") return false;
+    continuousRef.current = true;
+    // One main ASR microphone only: don't start a parallel barge-in recorder in
+    // a native wake conversation while the assistant is speaking.
+    bargeAvailableRef.current = nativeWake !== true;
+    setContinuousVoice(true);
+    if (!(await startListen({ autoSend: true, nativeWake }))) {
+      continuousRef.current = false;
+      setContinuousVoice(false);
+      return false;
+    }
+    return true;
+  }, [busyRef, listeningRef, listenStartingRef, startListen]);
+
+  // Privacy changes invalidate recording and any upload, even while a dialog is open.
+  useEffect(() => {
+    const changed = () => {
+      transcriptionAbortRef.current?.abort();
+      if (continuousRef.current) stopContinuousVoice();
+      else void cancelListen();
+      syncWakeWord(null);
+      setPrivacyRevision((n) => n + 1);
+    };
+    if (typeof window === "undefined") return undefined;
+    window.addEventListener(CLOUD_AUDIO_SETTINGS_CHANGED, changed);
+    return () => window.removeEventListener(CLOUD_AUDIO_SETTINGS_CHANGED, changed);
+  }, [cancelListen, stopContinuousVoice]);
+
+  // Never continue recording when the app is backgrounded or the hook unmounts.
+  useEffect(() => {
+    const visibility = () => {
+      if (document.visibilityState !== "hidden") return;
+      if (continuousRef.current) stopContinuousVoice();
+      else if (listeningRef.current || listenStartingRef.current || transcriptionAbortRef.current) {
+        transcriptionAbortRef.current?.abort();
+        void cancelListen();
+        if (!busyRef.current) setStatus("idle");
+      }
+    };
+    document.addEventListener("visibilitychange", visibility);
+    return () => {
+      document.removeEventListener("visibilitychange", visibility);
+      continuousRef.current = false;
+      transcriptionAbortRef.current?.abort();
+      previewAbortRef.current?.abort();
+      bargeMonitorRef.current?.cancel();
+      bargePendingRef.current?.resolve(null);
+      bargePendingRef.current = null;
+      voskReleaseRef.current?.();
+      voskReleaseRef.current = null;
+      if (voiceTurnRef.current) turnAbortRef?.current?.abort();
+      listenGenerationRef.current++;
+      clearTimeout(listenTimerRef.current);
+      if (listeningRef.current || listenStartingRef.current) {
+        listeningRef.current = false;
+        micRef.current?.cancel?.();
+      }
+    };
+  }, [listeningRef, listenStartingRef, stopContinuousVoice, turnAbortRef, cancelListen, busyRef, setStatus]);
+
+  // Tap-to-talk: tap to start; it sends when you stop talking, or on a second tap.
+  const triggerListen = useCallback(() => {
+    if (listeningRef.current) finishListen();
+    else startListen({ autoSend: true });
+  }, [startListen, finishListen, listeningRef]);
+
+  // A voice request that comes while NEX is busy (the assistant button, "Hey Nex"):
+  // a reply being spoken stops, so the request can be heard; a turn still working says
+  // so, and the request is dropped, never queued. True once NEX is free to listen.
+  const freeToListen = useCallback(async () => {
+    webSpeechTTS.stop(); // over a spoken reply: stop talking and listen
+    if (busyRef.current) await new Promise((resolve) => setTimeout(resolve, 200));
+    if (busyRef.current) pushWarning(BUSY_WARNING);
+    return !busyRef.current;
+  }, [busyRef, pushWarning]);
+
+  // The phone's assistant button (AssistInbox.kt): NEX comes forward already listening,
+  // as a sheet over the app the user was in (`assistCompact`). The sheet is polled from
+  // the first frame; the press waits for the Keystore keys, or a cold start would say
+  // there's no voice key. Native drops a press after 20 s, and so does this.
+  const [assistCompact, setAssistCompact] = useState(false);
+  const assistPressRef = useRef(0);
+  useEffect(() => {
+    const tick = async () => {
+      // Native leaves the sheet whenever NEX leaves the screen (MainActivity.onStop).
+      if (document.visibilityState !== "visible") return setAssistCompact(false);
+      const { pressed, compact } = await pollAssist();
+      setAssistCompact(compact);
+      if (pressed) assistPressRef.current = Date.now();
+      if (!assistPressRef.current || !secretsReady || !brainRef.current) return;
+      const fresh = Date.now() - assistPressRef.current < 20_000;
+      assistPressRef.current = 0;
+      if (!fresh) return;
+      if (await freeToListen()) void startListen({ autoSend: true });
+    };
+    void tick();
+    const id = setInterval(tick, 500);
+    document.addEventListener("visibilitychange", tick);
+    return () => {
+      clearInterval(id);
+      document.removeEventListener("visibilitychange", tick);
+    };
+  }, [secretsReady, startListen, freeToListen, brainRef]);
+
+  // Leave the sheet: `full` opens the whole app, otherwise back to the app it covered.
+  const leaveAssist = useCallback(async (full = false) => {
+    setAssistCompact(await closeAssist(full));
+  }, []);
+
+  // ── "Hey Nex" wake word (on-device openWakeWord via tauri-plugin-phone) ──
+  // Runs whenever the toggle is on and a transcription credential exists. The
+  // native engine listens locally for free; on detection we record the command,
+  // transcribe it (Groq Whisper or Vertex Chirp) and hand it to the brain.
+  const [wakeTriggered, setWakeTriggered] = useState(0);
+  const alwaysOn = stored.wakeWord !== false; // default ON once a key exists
+  // The wake singleton keeps the callbacks it was started with, so it reaches these
+  // through a ref that always holds the current ones.
+  const wakeHandlersRef = useRef(null);
+  useEffect(() => {
+    wakeHandlersRef.current = { sendHeard, freeToListen, startContinuousVoice };
+  }, [sendHeard, freeToListen, startContinuousVoice]);
+  const setAlwaysOnMode = useCallback(
+    (on) => {
+      setStored((prev) => {
+        const next = { ...prev, wakeWord: Boolean(on) };
+        saveStored(next);
+        return next;
+      });
+    },
+    [setStored],
+  );
+
+  useEffect(() => {
+    // Secure hydration is asynchronous on a cold launch/update. An empty initial
+    // React snapshot is not proof of a deleted key: do not shut down the singleton.
+    if (!secretsReady) return undefined;
+    const groqKey = (stored.groqKey || "").trim();
+    const saJson = (stored.vertexSaJson || "").trim();
+    // Hand the desired state to the app-global singleton (brain/platform/wakeword).
+    // We deliberately do NOT create/destroy the engine here or tear it down on
+    // cleanup: the wake engine is an Android foreground service meant to outlive the
+    // React tree, and coupling it to this effect's mount/unmount was the actual bug
+    // (StrictMode + rapid startup re-renders tore its async native boot down
+    // mid-flight, so start_wake_word never dispatched). syncWakeWord() is idempotent
+    // by config signature — calling it every render is fine — and turns the engine
+    // off itself when the toggle/keys go away (opts=null below).
+    const wanted =
+      alwaysOn
+        ? {
+            groqKey,
+            onNativeWake: async () => {
+              if (busyRef.current || listeningRef.current || listenStartingRef.current) return false;
+              if (typeof document !== "undefined" && document.visibilityState === "hidden") return false;
+              setWakeTriggered(n => n + 1);
+              // Consume the durable native handoff only after a microphone really opened.
+              return await wakeHandlersRef.current?.startContinuousVoice(true) === true;
+            },
+            vertexSaJson: saJson,
+            transcribe: (blob, o) =>
+              transcribe(blob, { groqKey, vertexSaJson: saJson, language: stored.language, ...o }),
+            isBusy: () => busyRef.current || listeningRef.current,
+            // While the tap-to-talk mic is open it is already recording what's said.
+            onBusy: async () =>
+              !listeningRef.current &&
+              !listenStartingRef.current &&
+              Boolean(await wakeHandlersRef.current?.freeToListen()) &&
+              !listeningRef.current,
+            onStatus: (s) => {
+              if (s === "listening" || s === "thinking") setStatus(s);
+              else setStatus((cur) => (cur === "listening" || cur === "thinking" ? "idle" : cur));
+            },
+            // The wake capture always ends by itself (a pause, nothing said, its ceiling),
+            // so a command that stops on a joiner listens on for the rest (sendHeard).
+            onCommand: async (text, heard) => {
+              setLiveTranscript(text);
+              setWakeTriggered((n) => n + 1);
+              // A visible wake entry becomes a bounded live call, not a one-shot.
+              // Hidden WebViews never open a foreground conversation microphone.
+              const foreground = typeof document !== "undefined" && document.visibilityState === "visible";
+              const generation = listenGenerationRef.current;
+              if (foreground) {
+                continuousRef.current = true;
+                bargeAvailableRef.current = true;
+                setContinuousVoice(true);
+              }
+              try {
+                if (foreground) await setVoiceCaptureLease(true);
+                if (generation !== listenGenerationRef.current) return;
+                try {
+                  await wakeHandlersRef.current?.sendHeard(text, heard, true);
+                } catch (error) {
+                  if (!bargePendingRef.current) throw error;
+                }
+                const pending = bargePendingRef.current;
+                if (pending) {
+                  const blob = await pending.promise;
+                  if (bargePendingRef.current === pending) bargePendingRef.current = null;
+                  if (!continuousRef.current || generation !== listenGenerationRef.current) return;
+                  if (blob) {
+                    await finishListenRef.current?.({ auto: true, providedBlob: blob, end: { heard: true, silenceMs: 1000 } });
+                    return;
+                  }
+                }
+                if (foreground && continuousRef.current && generation === listenGenerationRef.current && !listeningRef.current && !busyRef.current)
+                  if (!(await startListen({ autoSend: true }))) { continuousRef.current = false; setContinuousVoice(false); }
+              } catch (error) {
+                continuousRef.current = false;
+                setContinuousVoice(false);
+                pushWarning("مکالمهٔ بیدارباش متوقف شد: " + (error?.message || error));
+              }
+            },
+            onError: (msg) => pushWarning(`Wake word: ${msg}`),
+            onFatal: (msg) => pushWarning(`“Hey Nex” stopped: ${msg}`),
+          }
+        : null;
+    let current = true;
+    if (!wanted) {
+      syncWakeWord(null);
+      if (alwaysOn) pushWarning("بیدارباش غیرفعال است: کلید Groq یا حساب Vertex برای تبدیل گفتار تنظیم نشده است. تنظیمات صدا را بررسی کنید.");
+    }
+    else void (async () => {
+      try {
+        const provider = await requireCloudAudioReady({ groqKey, vertexSaJson: saJson });
+        if (!current) return;
+        if (provider !== "android" && !groqKey && !saJson) {
+          syncWakeWord(null);
+          pushWarning("بیدارباش غیرفعال است: کلید Groq یا حساب Vertex برای تبدیل گفتار تنظیم نشده است. تنظیمات صدا را بررسی کنید.");
+          return;
+        }
+        const permission = await ensureMicrophonePermission();
+        if (!current) return;
+        if (!permission.ok) {
+          syncWakeWord(null);
+          pushWarning(permission.summary || "Microphone permission is required.");
+          return;
+        }
+        syncWakeWord(wanted);
+      } catch {
+        if (current) {
+          syncWakeWord(null);
+          pushWarning("بیدارباش آماده نیست: ارائه‌دهندهٔ تبدیل گفتار، کلید و رضایت ارسال صدا را در تنظیمات بررسی کنید.");
+        }
+      }
+    })();
+    return () => { current = false; }; // singleton owns native lifecycle
+  }, [
+    startListen,
+    privacyRevision,
+    secretsReady,
+    alwaysOn,
+    stored.groqKey,
+    stored.vertexSaJson,
+    stored.language,
+    pushWarning,
+    busyRef,
+    listeningRef,
+    listenStartingRef,
+    setStatus,
+  ]);
+
+  return {
+    startListen,
+    cancelListen,
+    finishListen,
+    triggerListen,
+    continuousVoice,
+    liveTranscript,
+    startContinuousVoice,
+    stopContinuousVoice,
+    assistCompact,
+    leaveAssist,
+    wakeTriggered,
+    alwaysOn,
+    setAlwaysOnMode,
+  };
+}

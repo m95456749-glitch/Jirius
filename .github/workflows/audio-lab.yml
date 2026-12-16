@@ -1,0 +1,383 @@
+name: ARVO Audio Lab offline Whisper
+on:
+  push:
+    branches: [ 'arena/758b37b1-jirius' ]
+    paths: [ 'audio-lab/**', '.github/workflows/audio-lab.yml' ]
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  offline-whisper:
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Prepare verified engine and weights
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -f "$ANDROID_HOME/platforms/android-36/android.jar"
+          mkdir -p audio-lab/vendor/whisper.cpp audio-lab/app/src/main/assets/models
+          curl --fail --location --silent --show-error --retry 3 -o "$RUNNER_TEMP/whisper.tar.gz" https://codeload.github.com/ggml-org/whisper.cpp/tar.gz/refs/tags/v1.9.6
+          echo '7ab15dc88022d2425ad94dcffd8abbf1b6d7018089b4e48d6b40780738e0b445  '"$RUNNER_TEMP/whisper.tar.gz" | sha256sum -c
+          tar -xzf "$RUNNER_TEMP/whisper.tar.gz" -C audio-lab/vendor/whisper.cpp --strip-components=1
+          MODEL=audio-lab/app/src/main/assets/models/ggml-tiny-q5_1.bin
+          curl --fail --location --silent --show-error --retry 3 -o "$MODEL" 'https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-tiny-q5_1.bin?download=true'
+          echo '818710568da3ca15689e31a743197b520007872ff9576237bda97bd1b469c3d7  '"$MODEL" | sha256sum -c
+          test "$(wc -c < "$MODEL")" -eq 32152673
+          echo "::notice::Verified source tar SHA-256 7ab15dc88022d2425ad94dcffd8abbf1b6d7018089b4e48d6b40780738e0b445; model SHA-256 818710568da3ca15689e31a743197b520007872ff9576237bda97bd1b469c3d7; model bytes $(wc -c < "$MODEL")"
+      - name: Build APK and simulated JVM tests
+        working-directory: audio-lab
+        shell: bash
+        run: |
+          set +e
+          ./gradlew --no-daemon :app:testDebugUnitTest :app:assembleDebug > build.log 2>&1
+          result=$?
+          tail -n 90 build.log
+          if [ "$result" -ne 0 ]; then
+            grep -Ei '(error:|failed|exception|CMake Error)' build.log | tail -15 | while IFS= read -r line; do echo "::error::${line//%/%25}"; done || true
+          fi
+          exit "$result"
+      - name: Audit exact APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK=audio-lab/app/build/outputs/apk/debug/app-debug.apk
+          AAPT="$(find "$ANDROID_HOME/build-tools" -name aapt -type f | sort -V | tail -1)"
+          "$AAPT" dump permissions "$APK" | tee permissions.txt
+          find audio-lab/app/.cxx -name build_command.txt -exec grep -hE 'ndk|toolchain' {} + > ndk-build-info.txt || true
+          if [ -s ndk-build-info.txt ]; then echo "::notice::Native build metadata $(head -c 1800 ndk-build-info.txt | tr '\n' '|')"; fi
+          if grep -F 'android.permission.INTERNET' permissions.txt; then exit 1; fi
+          unzip -Z1 "$APK" | tee apk-entries.txt | grep -Fx 'lib/arm64-v8a/libarvo_whisper.so'
+          if unzip -Z1 "$APK" | grep -E '^lib/(x86|x86_64|armeabi-v7a)/|libsherpa-onnx'; then exit 1; fi
+          unzip -p "$APK" lib/arm64-v8a/libarvo_whisper.so > "$RUNNER_TEMP/libarvo_whisper.so"
+          { sha256sum "$RUNNER_TEMP/libarvo_whisper.so"; wc -c "$RUNNER_TEMP/libarvo_whisper.so"; readelf -h "$RUNNER_TEMP/libarvo_whisper.so" | grep -E 'Class:|Machine:'; readelf -d "$RUNNER_TEMP/libarvo_whisper.so" | grep NEEDED || true; } > native-info.txt
+          echo "::notice::APK native library $(tr '\n' '|' < native-info.txt)"
+          test -f "$ANDROID_HOME/ndk/27.0.12077973/source.properties"
+          echo "::notice::NDK: $(grep Pkg.Revision "$ANDROID_HOME/ndk/27.0.12077973/source.properties")"
+          unzip -p "$APK" assets/models/ggml-tiny-q5_1.bin > "$RUNNER_TEMP/model-from-apk.bin"
+          echo '818710568da3ca15689e31a743197b520007872ff9576237bda97bd1b469c3d7  '"$RUNNER_TEMP/model-from-apk.bin" | sha256sum -c
+          { echo 'Experimental APK, real host tests do not prove device behavior'; wc -c "$APK" "$RUNNER_TEMP/model-from-apk.bin"; sha256sum "$APK" "$RUNNER_TEMP/model-from-apk.bin"; echo 'Installed size not measured'; } | tee audio-lab-size.txt
+          echo "::notice::APK bytes $(wc -c < "$APK") sha256 $(sha256sum "$APK" | cut -d' ' -f1); bundled model bytes $(wc -c < "$RUNNER_TEMP/model-from-apk.bin")"
+          python3 -c 'from pathlib import Path; import xml.etree.ElementTree as E; fs=list(Path("audio-lab/app/build/test-results/testDebugUnitTest").glob("TEST-*.xml")); assert fs; print("::notice::Mock/JVM tests: " + str([(E.parse(f).getroot().get("name"),E.parse(f).getroot().get("tests"),E.parse(f).getroot().get("failures"),E.parse(f).getroot().get("errors")) for f in fs]))'
+      - name: Prepare synthetic Persian and English WAV test inputs
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq espeak-ng ffmpeg
+          mkdir -p audio-lab/real-test-output
+          espeak-ng -v fa -s 130 -w "$RUNNER_TEMP/fa-raw.wav" 'سلام، حال شما چطور است؟'
+          espeak-ng -v en-us -s 140 -w "$RUNNER_TEMP/en-raw.wav" 'Hello world. This is a test.'
+          for lang in fa en; do
+            ffmpeg -hide_banner -loglevel error -y -i "$RUNNER_TEMP/$lang-raw.wav" -ac 1 -ar 16000 -c:a pcm_s16le "$RUNNER_TEMP/$lang.wav"
+            ffmpeg -hide_banner -loglevel error -y -i "$RUNNER_TEMP/$lang.wav" -f s16le "$RUNNER_TEMP/$lang.pcm"
+            sha256sum "$RUNNER_TEMP/$lang.wav" >> audio-lab/real-test-output/inputs.txt
+            wc -c "$RUNNER_TEMP/$lang.pcm" >> audio-lab/real-test-output/inputs.txt
+          done
+      - name: Build ARM64 Android instrumentation APK for a real device
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p audio-lab/app/src/androidTest/assets
+          curl -fLsS --retry 3 -H 'Accept: application/vnd.github.raw+json' https://api.github.com/repos/MahtaFetrat/ManaTTS-Persian-Speech-Dataset/git/blobs/15ff8f08b433698c13b79aa2c88fbb77ec94487b -o "$RUNNER_TEMP/mana-device.zip"
+          echo '1c3bedc0c65fd20d0d1c885293beba2d7ab5dcd4281e50d6e81698fa7f0a6c7b  '"$RUNNER_TEMP/mana-device.zip" | sha256sum -c
+          unzip -p "$RUNNER_TEMP/mana-device.zip" 106-10.wav > "$RUNNER_TEMP/device-fa.wav"
+          ffmpeg -v error -y -i "$RUNNER_TEMP/device-fa.wav" -ac 1 -ar 16000 -c:a pcm_s16le audio-lab/app/src/androidTest/assets/fa.wav
+          ffmpeg -v error -y -i audio-lab/vendor/whisper.cpp/samples/jfk.wav -ac 1 -ar 16000 -c:a pcm_s16le audio-lab/app/src/androidTest/assets/en.wav
+          cd audio-lab
+          ./gradlew --no-daemon :app:assembleDebugAndroidTest
+      - name: Build real x86_64 native test harness
+        run: cmake -S audio-lab/app/src/main/cpp -B "$RUNNER_TEMP/audio-host-build" -DCMAKE_BUILD_TYPE=Release && cmake --build "$RUNNER_TEMP/audio-host-build" --parallel 2
+      - name: Run real Whisper Persian, English, cancellation and 100 inferences on host
+        shell: bash
+        run: |
+          set +e
+          "$RUNNER_TEMP/audio-host-build/whisper-real-tests" audio-lab/app/src/main/assets/models/ggml-tiny-q5_1.bin "$RUNNER_TEMP/fa.pcm" "$RUNNER_TEMP/en.pcm" > audio-lab/real-test-output/host.log 2>&1
+          rc=$?
+          grep -E '^(language=|cancel_latency_ms=|model_load_ms=|real_sequential|error=|inference=)' audio-lab/real-test-output/host.log | while IFS= read -r line; do echo "::notice::HOST REAL $line"; done || true
+          if [ "$rc" -ne 0 ]; then echo "::error::Real host test failed: exit $rc"; tail -60 audio-lab/real-test-output/host.log; fi
+          exit "$rc"
+      - name: Human speech quality and language matrix (host only)
+        shell: bash
+        run: |
+          set -euo pipefail
+          trap 'code=$?; echo "::error::Human quality failed at line $LINENO with exit $code"; exit $code' ERR
+          python3 -m venv "$RUNNER_TEMP/quality-venv"
+          "$RUNNER_TEMP/quality-venv/bin/pip" install pyarrow==19.0.1 2>&1 | tee audio-lab/real-test-output/pip.log || { tail -12 audio-lab/real-test-output/pip.log | while IFS= read -r line; do echo "::error::${line//%/%25}"; done; exit 1; }
+          curl -fLsS --retry 3 -H 'Accept: application/vnd.github.raw+json' https://api.github.com/repos/MahtaFetrat/ManaTTS-Persian-Speech-Dataset/git/blobs/15ff8f08b433698c13b79aa2c88fbb77ec94487b -o "$RUNNER_TEMP/mana.zip"
+          curl -fLsS --retry 3 'https://huggingface.co/datasets/hf-internal-testing/librispeech_asr_dummy/resolve/5be91486e11a2d616f4ec5db8d3fd248585ac07a/clean/validation-00000-of-00001.parquet?download=true' -o "$RUNNER_TEMP/librispeech.parquet"
+          "$RUNNER_TEMP/quality-venv/bin/python" audio-lab/ci/quality.py audio-lab/real-test-output/quality "$RUNNER_TEMP/mana.zip" "$RUNNER_TEMP/librispeech.parquet" "$RUNNER_TEMP/audio-host-build/whisper-benchmark" audio-lab/app/src/main/assets/models/ggml-tiny-q5_1.bin 2>&1 | tee audio-lab/real-test-output/quality-summary.txt || { tail -15 audio-lab/real-test-output/quality-summary.txt | while IFS= read -r line; do echo "::error::${line//%/%25}"; done; exit 1; }
+          while IFS= read -r line; do echo "::notice::HOST human quality ${line//%/%25}"; done < audio-lab/real-test-output/quality-summary.txt
+      - name: Compare decoding and unquantized tiny model on host (not in APK)
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -fLsS --retry 3 'https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-tiny.bin?download=true' -o "$RUNNER_TEMP/ggml-tiny.bin"
+          echo 'be07e048e1e599ad46341c8d2a135645097a538221678b7acdd1b1919c6e1b21  '"$RUNNER_TEMP/ggml-tiny.bin" | sha256sum -c
+          for profile in beam5 f16; do
+            if [ "$profile" = beam5 ]; then model=audio-lab/app/src/main/assets/models/ggml-tiny-q5_1.bin; strategy=beam5; else model="$RUNNER_TEMP/ggml-tiny.bin"; strategy=greedy; fi
+            "$RUNNER_TEMP/quality-venv/bin/python" audio-lab/ci/quality.py "audio-lab/real-test-output/quality-$profile" "$RUNNER_TEMP/mana.zip" "$RUNNER_TEMP/librispeech.parquet" "$RUNNER_TEMP/audio-host-build/whisper-benchmark" "$model" "$strategy" correct 2>&1 | tee "audio-lab/real-test-output/quality-$profile-summary.txt"
+            while IFS= read -r line; do echo "::notice::HOST comparison $profile ${line//%/%25}"; done < "audio-lab/real-test-output/quality-$profile-summary.txt"
+          done
+      - name: Upload APK and separate reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: audio-lab-offline-whisper-experimental
+          path: |
+            audio-lab/build.log
+            audio-lab/app/build/outputs/apk/debug/app-debug.apk
+            audio-lab/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+            audio-lab/app/build/reports/tests/
+            audio-lab/app/build/test-results/
+            audio-lab/real-test-output/
+            audio-lab-size.txt
+            permissions.txt
+            apk-entries.txt
+            ndk-build-info.txt
+            native-info.txt
+          if-no-files-found: warn
+
+  diverse-persian-host:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Prepare pinned dataset, runtime and model
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+          python -m pip install pyarrow==19.0.1
+          mkdir -p audio-lab/vendor/whisper.cpp audio-lab/real-test-output/neyshekar
+          curl -fLsS --retry 3 https://codeload.github.com/ggml-org/whisper.cpp/tar.gz/refs/tags/v1.9.6 -o "$RUNNER_TEMP/whisper.tar.gz"
+          echo '7ab15dc88022d2425ad94dcffd8abbf1b6d7018089b4e48d6b40780738e0b445  '"$RUNNER_TEMP/whisper.tar.gz" | sha256sum -c
+          tar -xzf "$RUNNER_TEMP/whisper.tar.gz" -C audio-lab/vendor/whisper.cpp --strip-components=1
+          curl -fLsS --retry 3 'https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-tiny-q5_1.bin?download=true' -o "$RUNNER_TEMP/model.bin"
+          echo '818710568da3ca15689e31a743197b520007872ff9576237bda97bd1b469c3d7  '"$RUNNER_TEMP/model.bin" | sha256sum -c
+          curl -fLsS --retry 3 'https://huggingface.co/datasets/shekar-ai/Neyshekar/resolve/781130530b8e229699122d4eba89721d1e5e521a/data/test-00000-of-00004.parquet?download=true' -o "$RUNNER_TEMP/neyshekar.parquet"
+          echo '17e367fb26aee6ab676abff20e28d9d449173e31ea4625eb45c371729c040945  '"$RUNNER_TEMP/neyshekar.parquet" | sha256sum -c
+          cmake -S audio-lab/app/src/main/cpp -B "$RUNNER_TEMP/build" -DCMAKE_BUILD_TYPE=Release
+          cmake --build "$RUNNER_TEMP/build" --parallel 2 --target whisper-benchmark
+      - name: Measure multi-speaker Persian on host
+        shell: bash
+        run: |
+          set -euo pipefail
+          python audio-lab/ci/neyshekar.py "$RUNNER_TEMP/neyshekar.parquet" "$RUNNER_TEMP/build/whisper-benchmark" "$RUNNER_TEMP/model.bin" audio-lab/real-test-output/neyshekar 2>&1 | tee audio-lab/real-test-output/neyshekar-summary.txt || { tail -30 audio-lab/real-test-output/neyshekar-summary.txt | while IFS= read -r line; do echo "::error::${line//%/%25}"; done; exit 1; }
+          while IFS= read -r line; do echo "::notice::HOST NEYSHEKAR ${line//%/%25}"; done < audio-lab/real-test-output/neyshekar-summary.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: audio-lab-neyshekar-host
+          path: audio-lab/real-test-output/
+          if-no-files-found: warn
+
+  analyze-previous-evidence:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download exact previous KVM artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: audio-lab-android-kvm-diagnostics
+          path: previous/kvm
+          run-id: 49059467897
+          github-token: ${{ github.token }}
+      - name: Download exact previous Persian pilot artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: audio-lab-neyshekar-host
+          path: previous/persian
+          run-id: 49059467897
+          github-token: ${{ github.token }}
+      - name: Analyze retained logs and pilot without re-running inference
+        run: |
+          set -euo pipefail
+          python3 audio-lab/ci/analyze_previous.py previous audio-lab/artifacts-analysis | tee analysis-summary.txt
+          while IFS= read -r line; do echo "::notice::$line"; done < analysis-summary.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: audio-lab-previous-evidence-analysis
+          path: audio-lab/artifacts-analysis/
+          if-no-files-found: warn
+
+  analyze-arm64-failure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: audio-lab-arm64-translated-diagnostics
+          path: prior-arm
+          run-id: 49104025394
+          github-token: ${{ github.token }}
+      - name: Surface exact previous emulator environment failure
+        shell: bash
+        run: |
+          set -euo pipefail
+          for f in environment.txt avdmanager.log emulator.log; do
+            path=$(find prior-arm -name "$f" -print -quit)
+            if [ -n "$path" ]; then
+              echo "::notice::ARM_PRIOR_${f//./_}=$(tail -c 4000 "$path" | base64 -w0)"
+            fi
+          done
+
+  emulator-runner-probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Check emulator version and actual KVM access
+        shell: bash
+        run: |
+          set -uo pipefail
+          if [ -e /dev/kvm ]; then sudo chmod a+rw /dev/kvm; fi
+          { date -u; uname -a; lscpu; free -m; ls -l /dev/kvm || true; timeout 20 "$ANDROID_HOME/emulator/emulator" -version || true; timeout 20 "$ANDROID_HOME/emulator/emulator" -accel-check || true;
+            python3 - <<'PY'
+          import fcntl,os
+          try:
+              fd=os.open('/dev/kvm',os.O_RDWR)
+              version=fcntl.ioctl(fd,0xAE00,0)
+              vm=fcntl.ioctl(fd,0xAE01,0)
+              os.close(vm); os.close(fd)
+              print(f'KVM_GET_API_VERSION={version}; KVM_CREATE_VM=success')
+          except OSError as e: print(f'KVM ioctl failed: {e!r}')
+          PY
+          } > runner-probe.txt 2>&1
+          while IFS= read -r line; do case "$line" in *KVM*|*kvm*|*accel*|*emulator*|*Mem:*) echo "::notice::RUNNER PROBE ${line//%/%25}";; esac; done < runner-probe.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: audio-lab-runner-probe
+          path: runner-probe.txt
+
+  arm64-binary-on-x86-translation:
+    # This checks the ARM64-only APK under Android's native bridge, not an ARM CPU.
+    needs: offline-whisper
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Download ARM64 app and test APK from this run
+        uses: actions/download-artifact@v4
+        with:
+          name: audio-lab-offline-whisper-experimental
+          path: downloaded-arm64
+      - name: Set up API 30 native-bridge emulator
+        run: |
+          set -euo pipefail
+          df -h "$RUNNER_TEMP"
+          sudo rm -rf /usr/share/dotnet /opt/ghc
+          df -h "$RUNNER_TEMP"
+          if [ -e /dev/kvm ]; then sudo chmod a+rw /dev/kvm; fi
+          timeout 600 "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install emulator 'system-images;android-30;google_apis;x86_64'
+      - name: Install ARM64-only APK and execute JNI via native bridge
+        shell: bash
+        run: |
+          set -euo pipefail
+          app=$(find downloaded-arm64 -name app-debug.apk -print -quit)
+          testapk=$(find downloaded-arm64 -name app-debug-androidTest.apk -print -quit)
+          test -n "$app" && test -n "$testapk"
+          unzip -Z1 "$app" | grep -Fx lib/arm64-v8a/libarvo_whisper.so
+          if unzip -Z1 "$app" | grep -Eq '^lib/(x86|x86_64|armeabi-v7a)/'; then exit 1; fi
+          export LAB_SYSTEM_IMAGE='system-images;android-30;google_apis;x86_64'
+          export LAB_APP_APK="$app" LAB_TEST_APK="$testapk" LAB_SMOKE_ONLY=1
+          bash audio-lab/ci/run-emulator.sh arm64-translated
+      - name: Upload ARM64 translation diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: audio-lab-arm64-translated-diagnostics
+          path: audio-lab/artifacts/
+          if-no-files-found: warn
+
+  android-emulator:
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [kvm, tcg]
+    runs-on: ubuntu-latest
+    # The 100 real model-load/decode/release cycles are slow even under KVM.
+    timeout-minutes: 155
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Prepare verified engine, model and human fixture
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Disposable GitHub-hosted runner only: emulator 37 enforces >=6 GiB
+          # userdata and requires 7.2 GiB free even when config requests less.
+          # These two preinstalled toolchains are unused by this Android job.
+          df -h "$RUNNER_TEMP"
+          sudo rm -rf /usr/share/dotnet /opt/ghc
+          df -h "$RUNNER_TEMP"
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg
+          if [ -e /dev/kvm ]; then sudo chmod a+rw /dev/kvm; fi
+          # Hosted images do not necessarily contain the emulator binary or an AVD image.
+          timeout 600 "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install emulator 'system-images;android-29;default;x86_64'
+          test -x "$ANDROID_HOME/emulator/emulator"
+          mkdir -p audio-lab/vendor/whisper.cpp audio-lab/app/src/main/assets/models audio-lab/app/src/androidTest/assets
+          curl -fLsS --retry 3 https://codeload.github.com/ggml-org/whisper.cpp/tar.gz/refs/tags/v1.9.6 -o "$RUNNER_TEMP/whisper.tar.gz"
+          echo '7ab15dc88022d2425ad94dcffd8abbf1b6d7018089b4e48d6b40780738e0b445  '"$RUNNER_TEMP/whisper.tar.gz" | sha256sum -c
+          tar -xzf "$RUNNER_TEMP/whisper.tar.gz" -C audio-lab/vendor/whisper.cpp --strip-components=1
+          curl -fLsS --retry 3 'https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-tiny-q5_1.bin?download=true' -o audio-lab/app/src/main/assets/models/ggml-tiny-q5_1.bin
+          echo '818710568da3ca15689e31a743197b520007872ff9576237bda97bd1b469c3d7  audio-lab/app/src/main/assets/models/ggml-tiny-q5_1.bin' | sha256sum -c
+          curl -fLsS --retry 3 -H 'Accept: application/vnd.github.raw+json' https://api.github.com/repos/MahtaFetrat/ManaTTS-Persian-Speech-Dataset/git/blobs/15ff8f08b433698c13b79aa2c88fbb77ec94487b -o "$RUNNER_TEMP/mana.zip"
+          echo '1c3bedc0c65fd20d0d1c885293beba2d7ab5dcd4281e50d6e81698fa7f0a6c7b  '"$RUNNER_TEMP/mana.zip" | sha256sum -c
+          unzip -p "$RUNNER_TEMP/mana.zip" 106-10.wav > "$RUNNER_TEMP/fa.wav"
+          ffmpeg -v error -y -i "$RUNNER_TEMP/fa.wav" -ac 1 -ar 16000 -c:a pcm_s16le audio-lab/app/src/androidTest/assets/fa.wav
+          ffmpeg -v error -y -i audio-lab/vendor/whisper.cpp/samples/jfk.wav -ac 1 -ar 16000 -c:a pcm_s16le audio-lab/app/src/androidTest/assets/en.wav
+      - name: Diagnose acceleration before launch
+        run: |
+          set -uo pipefail
+          echo "::notice::EMULATOR ${{ matrix.mode }} runner $(uname -m), $(free -m | grep Mem:)"
+          ls -l /dev/kvm || true
+          timeout 20 "$ANDROID_HOME/emulator/emulator" -version 2>&1 | while IFS= read -r line; do echo "::notice::EMULATOR version $line"; done || true
+          timeout 20 "$ANDROID_HOME/emulator/emulator" -accel-check 2>&1 | while IFS= read -r line; do echo "::notice::EMULATOR accel-check $line"; done || true
+          python3 - <<'PY'
+          import fcntl,os
+          try:
+              fd=os.open('/dev/kvm',os.O_RDWR)
+              version=fcntl.ioctl(fd,0xAE00,0)
+              vm=fcntl.ioctl(fd,0xAE01,0)
+              os.close(vm); os.close(fd)
+              print(f'::notice::KVM_GET_API_VERSION={version}; KVM_CREATE_VM=success')
+          except OSError as e: print(f'::warning::KVM ioctl failed: {e!r}')
+          PY
+      - name: Build emulator-only APK and instrumentation
+        working-directory: audio-lab
+        run: ./gradlew --no-daemon -PlabTestAbi=x86_64 :app:assembleDebug :app:assembleDebugAndroidTest
+      - name: Boot, diagnose and run Android JNI
+        shell: bash
+        run: bash audio-lab/ci/run-emulator.sh '${{ matrix.mode }}'
+      - name: Summarize stress records and observed crash indicators
+        if: always()
+        run: |
+          python3 audio-lab/ci/stress_summary.py audio-lab/artifacts
+      - name: Upload Android diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: audio-lab-android-${{ matrix.mode }}-diagnostics
+          path: audio-lab/artifacts/
+          if-no-files-found: warn

@@ -1,0 +1,24 @@
+plugins { id 'com.android.application' }
+def labAbi = providers.gradleProperty('labTestAbi').getOrElse('arm64-v8a')
+if (!(labAbi in ['arm64-v8a', 'x86_64'])) throw new GradleException('Invalid lab ABI')
+android {
+    useLibrary "android.test.runner"
+    useLibrary "android.test.base"
+    namespace 'org.arvo.audiolab'
+    compileSdk 36
+    ndkVersion "27.0.12077973"
+    defaultConfig {
+        applicationId 'org.arvo.audiolab'
+        minSdk 24
+        targetSdk 35
+        versionCode 2
+        versionName '0.2-offline-stt-experimental'
+        testInstrumentationRunner 'android.test.InstrumentationTestRunner'
+        ndk { abiFilters labAbi }
+        externalNativeBuild { cmake { arguments '-DANDROID_STL=c++_static' } }
+    }
+    externalNativeBuild { cmake { path 'src/main/cpp/CMakeLists.txt' } }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+    androidResources { noCompress += ['bin'] }
+}
+dependencies { testImplementation 'junit:junit:4.13.2' }

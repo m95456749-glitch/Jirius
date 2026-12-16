@@ -1,0 +1,272 @@
+{
+  "scope": "host-only synthetic samples; listening and Android not evaluated",
+  "voice": "mana",
+  "runtime": "onnxruntime-web 1.20.1, one fresh Node process per sentence",
+  "data_bytes_excluding_runtime": 48253760,
+  "results": [
+    {
+      "id": "01",
+      "category": "short greeting",
+      "text": "سلام، حالت چطور است؟",
+      "wav": "01.wav",
+      "sha256": "9b936a9e1e8b815bc2c0975a2e55dc30479e1834c75ac4a7f0bef8cb770588cd",
+      "audio_seconds": 1.632,
+      "stats": {
+        "audioSec": 1.632,
+        "totalSec": 0.29453762099999997,
+        "ttfbSec": 0.2943942340000001,
+        "g2pSec": 0.11539482799999996,
+        "ttsSec": 0.17173518899999998,
+        "sentences": 1,
+        "voice": "mana"
+      },
+      "peak": 0.2115715742111206,
+      "rms": 0.04864542295849382,
+      "wall_seconds_including_load": 1.579655733,
+      "final_rss_bytes": 394907648,
+      "scope": "host only; no listening or Android test"
+    },
+    {
+      "id": "02",
+      "category": "statement",
+      "text": "امروز هوا آرام و آفتابی است.",
+      "wav": "02.wav",
+      "sha256": "edb6ce229ae00b6cf5166dfaff88bc0fd727447e9602889e016591129d8e0642",
+      "audio_seconds": 2.2613333333333334,
+      "stats": {
+        "audioSec": 2.2613333333333334,
+        "totalSec": 0.5500752640000001,
+        "ttfbSec": 0.5499019860000001,
+        "g2pSec": 0.2966049820000001,
+        "ttsSec": 0.24381820599999993,
+        "sentences": 1,
+        "voice": "mana"
+      },
+      "peak": 0.2214680314064026,
+      "rms": 0.04938621982539092,
+      "wall_seconds_including_load": 1.829276077,
+      "final_rss_bytes": 468819968,
+      "scope": "host only; no listening or Android test"
+    },
+    {
+      "id": "03",
+      "category": "question",
+      "text": "آیا فردا فرصت داری با هم به کتابخانه برویم؟",
+      "wav": "03.wav",
+      "sha256": "a39f61d06c68c8d0d0977d90023b100dd0bc5983dd6db3bfc3bc095a3ac36a70",
+      "audio_seconds": 3.424,
+      "stats": {
+        "audioSec": 3.424,
+        "totalSec": 0.899686397,
+        "ttfbSec": 0.8995055069999999,
+        "g2pSec": 0.5723422740000003,
+        "ttsSec": 0.3147883280000001,
+        "sentences": 1,
+        "voice": "mana"
+      },
+      "peak": 0.22943821549415588,
+      "rms": 0.047477297663434365,
+      "wall_seconds_including_load": 2.304839586,
+      "final_rss_bytes": 587096064,
+      "scope": "host only; no listening or Android test"
+    },
+    {
+      "id": "04",
+      "category": "similar-sounding letters",
+      "text": "صدا و صداگذاری با سبد و ساعت آغاز نمی‌شوند.",
+      "wav": "04.wav",
+      "sha256": "30712853d35645bc1d790bb166fab4edfe3e6d58ea0265b7be33cf90b9c4c6f9",
+      "audio_seconds": 3.808,
+      "stats": {
+        "audioSec": 3.808,
+        "totalSec": 0.9481977320000001,
+        "ttfbSec": 0.9479923060000001,
+        "g2pSec": 0.5568742170000001,
+        "ttsSec": 0.37593024000000014,
+        "sentences": 1,
+        "voice": "mana"
+      },
+      "peak": 0.33793798089027405,
+      "rms": 0.04664218820878372,
+      "wall_seconds_including_load": 2.256420841,
+      "final_rss_bytes": 389386240,
+      "scope": "host only; no listening or Android test"
+    },
+    {
+      "id": "05",
+      "category": "similar-sounding letters",
+      "text": "ذره، ظرف، زنبور و زندگی چهار واژه با آغاز مشابه دارند.",
+      "wav": "05.wav",
+      "sha256": "4933fb5b8d5985143997760bc13e28fa879656f7e9be991daedd880a48465ba2",
+      "audio_seconds": 4.650666666666667,
+      "stats": {
+        "audioSec": 4.650666666666667,
+        "totalSec": 1.0933886419999999,
+        "ttfbSec": 1.093170029,
+        "g2pSec": 0.6587736399999999,
+        "ttsSec": 0.4164231920000002,
+        "sentences": 1,
+        "voice": "mana"
+      },
+      "peak": 0.34614965319633484,
+      "rms": 0.05188242356716295,
+      "wall_seconds_including_load": 2.397319787,
+      "final_rss_bytes": 600788992,
+      "scope": "host only; no listening or Android test"
+    },
+    {
+      "id": "06",
+      "category": "difficult consonants",
+      "text": "ژاله، پژمان و شقایق دربارهٔ پژوهش و تجربه صحبت کردند.",
+      "wav": "06.wav",
+      "sha256": "742992e20064323ecc4f83c03bf95121893e471ae88e2aee336a9a63589ef286",
+      "audio_seconds": 5.002666666666666,
+      "stats": {
+        "audioSec": 5.002666666666666,
+        "totalSec": 1.4095844039999998,
+        "ttfbSec": 1.409290703,
+        "g2pSec": 0.8862075360000001,
+        "ttsSec": 0.504226655,
+        "sentences": 1,
+        "voice": "mana"
+      },
+      "peak": 0.3315340280532837,
+      "rms": 0.04849375806319927,
+      "wall_seconds_including_load": 2.775707533,
+      "final_rss_bytes": 482172928,
+      "scope": "host only; no listening or Android test"
+    },
+    {
+      "id": "07",
+      "category": "ezafe and punctuation",
+      "text": "کتابِ تازهٔ معلم روی میزِ چوبیِ کنار پنجره است.",
+      "wav": "07.wav",
+      "sha256": "f3c9b65700064b7ae01d6188d7ba0c7aed35c748fda6b8f6f739de19f6a10c96",
+      "audio_seconds": 3.744,
+      "stats": {
+        "audioSec": 3.744,
+        "totalSec": 1.141404598,
+        "ttfbSec": 1.141207714,
+        "g2pSec": 0.7901184619999999,
+        "ttsSec": 0.3372136909999999,
+        "sentences": 1,
+        "voice": "mana"
+      },
+      "peak": 0.26649942994117737,
+      "rms": 0.05279722871996118,
+      "wall_seconds_including_load": 2.604683721,
+      "final_rss_bytes": 600178688,
+      "scope": "host only; no listening or Android test"
+    },
+    {
+      "id": "08",
+      "category": "colloquial question",
+      "text": "می‌شه لطفاً یه کم آروم‌تر حرف بزنی؟",
+      "wav": "08.wav",
+      "sha256": "52cfe645199eeae30fe3a2cad2cd24a9f4cd786266a653f874427353985743cb",
+      "audio_seconds": 2.784,
+      "stats": {
+        "audioSec": 2.784,
+        "totalSec": 0.7732552450000001,
+        "ttfbSec": 0.773037489,
+        "g2pSec": 0.42825647000000006,
+        "ttsSec": 0.329161609,
+        "sentences": 1,
+        "voice": "mana"
+      },
+      "peak": 0.21894578635692596,
+      "rms": 0.04295654257884092,
+      "wall_seconds_including_load": 2.131063194,
+      "final_rss_bytes": 694018048,
+      "scope": "host only; no listening or Android test"
+    },
+    {
+      "id": "09",
+      "category": "numbers and time",
+      "text": "قرار ما روز سه‌شنبه، ساعت هشت و نیم صبح است.",
+      "wav": "09.wav",
+      "sha256": "4d822e7c2fa4817bfe83d5219c6e8f7515e20513f23bd6c894265913a0c3e9ac",
+      "audio_seconds": 3.6053333333333333,
+      "stats": {
+        "audioSec": 3.6053333333333333,
+        "totalSec": 0.7634966329999997,
+        "ttfbSec": 0.7632557160000001,
+        "g2pSec": 0.37627435200000015,
+        "ttsSec": 0.37189886899999985,
+        "sentences": 1,
+        "voice": "mana"
+      },
+      "peak": 0.2735232710838318,
+      "rms": 0.05207740988432215,
+      "wall_seconds_including_load": 2.170001667,
+      "final_rss_bytes": 391536640,
+      "scope": "host only; no listening or Android test"
+    },
+    {
+      "id": "10",
+      "category": "long instruction",
+      "text": "اگر صدای من را واضح می‌شنوی، ابتدا نام خیابان را یادداشت کن، سپس مسیر کوتاه‌تر را انتخاب کن و پیش از حرکت دوباره از من بپرس.",
+      "wav": "10.wav",
+      "sha256": "20b02e5ce30ec17036a95501a57130b2cfe32839e4bc860edadc7a70b15c58ab",
+      "audio_seconds": 10.461333333333334,
+      "stats": {
+        "audioSec": 10.461333333333334,
+        "totalSec": 2.830424182,
+        "ttfbSec": 0.6672584859999999,
+        "g2pSec": 1.772499798,
+        "ttsSec": 1.0163850950000002,
+        "sentences": 3,
+        "voice": "mana"
+      },
+      "peak": 0.2555859386920929,
+      "rms": 0.04308628408638113,
+      "wall_seconds_including_load": 4.219962994,
+      "final_rss_bytes": 616275968,
+      "scope": "host only; no listening or Android test"
+    },
+    {
+      "id": "11",
+      "category": "long question",
+      "text": "وقتی در یک اتاق شلوغ هستیم و چند نفر هم‌زمان صحبت می‌کنند، آیا می‌توانی صدای مرا از صدای دیگران تشخیص بدهی؟",
+      "wav": "11.wav",
+      "sha256": "906fc4a4e1161b175d69e2d83853345ff62b5d70d0e04e5e0446afbf8a12c777",
+      "audio_seconds": 9.028,
+      "stats": {
+        "audioSec": 9.028,
+        "totalSec": 2.895726512,
+        "ttfbSec": 1.735413823,
+        "g2pSec": 1.89151156,
+        "ttsSec": 0.9594581659999994,
+        "sentences": 2,
+        "voice": "mana"
+      },
+      "peak": 0.3501226007938385,
+      "rms": 0.05140119722398262,
+      "wall_seconds_including_load": 4.301014031,
+      "final_rss_bytes": 615747584,
+      "scope": "host only; no listening or Android test"
+    },
+    {
+      "id": "12",
+      "category": "minimal contrasts",
+      "text": "خار و خوار، شیرِ جنگل و شیرِ خوراکی در نوشتار یا معنا تفاوت دارند.",
+      "wav": "12.wav",
+      "sha256": "c4d132f5d438fc9fe7b5e680e26f6fe9a763bd93f19a5bc61b812160932eb4a6",
+      "audio_seconds": 5.226666666666667,
+      "stats": {
+        "audioSec": 5.226666666666667,
+        "totalSec": 1.5188655149999999,
+        "ttfbSec": 1.518569012,
+        "g2pSec": 0.9749449140000002,
+        "ttsSec": 0.524911427,
+        "sentences": 1,
+        "voice": "mana"
+      },
+      "peak": 0.38788771629333496,
+      "rms": 0.060404153257538805,
+      "wall_seconds_including_load": 3.040107175,
+      "final_rss_bytes": 468389888,
+      "scope": "host only; no listening or Android test"
+    }
+  ]
+}

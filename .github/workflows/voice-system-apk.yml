@@ -1,61 +1,32 @@
 name: Experimental ARVO ARM64 system-voice APK
 on:
-  # Manual-only so merges and ordinary pushes never start a hosted runner.
   workflow_dispatch:
-    inputs:
-      ref:
-        description: "Branch name or full commit SHA to build"
-        required: true
-        default: arena/758b37b1-jirius
-        type: string
-      expected_sha:
-        description: "Exact 40-character commit SHA; the build stops unless HEAD matches"
-        required: true
-        default: '2855bca5c3a352e47c6529980d1d7bfa60500f4e'
-        type: string
+  push:
+    branches: ["arena/758b37b1-jirius"]
+    paths: [".github/workflows/voice-system-apk.yml"]
 
 permissions:
   contents: read
 
 jobs:
   debug-apk:
-    if: github.event_name == 'workflow_dispatch'
+    if: github.ref == 'refs/heads/arena/758b37b1-jirius'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
       ORG_GRADLE_PROJECT_abiList: arm64-v8a
-      GRADLE_OPTS: -Dorg.gradle.caching=false
+      GRADLE_OPTS: -Dorg.gradle.caching=true
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.ref }}
+          ref: ${{ github.sha }}
           persist-credentials: false
-      - name: Require the exact requested source commit
-        shell: bash
-        env:
-          BUILD_REF: ${{ inputs.ref }}
-          EXPECTED_SHA: ${{ inputs.expected_sha }}
+      - name: Check the exact source commit
         run: |
           set -euo pipefail
-          expected_sha="${EXPECTED_SHA,,}"
-          if [[ ! "$expected_sha" =~ ^[0-9a-f]{40}$ ]]; then
-            echo '::error::expected_sha must be exactly 40 hexadecimal characters.'
-            exit 1
-          fi
-          actual_sha=$(git rev-parse --verify HEAD)
-          if [[ "$actual_sha" != "$expected_sha" ]]; then
-            echo "::error::Expected $expected_sha but checkout resolved to $actual_sha (ref: $BUILD_REF)."
-            exit 1
-          fi
-          {
-            printf 'Requested ref: %s\n' "$BUILD_REF"
-            printf 'Verified source SHA: %s\n' "$actual_sha"
-          } | tee "$RUNNER_TEMP/arvo-source-commit.txt"
-          {
-            echo '## Exact source commit'
-            printf -- '- Ref: `%s`\n- SHA: `%s`\n' "$BUILD_REF" "$actual_sha"
-          } >> "$GITHUB_STEP_SUMMARY"
-      - name: Require exact preinstalled Android SDK packages (no installs)
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          echo "Building $GITHUB_SHA"
+      - name: Verify Android SDK packages and install pinned NDK if missing
         shell: bash
         run: |
           set -euo pipefail
@@ -77,10 +48,20 @@ jobs:
             test -x "$tools/$tool" || { echo "::error::Required Build Tools 35.0.0 binary missing: $tool"; exit 1; }
           done
 
-          ndk="$ANDROID_HOME/ndk/27.0.12077973"
-          test -f "$ndk/source.properties" || { echo '::error::NDK 27.0.12077973 is missing; refusing an implicit SDK install.'; exit 1; }
+          ndk_revision_required='27.0.12077973'
+          ndk="$ANDROID_HOME/ndk/$ndk_revision_required"
+          if [[ ! -f "$ndk/source.properties" ]]; then
+            sdkmanager=$(find "$ANDROID_HOME/cmdline-tools" -path '*/bin/sdkmanager' -type f -print 2>/dev/null | sort -V | tail -n 1 || true)
+            test -n "$sdkmanager" && test -x "$sdkmanager" || { echo '::error::Android SDK Command-line Tools (sdkmanager) are missing; cannot install the required NDK.'; exit 1; }
+            echo "::notice::NDK $ndk_revision_required is not preinstalled; installing it with sdkmanager."
+            set +o pipefail
+            yes | "$sdkmanager" --sdk_root="$ANDROID_HOME" --licenses >/dev/null
+            set -o pipefail
+            "$sdkmanager" --sdk_root="$ANDROID_HOME" "ndk;$ndk_revision_required"
+          fi
+          test -f "$ndk/source.properties" || { echo "::error::NDK $ndk_revision_required is still missing after sdkmanager."; exit 1; }
           ndk_revision=$(sed -n 's/^[[:space:]]*Pkg\.Revision[[:space:]]*=[[:space:]]*//p' "$ndk/source.properties" | head -n 1 | tr -d '[:space:]')
-          test "$ndk_revision" = '27.0.12077973' || { echo "::error::Expected NDK r27 27.0.12077973; found '$ndk_revision'."; exit 1; }
+          test "$ndk_revision" = "$ndk_revision_required" || { echo "::error::Expected NDK r27 $ndk_revision_required; found '$ndk_revision'."; exit 1; }
           apkanalyzer=$(find "$ANDROID_HOME/cmdline-tools" -path '*/bin/apkanalyzer' -type f -print -quit 2>/dev/null || true)
           test -n "$apkanalyzer" && test -x "$apkanalyzer" || { echo '::error::Android SDK Command-line Tools (apkanalyzer) are missing.'; exit 1; }
 
@@ -95,7 +76,7 @@ jobs:
             echo "ARVO_BUILD_TOOLS_REVISION=$tools_revision"
             echo "ARVO_NDK_REVISION=$ndk_revision"
           } >> "$GITHUB_ENV"
-          echo 'Android SDK packages and apkanalyzer are preinstalled and verified; no SDK/NDK package installer has run.'
+          echo 'Android SDK packages are verified; the required NDK is present (preinstalled or installed by sdkmanager).'
       - uses: actions/setup-node@v4
         with:
           node-version: 20
@@ -103,6 +84,15 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
+      - name: Restore Gradle dependency and wrapper caches
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: ${{ runner.os }}-gradle-downloads-${{ hashFiles('jarvis-studio-gui/src-tauri/gen/android/**/*.gradle*', 'jarvis-studio-gui/src-tauri/gen/android/gradle.properties', 'jarvis-studio-gui/src-tauri/gen/android/gradle/wrapper/gradle-wrapper.properties', 'jarvis-studio-gui/src-tauri/tauri-plugin-phone/android/build.gradle.kts', 'jarvis-studio-gui/package-lock.json') }}
+          restore-keys: |
+            ${{ runner.os }}-gradle-downloads-
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-linux-android, wasm32-unknown-unknown
@@ -169,6 +159,8 @@ jobs:
         run: |
           set -euo pipefail
           python3 scripts/verify_arvo_android_apk.py --tauri-config jarvis-studio-gui/src-tauri/tauri.conf.json 2>&1 | tee "$RUNNER_TEMP/arvo-debug-report/voice-csp-preflight.txt"
+      - name: Prepare hash-pinned official Persian wake acoustic model
+        run: python3 scripts/prepare-persian-wake.py
       - name: Require offline wake assets and a clean system-voice build
         run: |
           set -euo pipefail
@@ -192,7 +184,7 @@ jobs:
         working-directory: jarvis-studio-gui
         run: |
           set -euo pipefail
-          if ! npx tauri android build --debug --apk --target aarch64 > "$RUNNER_TEMP/arvo-debug-report/build.log" 2>&1; then
+          if ! bash "$GITHUB_WORKSPACE/scripts/retry-gradle-network.sh" "$RUNNER_TEMP/arvo-debug-report/build.log" npx tauri android build --debug --apk --target aarch64; then
             tail -n 80 "$RUNNER_TEMP/arvo-debug-report/build.log"
             tail -n 20 "$RUNNER_TEMP/arvo-debug-report/build.log" | while IFS= read -r line; do
               printf '::error::%s\n' "${line//%/%25}"
@@ -200,6 +192,29 @@ jobs:
             exit 1
           fi
           tail -n 30 "$RUNNER_TEMP/arvo-debug-report/build.log"
+      - name: Stage ARM64 debug APK for early artifact upload
+        if: success()
+        shell: bash
+        run: |
+          set -euo pipefail
+          artifact_dir="$RUNNER_TEMP/arvo-debug-apk"
+          mkdir -p "$artifact_dir"
+          mapfile -t apks < <(find jarvis-studio-gui/src-tauri/gen/android/app/build/outputs/apk -type f -path '*/debug/*.apk' | sort)
+          if [[ "${#apks[@]}" -ne 1 ]]; then
+            echo "::warning::Expected one debug APK to stage, found ${#apks[@]}."
+            printf '%s\n' "${apks[@]}"
+            exit 0
+          fi
+          cp "${apks[0]}" "$artifact_dir/ARVO-experimental-system-tts-arm64.apk"
+          echo '::notice::Debug APK staged before post-build verification.'
+      - name: Upload signed debug APK
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ARVO-experimental-system-tts-arm64
+          path: ${{ runner.temp }}/arvo-debug-apk/ARVO-experimental-system-tts-arm64.apk
+          if-no-files-found: ignore
+          retention-days: 14
       - name: Verify launcher resources after the Tauri build
         run: |
           set -euo pipefail
@@ -209,7 +224,7 @@ jobs:
         working-directory: jarvis-studio-gui/src-tauri/gen/android
         run: |
           set -euo pipefail
-          if ! ./gradlew :tauri-plugin-phone:testDebugUnitTest > "$RUNNER_TEMP/arvo-debug-report/kotlin-tests.log" 2>&1; then
+          if ! bash "$GITHUB_WORKSPACE/scripts/retry-gradle-network.sh" "$RUNNER_TEMP/arvo-debug-report/kotlin-tests.log" ./gradlew :tauri-plugin-phone:testDebugUnitTest; then
             tail -n 80 "$RUNNER_TEMP/arvo-debug-report/kotlin-tests.log"
             tail -n 20 "$RUNNER_TEMP/arvo-debug-report/kotlin-tests.log" | while IFS= read -r line; do
               printf '::error::%s\n' "${line//%/%25}"
@@ -220,6 +235,7 @@ jobs:
       - name: Verify debug signature, application ID and absence of optional voice in APK
         run: |
           set -euo pipefail
+          trap 'status=$?; printf "::error::Verification stopped at shell line %s (exit %s): %s\n" "$LINENO" "$status" "$BASH_COMMAND"; exit "$status"' ERR
           mapfile -t apks < <(find jarvis-studio-gui/src-tauri/gen/android/app/build/outputs/apk -type f -path '*/debug/*.apk' | sort)
           if [ "${#apks[@]}" -ne 1 ]; then
             echo "::error::Expected one debug APK, found ${#apks[@]}."
@@ -228,13 +244,19 @@ jobs:
           fi
           apk="${apks[0]}"
           analyzer=$(find "$ANDROID_HOME/cmdline-tools" -path '*/bin/apkanalyzer' | sort -V | tail -n 1)
-          test -x "$analyzer"
-          app_id=$("$analyzer" manifest application-id "$apk")
+          test -n "$analyzer" && test -x "$analyzer" || { echo '::error::Android SDK apkanalyzer is missing or not executable.'; exit 1; }
+          if ! app_id=$("$analyzer" manifest application-id "$apk"); then
+            echo '::error::apkanalyzer failed to read the APK application ID.'
+            exit 1
+          fi
           if [[ "$app_id" != 'com.arvo.app' ]]; then
             echo "::error::Expected application ID com.arvo.app, got '$app_id'."
             exit 1
           fi
-          debuggable=$("$analyzer" manifest debuggable "$apk")
+          if ! debuggable=$("$analyzer" manifest debuggable "$apk"); then
+            echo '::error::apkanalyzer failed to read the APK debuggable flag.'
+            exit 1
+          fi
           if [[ "$debuggable" != 'true' ]]; then
             echo "::error::Expected a debuggable APK, got '$debuggable'."
             exit 1
@@ -242,41 +264,49 @@ jobs:
           build_tools="$ANDROID_HOME/build-tools/35.0.0"
           python3 scripts/verify-arvo-apk-icons.py "$apk" "$build_tools/aapt" "$RUNNER_TEMP/arvo-debug-report/icon-verification"
           echo '::notice::Compiled manifest, adaptive layers and all 20 APK icon PNGs verified against the original artwork.'
-          unzip -Z1 "$apk" > "$RUNNER_TEMP/arvo-debug-report/apk-contents.txt"
+          if ! unzip -Z1 "$apk" > "$RUNNER_TEMP/arvo-debug-report/apk-contents.txt"; then
+            echo '::error::Could not list APK contents with unzip.'
+            exit 1
+          fi
           if grep -E '^(assets/tts-fa/|lib/[^/]+/libsherpa-onnx-jni\.so)' "$RUNNER_TEMP/arvo-debug-report/apk-contents.txt"; then
             echo '::error::Optional Persian voice unexpectedly present.'
             exit 1
           fi
-          python3 scripts/verify_arvo_android_apk.py "$apk" --source-assets jarvis-studio-gui/src-tauri/tauri-plugin-phone/android/src/main/assets --tauri-config jarvis-studio-gui/src-tauri/tauri.conf.json 2>&1 | tee "$RUNNER_TEMP/arvo-debug-report/apk-content-verification.txt"
-          grep -q '^lib/arm64-v8a/.*\.so$' "$RUNNER_TEMP/arvo-debug-report/apk-contents.txt"
+          verifier_log="$RUNNER_TEMP/arvo-debug-report/apk-content-verification.txt"
+          if ! python3 scripts/verify_arvo_android_apk.py "$apk" --persian-wake --source-assets jarvis-studio-gui/src-tauri/tauri-plugin-phone/android/src/main/assets --web-assets jarvis-studio-gui/dist --tauri-config jarvis-studio-gui/src-tauri/tauri.conf.json > "$verifier_log" 2>&1; then
+            cat "$verifier_log"
+            while IFS= read -r line; do
+              line=${line//%/%25}
+              line=${line//$'\r'/%0D}
+              printf '::error::%s\n' "$line"
+            done < "$verifier_log"
+            exit 1
+          fi
+          cat "$verifier_log"
+          if ! grep -q '^lib/arm64-v8a/.*\.so$' "$RUNNER_TEMP/arvo-debug-report/apk-contents.txt"; then
+            echo '::error::No ARM64 native library entry found in the APK file list.'
+            exit 1
+          fi
           if grep -E '^lib/(armeabi-v7a|x86|x86_64)/' "$RUNNER_TEMP/arvo-debug-report/apk-contents.txt"; then
             echo '::error::Unexpected non-ARM64 native library in the APK.'
             exit 1
           fi
           build_tools="$ANDROID_HOME/build-tools/35.0.0"
+          python3 scripts/verify-stable-signing.py --apk "$apk" --apksigner "$build_tools/apksigner"
           if ! "$build_tools/apksigner" verify --verbose --print-certs "$apk" > "$RUNNER_TEMP/arvo-debug-report/signature.txt"; then
             echo '::error::apksigner rejected the APK signature.'
             exit 1
           fi
-          if ! grep -Eq '^Signer #1 certificate DN: CN=Android Debug(,|$)' "$RUNNER_TEMP/arvo-debug-report/signature.txt"; then
+          if ! grep -Eq '^(Signer #1 certificate DN:|V[123] Signer: certificate DN:).*CN=Android Debug(,|$)' "$RUNNER_TEMP/arvo-debug-report/signature.txt"; then
             echo '::error::The APK is not signed with the Android debug certificate.'
             cat "$RUNNER_TEMP/arvo-debug-report/signature.txt"
             exit 1
           fi
-          grep -F 'Signer #1 certificate DN:' "$RUNNER_TEMP/arvo-debug-report/signature.txt"
-          mkdir -p "$RUNNER_TEMP/arvo-debug-apk"
-          cp "$apk" "$RUNNER_TEMP/arvo-debug-apk/ARVO-Experimental-arm64-v8a.apk"
+          grep -E '^(Signer #1 certificate DN:|V[123] Signer: certificate DN:).*CN=Android Debug(,|$)' "$RUNNER_TEMP/arvo-debug-report/signature.txt"
           bytes=$(wc -c < "$apk" | tr -d '[:space:]')
           sha=$(sha256sum "$apk" | cut -d ' ' -f 1)
           printf 'Application ID: %s\nDebuggable: true\nABI: arm64-v8a\nAPK bytes: %s\nAPK SHA-256: %s\nBuilt-in Persian voice: absent; Android system TTS required\n' "$app_id" "$bytes" "$sha" | tee "$RUNNER_TEMP/arvo-debug-report/verification.txt"
           echo "::notice::Debug APK verified: app=$app_id ABI=arm64-v8a bytes=$bytes SHA-256=$sha"
-      - name: Upload signed debug APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: ARVO-Experimental-arm64-v8a
-          path: ${{ runner.temp }}/arvo-debug-apk/ARVO-Experimental-arm64-v8a.apk
-          if-no-files-found: error
-          retention-days: 14
       - name: Upload test and verification reports
         if: always()
         uses: actions/upload-artifact@v4

@@ -1,0 +1,52 @@
+name: Inspect APK manifest and size diagnostic
+on:
+  push:
+    branches: ["arena/758b37b1-jirius"]
+    paths: [".github/workflows/inspect-apk-report.yml"]
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: Build APK run with diagnostic artifact
+        required: true
+permissions:
+  actions: read
+  contents: read
+jobs:
+  inspect:
+    if: github.ref == 'refs/heads/arena/758b37b1-jirius'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Inspect retained merged manifest
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ inputs.run_id }}
+        run: |
+          gh run download "${RUN_ID:-49812943701}" --repo "$GITHUB_REPOSITORY" --name arvo-build-diagnostics --dir /tmp/report
+          python3 - <<'PY'
+          from pathlib import Path
+          import sys
+          sys.path.insert(0, 'scripts')
+          from verify_android_manifest import verify
+          try:
+              verify(Path('/tmp/report/merged-manifest.xml').read_text())
+          except Exception as error:
+              print('::error::' + str(error))
+          for name in ('manifest-check.txt', 'final-signature.txt', 'reported-apk-signature.txt'):
+              path = Path('/tmp/report') / name
+              if path.exists():
+                  print('::notice::' + name + ': ' + path.read_text().replace('\n', '%0A'))
+          PY
+      - name: Measure published APK contents
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download nex-arm64-49812943701-1 --repo "$GITHUB_REPOSITORY" --pattern NEX-3.1.1-build3010003-arm64-release.apk --dir /tmp/apk
+          python3 - <<'PY'
+          import zipfile
+          from pathlib import Path
+          apk = next(Path('/tmp/apk').glob('*.apk'))
+          with zipfile.ZipFile(apk) as z:
+              entries = sorted(z.infolist(), key=lambda i: i.compress_size, reverse=True)
+              print('::notice::APK largest entries (compressed / uncompressed bytes): ' + '%0A'.join(f'{i.compress_size} / {i.file_size} {i.filename}' for i in entries[:30]))
+          PY

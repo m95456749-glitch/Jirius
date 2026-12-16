@@ -1,0 +1,61 @@
+name: Inspect previous ARVO APK launcher
+on:
+  workflow_dispatch:
+  push:
+    branches: ["arena/758b37b1-jirius"]
+    paths: [".github/workflows/inspect-previous-arvo-apk.yml"]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: 27ca6d2219425d8e4ecc87997a774b32bf53032f
+          path: previous-source
+      - uses: actions/download-artifact@v4
+        with:
+          name: ARVO-debug-arm64
+          run-id: 48986327044
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: ${{ runner.temp }}/previous-apk
+      - name: Inspect the actual previous APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          report="$RUNNER_TEMP/old-icon-report"
+          mkdir -p "$report/extracted"
+          apk="$RUNNER_TEMP/previous-apk/ARVO-debug-arm64.apk"
+          echo 'fc717511cc5f83b714d2a43364a38e1c74e0656b7ea095030e0cea8feab9ec61  '"$apk" | sha256sum -c
+          tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
+          "$tools/aapt" dump badging "$apk" > "$report/badging.txt"
+          "$tools/aapt" dump xmltree "$apk" AndroidManifest.xml > "$report/manifest.txt"
+          "$tools/aapt" dump --values resources "$apk" > "$report/resources.txt"
+          "$tools/aapt" dump xmltree "$apk" res/mipmap-anydpi-v26/ic_launcher.xml > "$report/adaptive-icon.txt" || true
+          "$tools/aapt" dump xmltree "$apk" res/mipmap-anydpi-v26/ic_launcher_round.xml > "$report/adaptive-round.txt" || true
+          python3 -m venv "$RUNNER_TEMP/inspect-venv"
+          "$RUNNER_TEMP/inspect-venv/bin/pip" -q install 'Pillow==11.3.0'
+          ARVO_REFERENCE_RES=previous-source/jarvis-studio-gui/src-tauri/gen/android/app/src/main/res "$RUNNER_TEMP/inspect-venv/bin/python" scripts/inspect-arvo-apk-icons.py "$apk" "$report" | tee "$report/pixel-comparison.txt"
+          "$RUNNER_TEMP/inspect-venv/bin/python" - "$report" <<'PYCODE'
+          import sys
+          from pathlib import Path
+          r = Path(sys.argv[1])
+          for title, lines in [
+              ('manifest', [x for x in (r/'manifest.txt').read_text().splitlines() if 'android:icon' in x or 'android:roundIcon' in x]),
+              ('adaptive', (r/'adaptive-icon.txt').read_text().splitlines()),
+              ('round', (r/'adaptive-round.txt').read_text().splitlines()),
+              ('pixel matches', (r/'pixel-comparison.txt').read_text().splitlines()),
+              ('launcher resource references', [x for x in (r/'resources.txt').read_text().splitlines() if 'ic_launcher' in x]),
+          ]:
+              text = title + ':\n' + '\n'.join(lines)
+              print('::notice::' + text.replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A'))
+          PYCODE
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: previous-apk-icon-forensics
+          path: ${{ runner.temp }}/old-icon-report/
+          retention-days: 14

@@ -1,0 +1,107 @@
+{
+  "scope": "Aggregate only; 37 clips from Sokhan Common Voice fixture; speaker IDs unavailable. Source audio, reference rows and per-clip data remain local only.",
+  "overall": {
+    "first": {
+      "engine": "vosk",
+      "samples": 37,
+      "word_errors": 74,
+      "reference_words": 265,
+      "char_errors": 55,
+      "reference_chars": 1006,
+      "wer": 0.2792452830188679,
+      "cer": 0.05467196819085487,
+      "audio_seconds": 169.392,
+      "decode_seconds": 18.396244689998866,
+      "real_time_factor": 0.10860161453905065,
+      "load_seconds": 0.5424143860000186,
+      "peak_rss_kib_linux": 268256
+    },
+    "second": {
+      "engine": "Xenova Whisper tiny ONNX quantized, transformers.js",
+      "samples": 37,
+      "word_errors": 1759,
+      "reference_words": 265,
+      "char_errors": 4870,
+      "reference_chars": 1006,
+      "wer": 6.637735849056604,
+      "cer": 4.8409542743538765,
+      "audio_seconds": 169.392,
+      "decode_seconds": 126.541083421,
+      "real_time_factor": 0.7470310488157647,
+      "load_seconds": 0.658468933,
+      "peak_rss_kib_linux": 1225132
+    }
+  },
+  "duration_groups": {
+    "longer_gt_4s": {
+      "samples": 19,
+      "engines": {
+        "first": {
+          "word_errors": 54,
+          "reference_words": 157,
+          "char_errors": 45,
+          "reference_chars": 614,
+          "wer": 0.34394904458598724,
+          "cer": 0.0732899022801303,
+          "audio_seconds": 105.708,
+          "decode_seconds": 10.732314704999226,
+          "rtf": 0.10152793265409643
+        },
+        "second": {
+          "word_errors": 979,
+          "reference_words": 157,
+          "char_errors": 2803,
+          "reference_chars": 614,
+          "wer": 6.235668789808917,
+          "cer": 4.56514657980456,
+          "audio_seconds": 105.708,
+          "decode_seconds": 69.807325938,
+          "rtf": 0.6603788354523783
+        }
+      }
+    },
+    "short_le_4s": {
+      "samples": 18,
+      "engines": {
+        "first": {
+          "word_errors": 20,
+          "reference_words": 108,
+          "char_errors": 10,
+          "reference_chars": 392,
+          "wer": 0.18518518518518517,
+          "cer": 0.025510204081632654,
+          "audio_seconds": 63.684,
+          "decode_seconds": 7.6639299849996405,
+          "rtf": 0.120343100072226
+        },
+        "second": {
+          "word_errors": 780,
+          "reference_words": 108,
+          "char_errors": 2067,
+          "reference_chars": 392,
+          "wer": 7.222222222222222,
+          "cer": 5.2729591836734695,
+          "audio_seconds": 63.684,
+          "decode_seconds": 56.733757483000005,
+          "rtf": 0.890863599695371
+        }
+      }
+    }
+  },
+  "process": {
+    "scope": "Sequential host processes; child CPU includes startup and model load; one run, not Android.",
+    "host": "Linux x86_64, Intel Xeon 2.60 GHz, two CPUs available; Python 3.11.2, Node v22.22.3",
+    "vosk": {
+      "wall_seconds": 19.18528756899991,
+      "user_cpu_seconds": 18.971856,
+      "system_cpu_seconds": 0.22345099999999998,
+      "mean_cpu_cores": 1.0005222455469616
+    },
+    "whisper_onnx": {
+      "wall_seconds": 127.58783859900018,
+      "user_cpu_seconds": 134.685454,
+      "system_cpu_seconds": 4.274034,
+      "mean_cpu_cores": 1.0891280040940277
+    }
+  }
+}

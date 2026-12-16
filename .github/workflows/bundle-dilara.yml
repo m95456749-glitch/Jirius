@@ -1,0 +1,51 @@
+name: Prepare local Dilara acknowledgement
+on:
+  push:
+    branches: ["arena/758b37b1-jirius"]
+    paths: [".github/workflows/bundle-dilara.yml"]
+permissions:
+  contents: read
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install 'edge-tts==7.4.2'
+      - run: sudo apt-get update -qq && sudo apt-get install -y ffmpeg
+      - name: Generate authentic Dilara clip (no replacement voices)
+        run: |
+          mkdir -p voice
+          if ! edge-tts --voice fa-IR-DilaraNeural --text 'جانم؟' --write-media voice/janam.mp3 > voice/generation.log 2>&1; then
+            tail -n 12 voice/generation.log | while IFS= read -r line; do echo "::error::$line"; done
+            exit 1
+          fi
+          ffmpeg -v error -i voice/janam.mp3 -ac 1 -ar 24000 -c:a pcm_s16le voice/janam.wav
+          sha256sum voice/*
+      - name: Export small asset for repository verification
+        run: |
+          python - <<'PYCODE'
+          import base64, zlib, hashlib
+          from pathlib import Path
+          data = Path('voice/janam.wav').read_bytes()
+          encoded = base64.b64encode(zlib.compress(data)).decode()
+          print('::notice::NEX_WAV_SHA256=' + hashlib.sha256(data).hexdigest())
+          for i in range(0, min(len(encoded), 28000), 3500):
+              print('::notice::NEX_WAV_B64_%03d=' % (i // 3500) + encoded[i:i+3500])
+          PYCODE
+      - name: Export remaining asset chunks
+        run: |
+          python - <<'PYCODE'
+          import base64, zlib
+          from pathlib import Path
+          encoded = base64.b64encode(zlib.compress(Path('voice/janam.wav').read_bytes())).decode()
+          for i in range(28000, len(encoded), 3500):
+              print('::notice::NEX_WAV_B64_%03d=' % (i // 3500) + encoded[i:i+3500])
+          PYCODE
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dilara-acknowledgement
+          path: voice/
+          if-no-files-found: error

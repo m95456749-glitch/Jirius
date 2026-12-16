@@ -1,0 +1,100 @@
+{
+  "scope": "one local rerun on six previously used ManaTTS clips; process CPU includes Python startup and model loading, not a phone result",
+  "wall_seconds": 4.766634174000046,
+  "user_cpu_seconds": 3.649653,
+  "system_cpu_seconds": 0.6393719999999999,
+  "mean_cpu_cores": 0.8998015881719641,
+  "benchmark": {
+    "engine": "vosk",
+    "scope": "host only; no Android or listening evaluation",
+    "normalization": "NFKC/lowercase, Arabic marks removed, Arabic yeh/kaf, ZWNJ as space, punctuation removed; numbers and spelling unchanged; CER excludes spaces",
+    "load_seconds": 0.7532670609998604,
+    "peak_rss_kib_linux": 263048,
+    "summary": {
+      "samples": 6,
+      "word_errors": 7,
+      "reference_words": 68,
+      "char_errors": 7,
+      "reference_chars": 253,
+      "wer": 0.10294117647058823,
+      "cer": 0.02766798418972332,
+      "audio_seconds": 27.418999999999997,
+      "decode_seconds": 3.5385447399999066,
+      "real_time_factor": 0.12905447828148026
+    },
+    "results": [
+      {
+        "id": "106-10",
+        "wav_sha256": "d6bc9cca315c01b6bfa7175856601898a83b31b1a668b991cd33c35435eadf62",
+        "reference": "تهران بوده‌اند. زهرا علی‌اکبری، زاده شهر کازرون (یک هزار و سیصد و پنجاه و چهار)",
+        "hypothesis": "ایران بوده‌اند زهرا علی‌اکبری زاد شهر کازرون هزار و سیصد و پنجاه و چهار",
+        "audio_seconds": 6.164,
+        "decode_seconds": 0.7177360539999427,
+        "word_errors": 3,
+        "reference_words": 17,
+        "char_errors": 5,
+        "reference_chars": 59
+      },
+      {
+        "id": "110-58",
+        "wav_sha256": "3ef2a1468e15cbd2e75d1cb695d48c260ddade7953b10eee0a8fc9cb9e601ae6",
+        "reference": "رئیس فعلی سازمان بهزیستی که احتمالا در هفته‌های آتی",
+        "hypothesis": "رئیس فعلی سازمان بهزیستی که احتمالا در هفته‌های آتی",
+        "audio_seconds": 4.719,
+        "decode_seconds": 0.6446590999998989,
+        "word_errors": 0,
+        "reference_words": 10,
+        "char_errors": 0,
+        "reference_chars": 42
+      },
+      {
+        "id": "114-27",
+        "wav_sha256": "0cc1c40d94876f996734c3a95b1bc97a9b534061324a34df255d8f9aebf0e32b",
+        "reference": "دانشجویانی از رشته‌های گوناگون مانند روان‌شناسی،",
+        "hypothesis": "دانشجویانی از رشته‌های گوناگون مانند روانشناسی",
+        "audio_seconds": 3.886,
+        "decode_seconds": 0.5476001490001181,
+        "word_errors": 2,
+        "reference_words": 8,
+        "char_errors": 0,
+        "reference_chars": 40
+      },
+      {
+        "id": "122-36",
+        "wav_sha256": "584530619205035260729f04a4d8c3515ff48771c9f5319ca1bd5c5eec8215a8",
+        "reference": "دکتر کریمی در خصوص توجه به فناوری‌های مرتبط با جهت‌یابی و حرکت گفت:",
+        "hypothesis": "دکتر کریمی در خصوص توجه به فناوری‌های مرتبط با جهت‌یابی و حرکت گفت",
+        "audio_seconds": 6.269,
+        "decode_seconds": 0.6933581339999364,
+        "word_errors": 0,
+        "reference_words": 15,
+        "char_errors": 0,
+        "reference_chars": 52
+      },
+      {
+        "id": "231-30",
+        "wav_sha256": "f485130a979fa64bb97c822f49d928f53a056d3e29fde6d2e01beffc9881920a",
+        "reference": "بذار یه کم به بحث آرایش وارد بشیم.",
+        "hypothesis": "بزار یه کم به بحث آرایش وارد بشیم",
+        "audio_seconds": 2.811,
+        "decode_seconds": 0.47194405400000505,
+        "word_errors": 1,
+        "reference_words": 8,
+        "char_errors": 1,
+        "reference_chars": 26
+      },
+      {
+        "id": "279-68",
+        "wav_sha256": "11e15ee50fe1e4fd98c943f7b73c6d11c24c466f67f88ab06ef4088c69f2f0d4",
+        "reference": "دقیقا به درد چه مشاغلی، غیر از معلمی می‌خورد",
+        "hypothesis": "دقیقا به درد چه مشاغل غیر از معلمی می‌خورد",
+        "audio_seconds": 3.57,
+        "decode_seconds": 0.46324724900000547,
+        "word_errors": 1,
+        "reference_words": 10,
+        "char_errors": 1,
+        "reference_chars": 34
+      }
+    ]
+  }
+}

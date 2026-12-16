@@ -1,0 +1,121 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+const java = 'jarvis-studio-gui/src-tauri/tauri-plugin-phone/android/src/main/java/';
+const service = readFileSync(java + 'WakeWordService.kt', 'utf8');
+const manifest = readFileSync('jarvis-studio-gui/src-tauri/tauri-plugin-phone/android/src/main/AndroidManifest.xml', 'utf8');
+
+// Source contracts only: Android background-launch/OEM behavior still needs device testing.
+test('wake listener stays a visible microphone FGS across task removal, with an explicit Stop', () => {
+  assert.match(manifest, /android.permission.FOREGROUND_SERVICE_MICROPHONE/);
+  assert.match(manifest, /android.permission.WAKE_LOCK/);
+  assert.match(manifest, /android:name="com.jarvis.phone.WakeWordService"[\s\S]*?android:stopWithTask="false"/);
+  assert.match(service, /ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE/);
+  assert.match(service, /\.setOnlyAlertOnce\(true\)/);
+  assert.match(service, /\.setSilent\(true\)/);
+  assert.match(service, /\.addAction\(0, "Stop", stopPending\)/);
+  assert.match(service, /return START_STICKY/);
+  assert.match(service, /!enabled\(this\) \|\| isStoppedByUser/);
+  assert.match(service, /return START_NOT_STICKY/);
+});
+test('screen-off detection has only a ten-second event CPU lease with cleanup', () => {
+  assert.match(service, /PARTIAL_WAKE_LOCK/);
+  assert.match(service, /setReferenceCounted\(false\)/);
+  assert.match(service, /if \(!detectionWakeLock.isHeld\) detectionWakeLock.acquire\(10_000L\)/);
+  assert.doesNotMatch(service, /acquire\(RECYCLE_INTERVAL_MS|renewListeningPower/);
+  assert.match(service, /private fun pauseForSpeechInternal\(released:[\s\S]*?releaseDetectionPower\(\)/);
+  assert.match(service, /override fun onDestroy\(\)[\s\S]*?releaseDetectionPower\(\)/);
+  assert.match(service, /onClip = \{ audio, speech ->\s*releaseDetectionPower\(\)/);
+  const detected = service.slice(service.indexOf('onDetected = { _ ->'), service.indexOf('// Arrives once the command'));
+  assert.ok(detected.indexOf('acquireDetectionPower()') < detected.indexOf('chime.play(announce)'));
+});
+test('native microphone blocks on microbuffers and fails honestly on OS silence', () => {
+  const manager = readFileSync(java + 'WakeWordManager.kt', 'utf8');
+  assert.match(manager, /AudioRecord.READ_BLOCKING/);
+  assert.match(manager, /isClientSilenced == true/);
+  assert.match(manager, /throw MicrophoneSilenced\(\)/);
+  assert.match(manager, /WakeRecoveryBudget\(\)/);
+  assert.match(manager, /if \(n > 0\) emit\(buf.copyOf\(n\)\) else delay\(80L\)/);
+  assert.match(service, /onFailure = \{ reason ->[\s\S]*?stopSelf\(\)/);
+  assert.match(service, /onReady = \{/);
+});
+test('cue happens locally before UI callback and never dismisses secure keyguard', () => {
+  const detected = service.slice(service.indexOf('onDetected = { _ ->'), service.indexOf('// Arrives once the command'));
+  assert.match(detected, /val announce: \(Boolean\) -> Unit/);
+  assert.match(detected, /chime\.play\(announce\)/);
+  assert.match(detected, /setCaptureLease\(true\)/);
+  assert.doesNotMatch(service, /ToneGenerator|TextToSpeech|\.speak\(/);
+  const inbox = readFileSync(java + 'AssistInbox.kt', 'utf8');
+  assert.doesNotMatch(inbox, /isKeyguardLocked != false\) return/);
+  const activity = readFileSync('jarvis-studio-gui/src-tauri/gen/android/app/src/main/java/com/arvo/app/MainActivity.kt', 'utf8');
+  assert.match(activity, /setTurnScreenOn\(true\)/);
+  assert.match(activity, /setTurnScreenOn\(false\)/);
+  assert.match(activity, /setShowWhenLocked\(true\)/);
+  assert.doesNotMatch(activity, /requestDismissKeyguard|FLAG_DISMISS_KEYGUARD/);
+});
+test('every advertised device action has a native branch', () => {
+  const phone = readFileSync('jarvis-studio-gui/src/brain/tools/definitions/phone.ts', 'utf8');
+  const actions = [...phone.split('export const DEVICE_ACTIONS = [')[1].split(']')[0].matchAll(/"([a-z_]+)"/g)].map(m => m[1]);
+  const native = readFileSync(java + 'DirectActions.kt', 'utf8');
+  const handled = new Set([...native.matchAll(/^\s*"([a-z_]+)" ->/gm)].map(m => m[1]));
+  assert.deepEqual(actions.filter(action => !handled.has(action)), []);
+});
+test('Persian acoustic detection feeds the same local cue/capture path, without another microphone', () => {
+  const manager = readFileSync(java + 'WakeWordManager.kt', 'utf8');
+  const spotter = readFileSync(java + 'PersianWakeSpotter.kt', 'utf8');
+  assert.match(manager, /persian\.accept\(chunk\)/);
+  assert.doesNotMatch(manager, /predictWakeWord|hey_jarvis/);
+  assert.match(manager, /throw WakeHandoff\(\)[\s\S]*?catch \(_: WakeHandoff\)[\s\S]*?onDetected\(1f\)/);
+  assert.match(spotter, /Recognizer\(model, 16000f, grammar\)/);
+  assert.match(spotter, /partialResult/);
+  assert.doesNotMatch(spotter, /AudioRecord\(|SpeechRecognizer\.|https?:\/\//);
+});
+test('hardware permissions and failure guards are declared', () => {
+  for (const permission of ['CAMERA', 'FLASHLIGHT', 'WRITE_SETTINGS']) {
+    assert.ok(manifest.includes(`android.permission.${permission}`));
+  }
+  assert.match(manifest, /android.intent.category.LAUNCHER/);
+  assert.match(manifest, /android.permission.BIND_ACCESSIBILITY_SERVICE/);
+  const native = readFileSync(java + 'DirectActions.kt', 'utf8');
+  assert.match(native, /catch \(e: SecurityException\)/);
+  assert.match(native, /Settings.System.canWrite/);
+  assert.match(native, /JarvisAccessibilityService/);
+});
+test('Nex acknowledgement is a small local Persian clip, with a full listening window and echo masking', () => {
+  const wav = readFileSync('jarvis-studio-gui/src-tauri/tauri-plugin-phone/android/src/main/res/raw/janam.wav');
+  assert.equal(wav.toString('ascii', 0, 4), 'RIFF');
+  assert.equal(wav.readUInt32LE(24), 24000);
+  assert.ok(wav.length > 10000 && wav.length < 40000);
+  const capture = readFileSync(java + 'WakePreRoll.kt', 'utf8');
+  assert.match(capture, /MIN_LISTEN_MS = 1_000L/);
+  assert.match(capture, /SILENCE_MS = 1_000L/);
+  assert.match(service, /chime\.play\(announce\)/);
+  const manager = readFileSync(java + 'WakeWordManager.kt', 'utf8');
+  assert.match(manager, /maskPlayback = acknowledging\(\)/);
+  assert.doesNotMatch(manager, /OnnxModelRunner|predictWakeWord/);
+});
+
+test('night wake handoff prioritizes local main-thread audio and leaves service alive on task removal', () => {
+  assert.match(service, /recycleHandler\.postAtFrontOfQueue/);
+  assert.match(service, /chime\.play\(announce\)/);
+  const removal = service.slice(service.indexOf('override fun onTaskRemoved'), service.indexOf('override fun onDestroy'));
+  assert.match(removal, /super\.onTaskRemoved/);
+  assert.doesNotMatch(removal, /shutdown\(|setEnabled\(/);
+  assert.match(removal, /enabled\(this\) && !isStoppedByUser && !pausedForSpeech/);
+  assert.match(removal, /if \(manager == null\).*scheduleRecovery\(\)/);
+  assert.match(removal, /catch \(error: RuntimeException\)/);
+  const plugin = readFileSync(java + 'PhonePlugin.kt', 'utf8');
+  const destruction = plugin.slice(plugin.indexOf('override fun onDestroy'), plugin.indexOf('fun getDeviceStats'));
+  assert.match(destruction, /detachedClientCleanup/);
+  assert.match(destruction, /cancelSpeech \{ releaseDetachedCapture\(\) \}/);
+  assert.doesNotMatch(destruction, /WakeWordService\.shutdown\(/);
+  assert.match(service, /service\.captureRevision == revision && !service\.handoffPending/);
+});
+
+test('native handoff uses requested pause hints, completion callback and low ongoing channel', () => {
+  const speech = readFileSync(java + 'NativeSpeechSession.kt', 'utf8');
+  for (const name of ['EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS', 'EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS', 'EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS']) assert.ok(speech.includes(name));
+  assert.match(service, /if \(chime == null\) announce\(false\)/);
+  assert.match(service, /NotificationManager.IMPORTANCE_LOW/);
+  assert.match(service, /NotificationCompat.PRIORITY_LOW/);
+});

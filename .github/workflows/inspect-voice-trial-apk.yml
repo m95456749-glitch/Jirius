@@ -1,0 +1,159 @@
+name: Inspect existing voice trial APK
+on:
+  workflow_dispatch:
+  push:
+    branches: ["arena/758b37b1-jirius"]
+    paths: [".github/workflows/inspect-voice-trial-apk.yml"]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  inspect:
+    if: github.ref == 'refs/heads/arena/758b37b1-jirius'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: actions/download-artifact@v4
+        with:
+          name: ARVO-experimental-system-tts-arm64
+          run-id: 49128038804
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/original-apk
+      - name: Extract verified APK facts and size breakdown
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/apk-inspection"
+          report="$RUNNER_TEMP/apk-inspection"
+          apk="$RUNNER_TEMP/original-apk/ARVO-experimental-system-tts-arm64.apk"
+          echo 'bcb7009fdd3ee81adfeb59d97015d218839b6dc48b04e80d5f48bd724b96c306  '"$apk" | sha256sum -c
+          analyzer=$(find "$ANDROID_HOME/cmdline-tools" -path '*/bin/apkanalyzer' | sort -V | tail -1)
+          tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
+          {
+            echo "APK SHA-256: $(sha256sum "$apk" | cut -d' ' -f1)"
+            echo "APK bytes: $(wc -c < "$apk" | tr -d '[:space:]')"
+            for field in application-id version-name version-code min-sdk target-sdk debuggable; do
+              echo "$field: $("$analyzer" manifest "$field" "$apk")"
+            done
+            echo 'Native ABI directories:'
+            unzip -Z1 "$apk" | sed -n 's@^lib/\([^/]*\)/.*@\1@p' | sort -u
+          } | tee "$report/manifest-and-hash.txt"
+          "$tools/apksigner" verify --verbose --print-certs "$apk" | tee "$report/public-signature.txt"
+          "$tools/aapt" dump badging "$apk" > "$report/badging.txt"
+          python3 - "$apk" "$report/size-analysis.txt" <<'PY'
+          import collections, sys, zipfile
+          apk, dest = sys.argv[1:]
+          with zipfile.ZipFile(apk) as archive:
+              infos = [i for i in archive.infolist() if not i.is_dir()]
+              sums = collections.defaultdict(lambda: [0, 0, 0])
+              for i in infos:
+                  p = i.filename.split('/')
+                  group = '/'.join(p[:2]) if p[0] in ('assets', 'lib') and len(p) > 1 else p[0]
+                  if p[0].startswith('classes') and p[0].endswith('.dex'): group = 'DEX files'
+                  v = sums[group]; v[0] += i.file_size; v[1] += i.compress_size; v[2] += 1
+              with open(dest, 'w') as out:
+                  print('ZIP entries: uncompressed bytes / compressed bytes / count / group', file=out)
+                  for group, (unpacked, compressed, count) in sorted(sums.items(), key=lambda x: -x[1][1]):
+                      print(f'{unpacked:>12} {compressed:>12} {count:>6} {group}', file=out)
+                  print('\nLargest 30 individual entries: uncompressed / compressed / path', file=out)
+                  for i in sorted(infos, key=lambda i: -i.compress_size)[:30]:
+                      print(f'{i.file_size:>12} {i.compress_size:>12} {i.filename}', file=out)
+                  print('\nZIP totals exclude signing block, directory and ZIP overhead:', file=out)
+                  print(f'{sum(i.file_size for i in infos)} uncompressed; {sum(i.compress_size for i in infos)} compressed', file=out)
+          PY
+          cat "$report/size-analysis.txt"
+          for file in manifest-and-hash.txt public-signature.txt size-analysis.txt; do
+            python3 - "$report/$file" <<'PY'
+          import pathlib, sys
+          text = pathlib.Path(sys.argv[1]).read_text().replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')
+          print('::notice::' + pathlib.Path(sys.argv[1]).name + ': ' + text)
+          PY
+          done
+      - name: Install dependencies for diagnostic privacy tests
+        working-directory: jarvis-studio-gui
+        run: npm ci --no-audit --no-fund
+      - name: Exercise JS diagnostics with Persian and fake key
+        working-directory: jarvis-studio-gui
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > src/brain/diagnostic-audit.test.ts <<'TEST'
+          import { expect, it } from 'vitest';
+          import { diagnosticReport } from './ecosystemHealth';
+          it('does not export Persian text or a fake key from input payloads', () => {
+            const text = 'این گفتگوی آزمایشی خصوصی است';
+            const key = 'gsk_FAKE_TEST_ONLY_1234567890';
+            const row = { id: text, category: 'permission' as const, label: text, detail: key, status: 'attention' as const };
+            const task = { status: 'failed', id: key, goal: text, summary: key, metrics: { elapsed_ms: 42, raw_prompt: text, api_key: key } };
+            const result = JSON.stringify(diagnosticReport([row], [task], '3.1.0', key));
+            expect(result).not.toContain(text);
+            expect(result).not.toContain(key);
+            expect(result).toContain('task-1');
+            expect(result).toContain('42');
+          });
+          TEST
+          npm test -- --config vitest.speech.config.mjs src/brain/diagnostic-audit.test.ts 2>&1 | tee "$RUNNER_TEMP/apk-inspection/js-diagnostic-test.txt"
+      - name: Exercise native sanitizer with Persian and fake key
+        shell: bash
+        run: |
+          set -euo pipefail
+          project="$RUNNER_TEMP/native-policy-test"
+          testdir="$project/src/test/kotlin/com/jarvis/phone"
+          mkdir -p "$testdir" "$project/src/main/kotlin/com/jarvis/phone"
+          printf 'rootProject.name = "native-policy-test"\n' > "$project/settings.gradle.kts"
+          cat > "$project/build.gradle.kts" <<'GRADLE'
+          plugins { kotlin("jvm") version "2.0.21" }
+          repositories { mavenCentral() }
+          dependencies { implementation("org.json:json:20240303"); testImplementation("junit:junit:4.13.2") }
+          GRADLE
+          python3 - "$project/src/main/kotlin/com/jarvis/phone/Policy.kt" <<'PY'
+          import pathlib, sys
+          source = pathlib.Path('jarvis-studio-gui/src-tauri/tauri-plugin-phone/android/src/main/java/EcosystemHealth.kt').read_text()
+          start = source.index('internal object DiagnosticExportPolicy {')
+          end = source.index('internal object EcosystemHealth {', start)
+          policy = source[start:end]
+          pathlib.Path(sys.argv[1]).write_text('package com.jarvis.phone\nimport org.json.JSONArray\nimport org.json.JSONObject\n' + policy)
+          PY
+          cat > "$testdir/DiagnosticPersianAuditTest.kt" <<'TEST'
+          package com.jarvis.phone
+          import org.json.JSONArray
+          import org.json.JSONObject
+          import org.junit.Assert.*
+          import org.junit.Test
+          class DiagnosticPersianAuditTest {
+              @Test fun excludesPersianAndFakeCredential() {
+                  val text = "این گفتگوی آزمایشی خصوصی است"
+                  val key = "gsk_FAKE_TEST_ONLY_1234567890"
+                  val task = JSONObject().put("status", "failed").put("summary", text).put("id", key)
+                      .put("elapsed_ms", 42).put("api_key", key).put("raw_prompt", text)
+                  val src = JSONObject().put("version", 1).put("prompt", text).put("api_key", key)
+                      .put("versions", JSONObject().put("android", "3.1.0").put("windows", key))
+                      .put("categories", JSONArray().put("permission").put(text).put(key))
+                      .put("tasks", JSONArray().put(task))
+                  val out = DiagnosticExportPolicy.sanitize(src.toString())
+                  assertFalse(out.contains(text))
+                  assertFalse(out.contains(key))
+                  assertTrue(out.contains("task-1"))
+                  assertEquals(42, JSONObject(out).getJSONArray("tasks").getJSONObject(0).getInt("elapsed_ms"))
+              }
+          }
+          TEST
+          bash jarvis-studio-gui/src-tauri/gen/android/gradlew -p "$project" test --tests com.jarvis.phone.DiagnosticPersianAuditTest 2>&1 | tee "$RUNNER_TEMP/apk-inspection/native-diagnostic-test.txt"
+      - name: Upload inspection reports (no APK or keystore)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: voice-trial-apk-inspection
+          path: ${{ runner.temp }}/apk-inspection/
+          if-no-files-found: warn
+          retention-days: 14

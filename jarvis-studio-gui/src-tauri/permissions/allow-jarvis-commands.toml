@@ -1,0 +1,4 @@
+[[permission]]
+identifier = "allow-jarvis-commands"
+description = "NEX backend coordination commands"
+commands.allow = ["get_ws_token"]

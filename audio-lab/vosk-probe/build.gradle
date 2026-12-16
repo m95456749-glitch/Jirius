@@ -1,0 +1,48 @@
+plugins { id 'com.android.application' }
+
+// Offline-only diagnostic. Supply inspected libraries manually; never download here.
+def voskAar = file('libs/vosk.aar')
+def jnaAar = file('libs/jna.aar')
+def jnaJar = file('libs/jna.jar')
+
+android {
+    namespace 'org.arvo.voskprobe'
+    compileSdk 36
+    defaultConfig {
+        applicationId 'org.arvo.voskprobe'
+        minSdk 24
+        targetSdk 35
+        versionCode 1
+        versionName '0.1-offline-vosk-probe'
+        ndk { abiFilters 'arm64-v8a' }
+    }
+    buildTypes {
+        debug { debuggable true }
+        release { minifyEnabled false }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    implementation files(voskAar)
+    if (jnaAar.exists()) implementation files(jnaAar)
+    else implementation files(jnaJar)
+}
+
+tasks.register('verifyLocalVoskLibraries') {
+    doLast {
+        if (!voskAar.isFile()) throw new GradleException('Supply inspected libs/vosk.aar locally; no download is performed.')
+        if (jnaAar.isFile() == jnaJar.isFile()) throw new GradleException('Supply exactly one inspected libs/jna.aar or libs/jna.jar.')
+        def archive = new java.util.zip.ZipFile(voskAar)
+        try {
+            if (archive.getEntry('jni/arm64-v8a/libvosk.so') == null)
+                throw new GradleException('Vosk AAR lacks jni/arm64-v8a/libvosk.so')
+        } finally { archive.close() }
+    }
+}
+tasks.configureEach { task ->
+    if (task.name == 'preBuild') task.dependsOn('verifyLocalVoskLibraries')
+}

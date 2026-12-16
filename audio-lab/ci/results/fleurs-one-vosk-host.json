@@ -1,0 +1,33 @@
+{
+  "engine": "vosk",
+  "scope": "host only; no Android or listening evaluation",
+  "normalization": "NFKC/lowercase, Arabic marks removed, Arabic yeh/kaf, ZWNJ as space, punctuation removed; numbers and spelling unchanged; CER excludes spaces",
+  "load_seconds": 0.5415950460001113,
+  "peak_rss_kib_linux": 258180,
+  "summary": {
+    "samples": 1,
+    "word_errors": 4,
+    "reference_words": 15,
+    "char_errors": 4,
+    "reference_chars": 63,
+    "wer": 0.26666666666666666,
+    "cer": 0.06349206349206349,
+    "audio_seconds": 9.54,
+    "decode_seconds": 0.8679750920000515,
+    "real_time_factor": 0.090982714046127
+  },
+  "results": [
+    {
+      "id": "fleurs-fa-ir-validation-10049006222377318397",
+      "wav_sha256": "f5236b79e3049b624b3b604a7aecc8628a18aee32d9bb9300de37ed4d4c188cb",
+      "reference": "بزرگترین مسابقه سال در ماه دسامبر در زمین‌های چوگان «لاس کانیتاس» اتفاق می‌افتد.",
+      "hypothesis": "بزرگترین مسابقه سال در ماه دسامبر در زمین‌های چوگان لاس کنی گاس اتفاق بیفتد",
+      "audio_seconds": 9.54,
+      "decode_seconds": 0.8679750920000515,
+      "word_errors": 4,
+      "reference_words": 15,
+      "char_errors": 4,
+      "reference_chars": 63
+    }
+  ]
+}
