@@ -1786,7 +1786,7 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
     }
 
     override fun onDestroy() {
-        activity.runOnUiThread { nativeSpeech.destroy() }
+        activity.runOnUiThread { pendingNativeSpeechId = null; nativeSpeech.destroy() }
         AppUpdates.listener = null
         voicePluginDestroyed = true
         edgeTtsConsentGranted = false
@@ -1837,6 +1837,7 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
      * error anywhere. Now a failing section just omits its fields; the rest of
      * the panel still updates.
      */
+    private var pendingNativeSpeechId: String? = null
     private val nativeSpeech by lazy {
         NativeSpeechSession(activity.applicationContext) { trigger("native-speech-partial", it) }
     }
@@ -1859,8 +1860,13 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
                         require(args.audio.length <= 2_700_000)
                         android.util.Base64.decode(args.audio, android.util.Base64.DEFAULT)
                     } else null
+                    NativeSpeechPolicy.validateId(args.id)
+                    check(pendingNativeSpeechId == null) { "Native microphone handoff already pending" }
+                    pendingNativeSpeechId = args.id
                     WakeWordService.setCaptureActive(true) {
                         try {
+                            check(pendingNativeSpeechId == args.id) { "Native microphone handoff cancelled" }
+                            pendingNativeSpeechId = null
                             check(!voicePluginDestroyed) { "Voice plugin closed" }
                             check(secureSecrets.get("cloudAudioConsentAndroid") == "audio-transcription-v1") { "اجازهٔ Android لغو شد." }
                             nativeSpeech.start(args.id, args.language, pcm)
@@ -1871,7 +1877,10 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
                     return@runOnUiThread
                 } else when (args.action) {
                     "stop" -> nativeSpeech.stop(args.id)
-                    "cancel" -> nativeSpeech.cancel(args.id)
+                    "cancel" -> {
+                        if (pendingNativeSpeechId == args.id) pendingNativeSpeechId = null
+                        nativeSpeech.cancel(args.id)
+                    }
                     "poll" -> Unit
                     else -> error("Unknown native speech action")
                 }
@@ -2028,7 +2037,7 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
     fun configSecretSet(invoke: Invoke) {
         val args = invoke.parseArgs(ConfigSecretSetArgs::class.java)
         if (args.name.trim() in setOf("cloudAudioProvider", "cloudAudioConsentAndroid"))
-            activity.runOnUiThread { nativeSpeech.destroy() }
+            activity.runOnUiThread { pendingNativeSpeechId = null; nativeSpeech.destroy() }
         val isEdgeConsent = args.name.trim() == EDGE_TTS_CONSENT_NAME
         if (isEdgeConsent) beginEdgeTtsConsentChange()
         autonomyScope.launch {
@@ -2117,7 +2126,7 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
     fun configSecretDelete(invoke: Invoke) {
         val args = invoke.parseArgs(ConfigSecretNameArgs::class.java)
         if (args.name.trim() in setOf("cloudAudioProvider", "cloudAudioConsentAndroid"))
-            activity.runOnUiThread { nativeSpeech.destroy() }
+            activity.runOnUiThread { pendingNativeSpeechId = null; nativeSpeech.destroy() }
         val isEdgeConsent = args.name.trim() == EDGE_TTS_CONSENT_NAME
         if (isEdgeConsent) beginEdgeTtsConsentChange()
         autonomyScope.launch {
