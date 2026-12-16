@@ -32,12 +32,17 @@ def verify(apk=None, apksigner=None):
         tool = str(apksigner) if apksigner else shutil.which('apksigner')
         if not tool:
             raise ValueError('Supply --apksigner or put Android apksigner on PATH')
-        result = subprocess.run([tool, 'verify', '--verbose', '--print-certs', str(apk)],
+        result = subprocess.run([tool, 'verify', '--verbose', '--print-certs', '--min-sdk-version', '23', str(apk)],
                                 check=True, capture_output=True, text=True)
         digests = re.findall(r'^Signer #\d+ certificate SHA-256 digest:\s*([a-fA-F0-9:]+)\s*$',
                              result.stdout, re.MULTILINE)
         if len(digests) != 1 or digests[0].replace(':', '').lower() != expected:
             raise ValueError(f'APK is not signed exclusively with the pinned NEX certificate: expected={expected}, found={digests}, output={result.stdout}')
+        # Include API 23 in verification solely to exercise JAR/v1 as well as v2;
+        # the application's actual supported minSdk remains 24.
+        for scheme in ('v1', 'v2'):
+            if not re.search(r'^Verified using ' + scheme + r' scheme[^\r\n]*:\s*true\s*$', result.stdout, re.MULTILINE):
+                raise ValueError('APK signature scheme ' + scheme + ' is missing or not verified')
     print('PASS: persistent NEX certificate SHA-256 ' + expected)
 
 

@@ -21,8 +21,12 @@ android {
         applicationId = "com.arvo.app"
         minSdk = 24
         targetSdk = 36
-        versionCode = tauriProperties.getProperty("tauri.android.versionCode", "1").toInt()
-        versionName = tauriProperties.getProperty("tauri.android.versionName", "1.0")
+        versionCode = tauriProperties.getProperty("tauri.android.versionCode", "3010003").toInt()
+        versionName = tauriProperties.getProperty("tauri.android.versionName", "3.1.1")
+        // Fail closed on stale generated properties instead of silently shipping a downgrade.
+        require(versionCode == 3010003 && versionName == "3.1.1") {
+            "Android version differs from release 3.1.1 (3010003); regenerate Tauri properties"
+        }
     }
     // Intentionally PUBLIC community-build key, versioned so clean CI runners and
     // local debug/release builds share an identity. Not a production trust boundary.
@@ -30,12 +34,23 @@ android {
     val stableKeystore = rootProject.file("signing/nex-stable-debug.keystore")
     require(stableKeystore.isFile) { "Versioned NEX signing key is missing; refusing a different signing identity" }
     signingConfigs {
+        create("release") {
+            storeFile = stableKeystore
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+            storeType = "JKS"
+            enableV1Signing = true
+            enableV2Signing = true
+        }
         getByName("debug") {
             storeFile = stableKeystore
             storePassword = "android"
             keyAlias = "androiddebugkey"
             keyPassword = "android"
             storeType = "JKS"
+            enableV1Signing = true
+            enableV2Signing = true
         }
     }
     buildTypes {
@@ -65,7 +80,7 @@ android {
                     .plus(getDefaultProguardFile("proguard-android-optimize.txt"))
                     .toList().toTypedArray()
             )
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName("release")
         }
     }
     kotlinOptions {

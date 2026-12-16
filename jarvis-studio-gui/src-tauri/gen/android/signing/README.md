@@ -13,7 +13,13 @@ protected external signing infrastructure, never in source control.
 - RSA 3072 / SHA256withRSA, certificate validity: 36,500 days from creation
 - Certificate SHA-256: `certificate.sha256` (also checked against every CI APK)
 
-The app Gradle configuration uses this exact file for **both debug and release**.
+The app Gradle configuration uses this exact file for **both debug and release**,
+with an explicit named `release` signing configuration. The historical `-debug`
+filename is retained deliberately: it is the existing permanent key, not a key
+created by the runner. Do not replace it with a freshly generated
+`nex-stable.keystore` just to change its name. Both signing configurations explicitly
+enable APK v1 and v2. The verifier fails if either scheme or the pinned certificate
+is missing from the delivered APK.
 It ignores machine-local debug keys, old `keystore.properties`, and signing
 secrets, deliberately preventing per-runner or per-build-type identity changes.
 Do not regenerate, replace or delete this file. Back up the file and its pinned

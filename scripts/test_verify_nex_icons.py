@@ -3,6 +3,7 @@
 import contextlib
 import importlib.util
 import io
+import json
 from pathlib import Path
 import runpy
 import tempfile
@@ -40,7 +41,8 @@ class CompiledIconVerifierTest(unittest.TestCase):
 
             def aapt(args, **kwargs):
                 if "badging" in args:
-                    return f"package: name='com.arvo.app' versionCode='3010002'\napplication: label='{label}'\n"
+                    code = json.loads((ROOT / 'jarvis-studio-gui/src-tauri/tauri.conf.json').read_text())['bundle']['android']['versionCode']
+                    return f"package: name='com.arvo.app' versionCode='{code}'\napplication: label='{label}'\n"
                 if "resources" in args:
                     return "\n".join(f"spec resource {rid} com.arvo.app:mipmap/{name}:" for name, rid in ids.items())
                 if "AndroidManifest.xml" in args:

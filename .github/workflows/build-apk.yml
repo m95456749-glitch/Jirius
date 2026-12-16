@@ -139,6 +139,11 @@ jobs:
           analyzer=$(find "$ANDROID_HOME/cmdline-tools" -path '*/bin/apkanalyzer' | sort -V | tail -n 1)
           test -x "$analyzer"
           test "$("$analyzer" manifest application-id "$apk")" = 'com.arvo.app'
+          expected_name=$(node -p "require('./jarvis-studio-gui/src-tauri/tauri.conf.json').version")
+          expected_code=$(node -p "require('./jarvis-studio-gui/src-tauri/tauri.conf.json').bundle.android.versionCode")
+          test "$("$analyzer" manifest version-name "$apk")" = "$expected_name"
+          test "$("$analyzer" manifest version-code "$apk")" = "$expected_code"
+          printf 'versionName=%s\nversionCode=%s\n' "$expected_name" "$expected_code" > "$RUNNER_TEMP/arvo-build-report/apk-version.txt"
           unzip -Z1 "$apk" > "$RUNNER_TEMP/arvo-build-report/apk-contents.txt"
           for entry in assets/tts-fa/model.onnx assets/tts-fa/tokens.txt assets/tts-fa/VERSION assets/tts-fa/espeak-ng-data/fa_dict assets/tts-fa/espeak-ng-data/lang/ira/fa lib/arm64-v8a/libsherpa-onnx-jni.so; do
             grep -Fx "$entry" "$RUNNER_TEMP/arvo-build-report/apk-contents.txt"
@@ -202,10 +207,16 @@ jobs:
           set -euo pipefail
           tag="nex-arm64-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
           delivery="$RUNNER_TEMP/nex-delivery"
+          version=$(node -p "require('./jarvis-studio-gui/src-tauri/tauri.conf.json').version")
+          code=$(node -p "require('./jarvis-studio-gui/src-tauri/tauri.conf.json').bundle.android.versionCode")
+          named_apk="NEX-${version}-build${code}-arm64-release.apk"
+          cp "$delivery/NEX-arm64-release.apk" "$delivery/$named_apk"
+          cmp "$delivery/NEX-arm64-release.apk" "$delivery/$named_apk"
+          (cd "$delivery" && sha256sum "$named_apk" >> SHA256SUMS.txt)
           gh release create "$tag" --target "$GITHUB_SHA" --prerelease --latest=false \
-            --title "NEX ARM64 — ${GITHUB_SHA:0:12}" \
-            --notes "Signed ARM64 APK. ZIP32 contains only NEX-arm64-release.apk at its root. CRC, unzip -t, byte equality, zipalign and permanent signing identity verified. Source: $GITHUB_SHA" \
-            "$delivery/NEX-arm64-release.apk" "$delivery/NEX-arm64-release.zip" "$delivery/SHA256SUMS.txt"
+            --title "NEX ${version} (${code}) ARM64 — ${GITHUB_SHA:0:12}" \
+            --notes "NEX ${version}, Android versionCode ${code}. Signed with the unchanged permanent certificate; v1 and v2 cryptographically verified. Versioned APK is byte-identical to NEX-arm64-release.apk. ZIP32 contains only NEX-arm64-release.apk at its root. CRC, unzip -t and zipalign verified. Source: $GITHUB_SHA" \
+            "$delivery/$named_apk" "$delivery/NEX-arm64-release.apk" "$delivery/NEX-arm64-release.zip" "$delivery/SHA256SUMS.txt"
           echo "### Android-compatible direct downloads" >> "$GITHUB_STEP_SUMMARY"
           echo "https://github.com/$GITHUB_REPOSITORY/releases/tag/$tag" >> "$GITHUB_STEP_SUMMARY"
       - name: Upload build diagnostics
