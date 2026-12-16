@@ -238,28 +238,28 @@ export const FROM_WHATSAPP_TOOLS: ReadonlySet<string> = new Set([
 export const TOOL_GROUPS = {
   files: {
     blurb: "files and the clipboard: read a file, list a folder, open a saved file",
-    cue: /\b(files?|folders?|director(?:y|ies)|documents?|downloads|clipboard|copied|paste|saved|read (?:the|my|this|that))\b/i,
+    cue: /\b(files?|folders?|director(?:y|ies)|documents?|downloads|clipboard|copied|paste|saved|read (?:the|my|this|that))\b|(?<![\p{L}])فایل|فولدر|پوشه|پوشه‌ها|کلیپ\s*بورد|دانلود|ذخیره\s*شده|باز\s*کن.*(?:فایل|پوشه)/iu,
   },
   places: {
     blurb: "nearby places, directions and distances, pinning the user's location",
-    cue: /\b(near(?:by|est)?|closest|around here|directions?|how far|distance|route|restaurants?|caf[eé]s?|coffee|bakery|pharmacy|atm|hotels?|petrol|fuel|mall|airport|station|where am i|my location|i'?m (?:in|at|near)|i am (?:in|at|near)|pin)\b/i,
+    cue: /\b(near(?:by|est)?|closest|around here|directions?|how far|distance|route|restaurants?|caf[eé]s?|coffee|bakery|pharmacy|atm|hotels?|petrol|fuel|mall|airport|station|where am i|my location|i'?m (?:in|at|near)|i am (?:in|at|near)|pin)\b|نزدیک(?:‌ترین|ترین)?|اطراف|مسیر|فاصله|چند\s*کیلومتر|رستوران|کافه|قهوه|نانوایی|داروخانه|هتل|پمپ\s*بنزین|فرودگاه|ایستگاه|پارکینگ|آدرس|موقعیت\s*من|کجای\s*شهر/iu,
   },
   media: {
     blurb: "screenshots, QR codes, generating images",
-    cue: /\b(record(?:ing)?|screenshot|screen ?shot|qr|image|picture|draw(?:ing)?|logo|wallpaper|illustration|generate)\b/i,
+    cue: /\b(record(?:ing)?|screenshot|screen ?shot|qr|image|picture|draw(?:ing)?|logo|wallpaper|illustration|generate)\b|اسکرین\s*شات|عکس\s*بگیر|ضبط\s*(?:کن|صدا)|بارکد|کیو\s*آر|تصویر|نقاشی|(?<![\p{L}])طرح(?![\p{L}])|لوگو|والپیپر|(?:عکس|تصویر|نقاشی|طرح|لوگو|پوستر)[^.!؟?\n]{0,40}(?:بساز|بکش|بسازه)|تولید\s*کن/iu,
   },
   planner: {
     blurb: "the agenda, routines, playbooks, and listing or cancelling alarms and timers",
-    cue: /\b(schedule|agenda|calendar|meeting|appointment|routines?|playbooks?|every (?:day|morning|evening|night|week|weekday)|each (?:day|morning)|daily|weekdays?|weekends?|teach|recipe|alarms|timers|cancel|delete|dismiss|snooze|(?:stop|end|turn off|silence) (?:the |my |that )?(?:timer|alarm)|time left|how long left|(?:am i|are we) (?:free|busy)|what do i have|(?:get|come|arrive|i'?m) home|whenever i)\b/i,
+    cue: /\b(schedule|agenda|calendar|meeting|appointment|routines?|playbooks?|every (?:day|morning|evening|night|week|weekday)|each (?:day|morning)|daily|weekdays?|weekends?|teach|recipe|alarms|timers|cancel|delete|dismiss|snooze|(?:stop|end|turn off|silence) (?:the |my |that )?(?:timer|alarm)|time left|how long left|(?:am i|are we) (?:free|busy)|what do i have|(?:get|come|arrive|i'?m) home|whenever i)\b|برنامه(?:[\s\u200c]+ریزی|[\u200c]*م(?![\p{L}]))|تقویم|جلسه|ملاقات|(?<![\p{L}])قرار(?![\p{L}])|روتین|هر\s*روز|هر\s*هفته|هر\s*شب|آلارم|زنگ\s*ساعت|تایمر|زمان\s*سنج|لغو\s*کن|حذف\s*کن|بی\s*خیال|تعویق|چقدر\s*(?:زمان|مونده)|چند\s*دقیقه\s*مونده|وقتم\s*خالیه|چه\s*کارهایی\s*دارم|یادآوری\s*روتین/iu,
   },
   hud: {
     blurb: "NEX's own screen: theme, background, panels, opening its views, clearing the chat",
-    cue: /\b(theme|colou?r|background|panels?|hud|layout|density|compact|interface|clear|reset|minimi[sz]e|expand|collapse|settings|memory|customi[sz]e|conversation mode|mute|unmute|new chat)\b/i,
+    cue: /\b(theme|colou?r|background|panels?|hud|layout|density|compact|interface|clear|reset|minimi[sz]e|expand|collapse|settings|memory|customi[sz]e|conversation mode|mute|unmute|new chat)\b|پوسته|رنگ\s*(?:بک\s*گراند|صفحه)|تم\s*(?:تیره|روشن)|تنظیمات|پنل|صفحه\s*اصلی|حافظه|شخصی\s*سازی|چت\s*جدید|گفتگوی\s*جدید|بی\s*صدا|صدا\s*روشن|حالت\s*مکالمه/iu,
   },
   create: {
     blurb:
       "making a web page that runs (an app, game, calculator), a document or code, to open and share",
-    cue: /\b(apps?|web ?pages?|websites?|html|css|javascript|code|scripts?|programs?|games?|calculators?|quiz(?:zes)?|documents?|docs?|essays?|reports?|letters?|notes|study (?:sheet|guide)|cheat ?sheet|artifacts?|python|java|c\+\+)\b/i,
+    cue: /\b(apps?|web ?pages?|websites?|html|css|javascript|code|scripts?|programs?|games?|calculators?|quiz(?:zes)?|documents?|docs?|essays?|reports?|letters?|notes|study (?:sheet|guide)|cheat ?sheet|artifacts?|python|java|c\+\+)\b|برنامه[\s\u200c]*نویسی|برنامه[\s\u200c]*(?:بساز|بنویس|درست[\s\u200c]*کن)|اپ[\s\u200c]*(?:بساز|بنویس)|سایت|وب[\s\u200c]*(?:سایت|پیج)|(?<![\p{L}])کد(?![\p{L}])|اسکریپت|بازی[\s\u200c]*(?:بساز|بسازید|درست[\s\u200c]*کن|طراحی[\s\u200c]*کن|بزن)|ماشین[\s\u200c]*حساب|مستند|مقاله|(?<![\p{L}])نامه(?![\p{L}])|یادداشت|جزوه/iu,
   },
   // Never preloaded by the request's words, only by load_tools: the user wants the
   // editor's tools offered when NEX asks for them, not resent on every turn.
@@ -270,11 +270,11 @@ export const TOOL_GROUPS = {
   },
   web: {
     blurb: "reading a web page's text (research: the sources a search found)",
-    cue: /\b(research|deep[- ]dive|investigate|look into|sources?|articles?|read (?:the |this |that )?(?:page|site|link|website)|https?:\/\/)/i,
+    cue: /\b(research|deep[- ]dive|investigate|look into|sources?|articles?|read (?:the |this |that )?(?:page|site|link|website)|https?:\/\/)|تحقیق|پژوهش|منبع|منابع|مقاله\s*ای|صفحه\s*(?:وب|اینترنت)|لینک/iu,
   },
   system: {
     blurb: "news headlines, the time or date, forgetting a remembered fact",
-    cue: /\b(news|headlines|time|date|what day|forget)\b/i,
+    cue: /\b(news|headlines|time|date|what day|forget)\b|اخبار|تیتر(?:\s*خبر)?|چه\s*خبر(?:ی|ها)?|خبر\s*(?:تازه|جدید)|ساعت\s*چند(?:ه| است|ه؟)?|تاریخ\s*(?:امروز|چند)|چند\s*شنبه|چه\s*روز(?:ی|یه)|فراموش\s*کن|به\s*خاطر\s*ندار/iu,
   },
 } satisfies Record<string, { blurb: string; cue: RegExp }>;
 

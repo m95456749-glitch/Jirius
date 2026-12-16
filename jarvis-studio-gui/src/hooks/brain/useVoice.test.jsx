@@ -533,6 +533,21 @@ describe("visible wake continuation", () => {
     expect(mic.starts).toBe(0);
     expect(voice.continuousVoice).toBe(false);
   });
+  it("opens the Android recognizer for a native wake handoff on a hidden WebView, with no tap", async () => {
+    document.visibilityState = "hidden";
+    await act(async () => wake.onNativeWake());
+    expect(mic.starts).toBe(1);
+    expect(mic.native).toBe(true);
+    expect(voice.continuousVoice).toBe(true);
+    await act(async () => voice.stopContinuousVoice());
+    document.visibilityState = "visible";
+  });
+  it("still refuses an ordinary foreground start while the WebView is hidden", async () => {
+    document.visibilityState = "hidden";
+    await act(async () => { expect(await voice.startContinuousVoice()).toBe(false); });
+    expect(mic.starts).toBe(0);
+    document.visibilityState = "visible";
+  });
   it("accepts the standalone Persian farewell فعلاً", async () => {
     await act(async () => voice.startContinuousVoice());
     heard = "فعلاً";

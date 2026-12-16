@@ -10,7 +10,7 @@
  * The old Whisper-in-a-loop hack (record 3.5s → API → regex → repeat) is gone.
  */
 
-import { invoke } from "@tauri-apps/api/core";
+import { addPluginListener, invoke } from "@tauri-apps/api/core";
 import { transcribe, isNoiseTranscript } from "./stt";
 import { inTauri } from "../tools/httpClient";
 import { base64ToBytes } from "../tools/base64";
@@ -171,6 +171,11 @@ export class WakeWordListener {
   private lastStartError = "";
   /** A pending native detection can predate this WebView's first baseline poll. */
   private pendingHandledSeq = -1;
+  /** Best-effort "janam finished" event subscription (see attachWakeEntryListener). */
+  private wakeEntryUnlisten: { unregister(): Promise<void> } | null = null;
+  private wakeEntryAttaching = false;
+  /** A wake-entry signal arrived mid-poll: poll once more as soon as the reply lands. */
+  private wakeEntryQueued = false;
 
   constructor(private opts: WakeWordOpts) {}
 
@@ -204,6 +209,11 @@ export class WakeWordListener {
       clearTimeout(this.pollTimer);
       this.pollTimer = undefined;
     }
+    this.wakeEntryQueued = false;
+    if (this.wakeEntryUnlisten) {
+      void this.wakeEntryUnlisten.unregister().catch(() => {});
+      this.wakeEntryUnlisten = null;
+    }
     if (this.onVisible && typeof document !== "undefined") {
       document.removeEventListener("visibilitychange", this.onVisible);
       this.onVisible = undefined;
@@ -227,6 +237,7 @@ export class WakeWordListener {
     // Automatic recovery below always passes resetUserStop: false.
     void this.requestNativeStart(true);
     this.schedulePoll();
+    void this.attachWakeEntryListener();
 
     // Coming back to the foreground is the moment a resume is most likely to be
     // both needed and permitted (Android refuses a microphone foreground-service
@@ -242,6 +253,41 @@ export class WakeWordListener {
       };
       document.addEventListener("visibilitychange", this.onVisible);
     }
+  }
+
+  /**
+   * Native fires "wake-entry" on the plugin channel the moment the janam acknowledgement
+   * finishes (PhonePlugin.kt -> WakeWordService.onDetected -> announce). That channel can
+   * drop during WebView startup reloads (CLAUDE.md rule 4), so it is only an accelerator:
+   * the scheduled poll stays the source of truth and every handoff is still delivered
+   * through pollOnce() with its seq/pending dedupe. What it buys is that a wake on a
+   * locked screen starts the native recognizer at once instead of waiting for the poll
+   * timer (which Android may throttle while the WebView is hidden).
+   */
+  private async attachWakeEntryListener(): Promise<void> {
+    if (!this.on || this.wakeEntryUnlisten || this.wakeEntryAttaching) return;
+    this.wakeEntryAttaching = true;
+    try {
+      const listener = await addPluginListener("phone", "wake-entry", () => {
+        void this.notifyWakeEntry();
+      });
+      if (this.on) this.wakeEntryUnlisten = listener;
+      else void listener.unregister().catch(() => {});
+    } catch {
+      /* the poll still delivers every handoff */
+    } finally {
+      this.wakeEntryAttaching = false;
+    }
+  }
+
+  /** Deliver the native wake handoff immediately instead of waiting for the poll timer. */
+  notifyWakeEntry(): Promise<void> | void {
+    if (!this.on) return;
+    if (this.pollingSince && Date.now() - this.pollingSince < POLL_STUCK_MS) {
+      this.wakeEntryQueued = true;
+      return;
+    }
+    return this.poll();
   }
 
   /** Start the native service once, with bounded exponential recovery on failure. */
@@ -335,6 +381,12 @@ export class WakeWordListener {
       await this.pollOnce();
     } finally {
       this.pollingSince = 0;
+      // A wake-entry signal that landed while this poll was in flight must not wait for
+      // the next timer tick: run one more poll right away.
+      if (this.wakeEntryQueued && this.on) {
+        this.wakeEntryQueued = false;
+        void this.poll();
+      }
     }
   }
 
@@ -381,7 +433,12 @@ export class WakeWordListener {
       return;
     }
     if (st.nativeHandoff && st.pending && seq > 0 && this.pendingHandledSeq !== seq) {
-      if (this.nativeWakeInFlight || (typeof document !== "undefined" && document.visibilityState === "hidden")) return;
+      // A native wake handoff is delivered even while the WebView is hidden (screen off
+      // or locked): the microphone foreground service already owns the wake, and refusing
+      // here stranded the handoff until the user touched the device. The native-wake path
+      // in useVoice.js opens the Android recognizer without a visible page; the older clip
+      // path (onWake below) keeps its own foreground policy.
+      if (this.nativeWakeInFlight) return;
       this.notListeningStreak = 0;
       if (!this.opts.onNativeWake) return;
       this.nativeWakeInFlight = true;

@@ -12,7 +12,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const invokeMock = vi.fn();
-vi.mock("@tauri-apps/api/core", () => ({ invoke: (...a: unknown[]) => invokeMock(...a) }));
+const listenerMock = vi.hoisted(() => ({
+  add: vi.fn(),
+  handlers: [] as Array<(payload?: unknown) => void>,
+  unregister: vi.fn(async () => {}),
+}));
+vi.mock("@tauri-apps/api/core", () => ({
+  invoke: (...a: unknown[]) => invokeMock(...a),
+  addPluginListener: (...a: unknown[]) => listenerMock.add(...a),
+}));
 vi.mock("../tools/httpClient", () => ({ inTauri: () => true, platformFetch: () => fetch }));
 vi.mock("./stt", () => ({
   transcribe: vi.fn(async () => "set a timer"),
@@ -60,6 +68,13 @@ function makeListener() {
 
 beforeEach(() => {
   invokeMock.mockReset();
+  listenerMock.handlers.length = 0;
+  listenerMock.unregister.mockClear();
+  listenerMock.add.mockReset();
+  listenerMock.add.mockImplementation(async (_plugin: string, _event: string, handler: (payload?: unknown) => void) => {
+    listenerMock.handlers.push(handler);
+    return { unregister: listenerMock.unregister };
+  });
   invokeMock.mockImplementation(async (command: string) =>
     command === "plugin:phone|start_wake_word"
       ? { ok: true, summary: "listening" }
@@ -500,4 +515,85 @@ it("does not consume a cold wake while the foreground conversation is not ready"
   invokeMock.mockResolvedValue({ seq: 201, pending: true, pausedForSpeech: true, nativeHandoff: true });
   await pollOf(listener)(); await pollOf(listener)(); await pollOf(listener)();
   expect(onNativeWake).toHaveBeenCalledTimes(2);
+});
+
+
+
+describe("direct wake-entry signal (no polling wait, no touch)", () => {
+  /** Drive the listener's private boot + wake-entry subscription deterministically. */
+  async function booted(onNativeWake = vi.fn(async () => true)) {
+    const l = new WakeWordListener({ isBusy: () => false, onNativeWake, onCommand: vi.fn() });
+    (l as unknown as { on: boolean }).on = true;
+    (l as unknown as { boot: () => void }).boot();
+    // Let the async listener registration settle.
+    for (let i = 0; i < 10; i += 1) await Promise.resolve();
+    return { l, onNativeWake };
+  }
+  const stop = (l: WakeWordListener) => {
+    l.stop();
+    invokeMock.mockResolvedValue({ seq: 0, listening: true });
+  };
+
+  it("subscribes to the phone plugin's wake-entry event and polls immediately when it fires", async () => {
+    const { l, onNativeWake } = await booted();
+    expect(listenerMock.add).toHaveBeenCalledWith("phone", "wake-entry", expect.any(Function));
+    expect(listenerMock.handlers).toHaveLength(1);
+
+    // The native janam completion published a durable handoff; never wait for the timer.
+    invokeMock.mockImplementation(async (command: string) =>
+      command === "plugin:phone|start_wake_word" ? { ok: true, summary: "listening" }
+        : { seq: 77, pending: true, pausedForSpeech: true, nativeHandoff: true, listening: false },
+    );
+    const polls = invokeMock.mock.calls.filter(([c]) => c === "plugin:phone|poll_wake_word").length;
+    listenerMock.handlers[0]!();
+    await vi.waitFor(() => expect(onNativeWake).toHaveBeenCalledTimes(1));
+    expect(invokeMock.mock.calls.filter(([c]) => c === "plugin:phone|poll_wake_word").length).toBeGreaterThan(polls);
+    expect((l as unknown as { lastSeq: number }).lastSeq).toBe(77);
+    stop(l);
+  });
+
+  it("queues one more poll when the signal lands while a poll is already in flight", async () => {
+    const { l, onNativeWake } = await booted();
+    let finishFirst!: (v: unknown) => void;
+    let polls = 0;
+    invokeMock.mockImplementation((command: string) => {
+      if (command === "plugin:phone|start_wake_word") return Promise.resolve({ ok: true, summary: "listening" });
+      polls += 1;
+      if (polls === 1) return new Promise((resolve) => { finishFirst = resolve; });
+      return Promise.resolve({ seq: 8, pending: true, pausedForSpeech: true, nativeHandoff: true, listening: false });
+    });
+    const priv = l as unknown as { poll: () => Promise<void> };
+    const first = priv.poll(); // one poll is now outstanding
+    listenerMock.handlers[0]!(); // the wake-entry event arrives mid-poll
+    await Promise.resolve();
+    expect((l as unknown as { wakeEntryQueued: boolean }).wakeEntryQueued).toBe(true);
+    finishFirst({ seq: 7, pending: false, listening: true });
+    await first;
+    await vi.waitFor(() => expect(onNativeWake).toHaveBeenCalledTimes(1));
+    expect(polls).toBe(2);
+    expect((l as unknown as { lastSeq: number }).lastSeq).toBe(8);
+    stop(l);
+  });
+
+  it("starts the native wake handoff even while the WebView is hidden (lock screen)", async () => {
+    const { l, onNativeWake } = await booted();
+    vi.stubGlobal("document", { visibilityState: "hidden" });
+    try {
+      invokeMock.mockResolvedValue({ seq: 101, pending: true, pausedForSpeech: true, nativeHandoff: true, listening: false });
+      await pollOf(l)();
+      await pollOf(l)();
+      expect(onNativeWake).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.unstubAllGlobals();
+      stop(l);
+    }
+  });
+
+  it("does not subscribe after the listener is stopped", async () => {
+    const l = new WakeWordListener({ isBusy: () => false, onNativeWake: vi.fn(async () => true), onCommand: vi.fn() });
+    l.stop();
+    (l as unknown as { attachWakeEntryListener: () => Promise<void> }).attachWakeEntryListener();
+    for (let i = 0; i < 10; i += 1) await Promise.resolve();
+    expect(listenerMock.add).not.toHaveBeenCalled();
+  });
 });

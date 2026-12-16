@@ -1532,9 +1532,28 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
         // (no hasListener gate — a stale/dead channel just no-ops) so a mis-reported
         // hasListener can't silently swallow the wake. Set BEFORE launch() since
         // startForegroundService() returns before the first detection can race in.
+        //
+        // A detection ALSO goes out on "wake-entry": the JS wake listener
+        // (brain/platform/wakeword.ts -> addPluginListener("phone", "wake-entry")) reacts by
+        // polling the durable handoff at once instead of waiting for its next timer tick,
+        // which Android may throttle while the WebView is hidden — so a wake on the lock
+        // screen opens the Android recognizer without a tap. The event is only an
+        // accelerator: poll_wake_word stays the source of truth (CLAUDE.md rule 4), so a
+        // dropped channel loses nothing. "wake-detected" is kept for older callers.
         WakeWordService.onDetected = {
-            android.util.Log.i("JarvisWW", "wake-detected → JS (hasListener=${hasListener("wake-detected")})")
+            android.util.Log.i(
+                "JarvisWW",
+                "wake-detected → JS (hasListener=${hasListener("wake-detected")}, wake-entry=${hasListener("wake-entry")})",
+            )
             trigger("wake-detected", JSObject())
+            // WakeWordService already called AssistInbox.surfaceForWake and publishWakeEntry
+            // before this callback; MainActivity.takeWakeAndLightScreen brings the task up
+            // and holds a bounded KEEP_SCREEN_ON lease for the entry.
+            try {
+                trigger("wake-entry", JSObject())
+            } catch (e: RuntimeException) {
+                android.util.Log.w("JarvisWW", "wake-entry trigger failed: ${e.message}")
+            }
         }
 
         if (WakeWordService.isListening) {
@@ -1809,6 +1828,7 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
     }
 
     override fun onDestroy() {
+        WakeWordService.onDetected = null
         val releaseDetachedCapture = WakeWordService.detachedClientCleanup()
         activity.runOnUiThread { pendingNativeSpeechId = null; nativeSpeech.destroy() }
         AppUpdates.listener = null

@@ -592,7 +592,11 @@ export function useVoice({
 
   const startContinuousVoice = useCallback(async (nativeWake = false) => {
     if (continuousRef.current || busyRef.current || listeningRef.current || listenStartingRef.current) return false;
-    if (typeof document !== "undefined" && document.visibilityState === "hidden") return false;
+    // A native wake handoff must open the recognizer even while the WebView is hidden
+    // (screen off or locked): the microphone foreground service already heard the wake
+    // and the native recognizer needs no visible page. Other (tap / assistant) starts
+    // still require a visible page.
+    if (!nativeWake && typeof document !== "undefined" && document.visibilityState === "hidden") return false;
     continuousRef.current = true;
     // One main ASR microphone only: don't start a parallel barge-in recorder in
     // a native wake conversation while the assistant is speaking.
@@ -744,7 +748,8 @@ export function useVoice({
             groqKey,
             onNativeWake: async () => {
               if (busyRef.current || listeningRef.current || listenStartingRef.current) return false;
-              if (typeof document !== "undefined" && document.visibilityState === "hidden") return false;
+              // Deliberately no visibility guard: a lock-screen (hidden WebView) wake must
+              // start the native recognizer without a touch.
               setWakeTriggered(n => n + 1);
               // Consume the durable native handoff only after a microphone really opened.
               return await wakeHandlersRef.current?.startContinuousVoice(true) === true;
