@@ -108,7 +108,22 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/arvo-build-report"
-          if ! npx tauri android build --apk --target aarch64 > "$RUNNER_TEMP/arvo-build-report/build.log" 2>&1; then
+          build_android() {
+            for attempt in 1 2 3; do
+              if npx tauri android build --apk --target aarch64 > "$RUNNER_TEMP/arvo-build-report/build-$attempt.log" 2>&1; then
+                cp "$RUNNER_TEMP/arvo-build-report/build-$attempt.log" "$RUNNER_TEMP/arvo-build-report/build.log"
+                return 0
+              fi
+              cp "$RUNNER_TEMP/arvo-build-report/build-$attempt.log" "$RUNNER_TEMP/arvo-build-report/build.log"
+              # Retry only upstream rate limiting, never a compile/signing failure.
+              if [ "$attempt" -eq 3 ] || ! grep -q '429.*Too Many Requests' "$RUNNER_TEMP/arvo-build-report/build.log"; then
+                return 1
+              fi
+              echo "::warning::Maven rate limited dependency downloads; bounded retry $attempt/3"
+              sleep "$((attempt * 30))"
+            done
+          }
+          if ! build_android; then
             echo '::error::Android release build failed; final build log lines follow.'
             # Surface R8 missing-class diagnostics even when buried before the tail.
             grep -E 'Missing class|ERROR:|Error:' "$RUNNER_TEMP/arvo-build-report/build.log" | tail -n 30 | while IFS= read -r line; do
