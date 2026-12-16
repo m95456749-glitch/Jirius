@@ -120,7 +120,7 @@ export function useVoice({
   // callers leave it off and call finishListen on release. `chain`: the first part of a
   // chain cut by a pause; finishListen sends it with what this recording hears.
   const startListen = useCallback(
-    async ({ autoSend, chain } = {}) => {
+    async ({ autoSend, chain, nativeWake = false } = {}) => {
       if (busyRef.current || listeningRef.current || listenStartingRef.current) return false;
       if (!secretsReady) {
         pushWarning("کلیدهای امن هنوز در حال بارگذاری هستند؛ چند لحظه صبر کنید.");
@@ -134,7 +134,7 @@ export function useVoice({
       try {
         // Wake and the device-proven live-call control use identical provider,
         // consent, recorder, partial-result and send/TTS code paths.
-        const provider = localConversation ? null : await requireCloudAudioReady(stored);
+        const provider = (nativeWake || (continuousRef.current && !bargeAvailableRef.current)) ? "android" : localConversation ? null : await requireCloudAudioReady(stored);
         if (!localConversation && provider !== "android" && !stored.groqKey && !stored.vertexSaJson)
           throw new Error("Voice input needs either a Vertex AI Service Account or Groq API key. Add one in Settings.");
         if (generation !== listenGenerationRef.current) return false;
@@ -524,17 +524,19 @@ export function useVoice({
   }, [cancelListen, busyRef, setStatus, turnAbortRef]);
 
   const startContinuousVoice = useCallback(async (nativeWake = false) => {
-    if (continuousRef.current || busyRef.current || listeningRef.current || listenStartingRef.current) return;
-    if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+    if (continuousRef.current || busyRef.current || listeningRef.current || listenStartingRef.current) return false;
+    if (typeof document !== "undefined" && document.visibilityState === "hidden") return false;
     continuousRef.current = true;
     // One main ASR microphone only: don't start a parallel barge-in recorder in
     // a native wake conversation while the assistant is speaking.
     bargeAvailableRef.current = nativeWake !== true;
     setContinuousVoice(true);
-    if (!(await startListen({ autoSend: true }))) {
+    if (!(await startListen({ autoSend: true, nativeWake }))) {
       continuousRef.current = false;
       setContinuousVoice(false);
+      return false;
     }
+    return true;
   }, [busyRef, listeningRef, listenStartingRef, startListen]);
 
   // Privacy changes invalidate recording and any upload, even while a dialog is open.
@@ -677,8 +679,8 @@ export function useVoice({
               if (busyRef.current || listeningRef.current || listenStartingRef.current) return false;
               if (typeof document !== "undefined" && document.visibilityState === "hidden") return false;
               setWakeTriggered(n => n + 1);
-              await wakeHandlersRef.current?.startContinuousVoice(true);
-              return true;
+              // Consume the durable native handoff only after a microphone really opened.
+              return await wakeHandlersRef.current?.startContinuousVoice(true) === true;
             },
             vertexSaJson: saJson,
             transcribe: (blob, o) =>

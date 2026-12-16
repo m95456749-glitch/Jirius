@@ -8,8 +8,9 @@ import { stripMarkdownForSpeech } from "../formatting";
 
 export class SpeechSentenceBuffer {
   private pending = "";
+  private emitted = false;
 
-  constructor(private readonly language: "fa" | "en") {}
+  constructor(private readonly language: "fa" | "en", private readonly firstWords = 0) {}
 
   push(delta: string): string[] {
     this.pending += delta;
@@ -22,6 +23,7 @@ export class SpeechSentenceBuffer {
 
   reset(): void {
     this.pending = "";
+    this.emitted = false;
   }
 
   private drain(final: boolean): string[] {
@@ -31,15 +33,20 @@ export class SpeechSentenceBuffer {
       while (end >= 0 && hasUnclosedMarkdown(this.pending.slice(0, end))) {
         end = nextBoundary(this.pending, final, end);
       }
+      if (end < 0 && !this.emitted && this.firstWords > 0 && !hasUnclosedMarkdown(this.pending)) {
+        const words = [...this.pending.matchAll(/\S+\s+/gu)];
+        const last = words[this.firstWords - 1];
+        if (last) end = last.index! + last[0].length;
+      }
       if (end < 0) break;
       const raw = this.pending.slice(0, end);
       const clean = stripMarkdownForSpeech(raw, this.language);
-      if (clean) chunks.push(clean);
+      if (clean) { chunks.push(clean); this.emitted = true; }
       this.pending = this.pending.slice(end).replace(/^[\s]+/u, "");
     }
     if (final && this.pending) {
       const clean = stripMarkdownForSpeech(this.pending, this.language);
-      if (clean) chunks.push(clean);
+      if (clean) { chunks.push(clean); this.emitted = true; }
       this.pending = "";
     }
     return chunks;

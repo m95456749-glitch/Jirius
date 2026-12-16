@@ -2,6 +2,12 @@ import { describe, it, expect } from "vitest";
 import { SpeechSentenceBuffer } from "./sentenceBuffer";
 
 describe("speech sentence buffer", () => {
+  it("releases the first ten complete words without waiting for end punctuation in live mode", () => {
+    const buffer = new SpeechSentenceBuffer("en", 10);
+    expect(buffer.push("one two three four five six seven eight nine ")).toEqual([]);
+    expect(buffer.push("ten eleven ")).toEqual(["one two three four five six seven eight nine ten"]);
+    expect(buffer.finish()).toEqual(["eleven"]);
+  });
   it("merges short Persian and English comma clauses across deltas", () => {
     for (const [language, prefix, suffix, expected] of [
       ["fa", "مرسی،", " تو چه خبر؟", "مرسی، تو چه خبر؟"],

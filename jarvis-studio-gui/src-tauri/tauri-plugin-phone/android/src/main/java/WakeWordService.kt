@@ -47,7 +47,7 @@ class WakeWordService : Service() {
         @Volatile
         var instance: WakeWordService? = null
         @Volatile private var stoppedByUser = false
-        const val CHANNEL_ID = "nex_microphone_ongoing_v2"
+        const val CHANNEL_ID = "nex_microphone_ongoing_low_v3"
         const val NOTIF_ID = 4201
         const val WAKE_NOTIF_ID = 4202
         private const val WAKE_CHANNEL_ID = "nex_wake_entry_v1"
@@ -364,8 +364,10 @@ class WakeWordService : Service() {
                 }
                 recycleHandler.postAtFrontOfQueue {
                     if (instance === this && captureActive && !isStoppedByUser) {
-                        if (acknowledgement?.play(announce) != true)
-                            android.util.Log.w(TAG, "Local janam unavailable; no synthetic fallback")
+                        val chime = acknowledgement
+                        if (chime == null) announce(false)
+                        else if (!chime.play(announce))
+                            android.util.Log.w(TAG, "Local janam unavailable; handoff continues without synthetic fallback")
                     }
                 }
             },
@@ -562,12 +564,12 @@ class WakeWordService : Service() {
         }
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(applicationInfo.icon)
-            .setContentTitle(if (captureActive) "NEX voice conversation" else if (paused) "NEX is speaking" else if (pendingWakeSeq.get() != 0) "NEX heard you — tap to continue" else "NEX is listening")
+            .setContentTitle(if (captureActive) "NEX voice conversation" else if (paused) "NEX is speaking" else if (pendingWakeSeq.get() != 0) "NEX is opening voice input" else "NEX is listening")
             .setContentText(if (captureActive) "Microphone owned by your live call — tap Stop to stop wake listening" else if (paused) "Microphone paused during speech — tap Stop to turn wake word off" else "Say “Hey Nex” any time — tap Stop to turn this off")
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setSilent(true)
-            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
             .apply { if (contentPending != null) setContentIntent(contentPending) }
             .addAction(0, "Stop", stopPending)
             .build()
@@ -579,7 +581,7 @@ class WakeWordService : Service() {
             val channel = NotificationChannel(
                 CHANNEL_ID,
                 "Wake word listening",
-                NotificationManager.IMPORTANCE_HIGH,
+                NotificationManager.IMPORTANCE_LOW,
             ).apply { description = "Shown while NEX is listening for \"Hey Nex\"." }
             channel.setSound(null, null)
             nm.createNotificationChannel(channel)
@@ -594,7 +596,18 @@ class WakeWordService : Service() {
 
     override fun onTaskRemoved(rootIntent: Intent?) {
         // stopWithTask=false + START_STICKY keep this service independent of Recents.
-        // No restart alarm, screen loop or new CPU wakelock is scheduled here.
+        // Recents removal must not stop a healthy recorder, or steal the active
+        // conversation mic. Recover a missing engine inside this authorized FGS.
+        if (enabled(this) && !isStoppedByUser && !pausedForSpeech) {
+            try { startForegroundCompat() }
+            catch (error: RuntimeException) {
+                lastError = "Wake foreground service unavailable: ${error.message}"
+                stopSelf()
+                super.onTaskRemoved(rootIntent)
+                return
+            }
+            if (manager == null) { recoveryAttempt = 0; scheduleRecovery() }
+        }
         super.onTaskRemoved(rootIntent)
     }
 

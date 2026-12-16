@@ -622,15 +622,15 @@ it("hands a wake to the same selected live-call STT and displays partial words",
   await act(async () => voice.stopContinuousVoice());
 });
 
-it("does not force a different STT provider when the proven call pipeline uses Groq", async () => {
+it("uses Android STT for the requested zero-touch native wake session without cloud re-upload", async () => {
   const { requireCloudAudioReady } = await import("../../brain/platform/cloudAudioConsent");
   vi.mocked(requireCloudAudioReady).mockResolvedValue("groq");
   await act(async () => wake.onNativeWake());
   expect(mic.starts).toBe(1);
-  expect(mic.native).toBe(false);
+  expect(mic.native).toBe(true);
   heard = "سلام رفیق";
   await speakerStops();
-  expect(transcribe).toHaveBeenCalled();
+  expect(transcribe).not.toHaveBeenCalled();
   expect(props.sendMessage).toHaveBeenCalledWith("سلام رفیق");
   await act(async () => voice.stopContinuousVoice());
 });

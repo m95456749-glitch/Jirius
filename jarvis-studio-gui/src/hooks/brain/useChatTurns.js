@@ -110,11 +110,12 @@ export function useChatTurns({
       let spoken;
       let approvedReply;
       const request = { ...chat.request, signal: stop.signal };
-      // Prepare authorization/bridge while the model works. This sends no transcript
-      // and cannot synthesize audio: finish() still waits for approval + chat.finish().
+      // Prepare the separately consented bridge alongside the model. Voice mode
+      // streams tool-free prose; actions retain the final approved-answer gate.
       const initialSpeechConfig = storedRef.current;
       const preparedOptions = {
         engine: "edge",
+        liveDeltas: Boolean(voice),
         language: initialSpeechConfig.language === "en" ? "en" : "fa",
         voice: initialSpeechConfig.ttsVoice,
       };
@@ -124,10 +125,22 @@ export function useChatTurns({
       let preparationUsed = false;
       let earlyStarted = false;
       let earlyPlayback;
+      let deltaWrites = Promise.resolve();
+      const pushDelta = (delta) => {
+        if (!voice || stop.signal.aborted || mutedRef.current) return;
+        deltaWrites = deltaWrites.then(async () => {
+          const stream = await preparedEdge;
+          if (!stream || stop.signal.aborted || mutedRef.current) return;
+          preparationUsed = true;
+          stream.push?.(delta);
+          setStatus("speaking");
+        }).catch(() => {});
+      };
       const approve = (text) => {
         approvedReply = text;
         if (!voice || !chat.showReply || earlyPlayback || stop.signal.aborted || mutedRef.current) return;
         earlyPlayback = (async () => {
+          await deltaWrites;
           const stream = await preparedEdge;
           const config = storedRef.current;
           if (!stream || stop.signal.aborted || mutedRef.current || config.tts !== "edge" ||
@@ -155,7 +168,8 @@ export function useChatTurns({
               storedRef.current.agentMode === true && !display ? activeAgentRef.current : "auto",
               { ...request,
                 ...(!mutedRef.current && storedRef.current.tts === "edge" ? {
-                  onReplyDelta: () => {}, // SSE stays speculative until turn approval.
+                  onReplyDelta: pushDelta,
+                  onReplyStreamReset: () => { void preparedEdge.then(stream => stream?.reset()); },
                   onReplyApproved: approve,
                 } : {}),
                 ...(voice ? { spoken: true } : {}), ...(file ? { file } : {}) },
@@ -165,6 +179,8 @@ export function useChatTurns({
         spoken = out.stopped ? "Stopped." : out.value;
         await displayReply(spoken);
       } catch (err) {
+        await deltaWrites;
+        await (await preparedEdge)?.cancel();
         spoken = stop.signal.aborted ? "Stopped." : publicChatError(err);
         await displayReply(spoken);
       }

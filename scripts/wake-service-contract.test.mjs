@@ -27,7 +27,7 @@ test('screen-off detection has only a ten-second event CPU lease with cleanup', 
   assert.match(service, /override fun onDestroy\(\)[\s\S]*?releaseDetectionPower\(\)/);
   assert.match(service, /onClip = \{ audio, speech ->\s*releaseDetectionPower\(\)/);
   const detected = service.slice(service.indexOf('onDetected = { _ ->'), service.indexOf('// Arrives once the command'));
-  assert.ok(detected.indexOf('acquireDetectionPower()') < detected.indexOf('acknowledgement?.play(announce)'));
+  assert.ok(detected.indexOf('acquireDetectionPower()') < detected.indexOf('chime.play(announce)'));
 });
 test('native microphone blocks on microbuffers and fails honestly on OS silence', () => {
   const manager = readFileSync(java + 'WakeWordManager.kt', 'utf8');
@@ -42,7 +42,7 @@ test('native microphone blocks on microbuffers and fails honestly on OS silence'
 test('cue happens locally before UI callback and never dismisses secure keyguard', () => {
   const detected = service.slice(service.indexOf('onDetected = { _ ->'), service.indexOf('// Arrives once the command'));
   assert.match(detected, /val announce: \(Boolean\) -> Unit/);
-  assert.match(detected, /acknowledgement\?\.play\(announce\)/);
+  assert.match(detected, /chime\.play\(announce\)/);
   assert.match(detected, /setCaptureLease\(true\)/);
   assert.doesNotMatch(service, /ToneGenerator|TextToSpeech|\.speak\(/);
   const inbox = readFileSync(java + 'AssistInbox.kt', 'utf8');
@@ -89,7 +89,7 @@ test('Nex acknowledgement is a small local Persian clip, with a full listening w
   const capture = readFileSync(java + 'WakePreRoll.kt', 'utf8');
   assert.match(capture, /MIN_LISTEN_MS = 1_000L/);
   assert.match(capture, /SILENCE_MS = 1_000L/);
-  assert.match(service, /acknowledgement\?\.play\(announce\)/);
+  assert.match(service, /chime\.play\(announce\)/);
   const manager = readFileSync(java + 'WakeWordManager.kt', 'utf8');
   assert.match(manager, /maskPlayback = acknowledging\(\)/);
   assert.doesNotMatch(manager, /OnnxModelRunner|predictWakeWord/);
@@ -97,14 +97,25 @@ test('Nex acknowledgement is a small local Persian clip, with a full listening w
 
 test('night wake handoff prioritizes local main-thread audio and leaves service alive on task removal', () => {
   assert.match(service, /recycleHandler\.postAtFrontOfQueue/);
-  assert.match(service, /acknowledgement\?\.play\(announce\)/);
+  assert.match(service, /chime\.play\(announce\)/);
   const removal = service.slice(service.indexOf('override fun onTaskRemoved'), service.indexOf('override fun onDestroy'));
   assert.match(removal, /super\.onTaskRemoved/);
-  assert.doesNotMatch(removal, /stopSelf\(|shutdown\(|setEnabled\(/);
+  assert.doesNotMatch(removal, /shutdown\(|setEnabled\(/);
+  assert.match(removal, /enabled\(this\) && !isStoppedByUser && !pausedForSpeech/);
+  assert.match(removal, /if \(manager == null\).*scheduleRecovery\(\)/);
+  assert.match(removal, /catch \(error: RuntimeException\)/);
   const plugin = readFileSync(java + 'PhonePlugin.kt', 'utf8');
   const destruction = plugin.slice(plugin.indexOf('override fun onDestroy'), plugin.indexOf('fun getDeviceStats'));
   assert.match(destruction, /detachedClientCleanup/);
   assert.match(destruction, /cancelSpeech \{ releaseDetachedCapture\(\) \}/);
   assert.doesNotMatch(destruction, /WakeWordService\.shutdown\(/);
   assert.match(service, /service\.captureRevision == revision && !service\.handoffPending/);
+});
+
+test('native handoff uses requested pause hints, completion callback and low ongoing channel', () => {
+  const speech = readFileSync(java + 'NativeSpeechSession.kt', 'utf8');
+  for (const name of ['EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS', 'EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS', 'EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS']) assert.ok(speech.includes(name));
+  assert.match(service, /if \(chime == null\) announce\(false\)/);
+  assert.match(service, /NotificationManager.IMPORTANCE_LOW/);
+  assert.match(service, /NotificationCompat.PRIORITY_LOW/);
 });

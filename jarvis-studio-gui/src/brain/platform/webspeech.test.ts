@@ -65,6 +65,27 @@ describe("native speech command ordering", () => {
     vi.useRealTimers();
   });
 
+  it("starts explicitly enabled tool-free live speech before final response and never replays", async () => {
+    native.invoke.mockResolvedValue({ ok: true, speaking: false });
+    const stream = await webSpeechTTS.beginStream({ engine: "edge", language: "fa", liveDeltas: true, voice: "fa-IR-DilaraNeural" });
+    native.invoke.mockClear();
+    stream!.push("سلام؟ ");
+    await flush();
+    expect(native.invoke).toHaveBeenCalledWith("plugin:phone|edge_speech_stream", expect.objectContaining({ action: "start", text: "سلام؟" }));
+    const done = stream!.finish("سلام؟ آماده‌ام!");
+    await vi.runAllTimersAsync(); await done;
+    const sentences = native.invoke.mock.calls.filter(([name, args]) => name === "plugin:phone|edge_speech_stream" && args.action !== "finish");
+    expect(sentences.map(([, args]) => args.text)).toEqual(["سلام؟", "آماده‌ام!"]);
+  });
+
+  it("cancels a live answer revised by final review rather than replaying it", async () => {
+    native.invoke.mockResolvedValue({ ok: true, speaking: false });
+    const stream = await webSpeechTTS.beginStream({ engine: "edge", language: "en", liveDeltas: true });
+    stream!.push("Original. "); await flush();
+    await expect(stream!.finish("Revised.")).rejects.toThrow("revised");
+    expect(native.invoke).toHaveBeenCalledWith("plugin:phone|edge_speech_stream", expect.objectContaining({ action: "cancel" }));
+  });
+
   it("never sends speculative sentences, including after reset/cancel", async () => {
     const stream = await webSpeechTTS.beginStream({ engine: "edge", language: "en" });
     expect(stream).not.toBeNull();

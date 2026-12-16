@@ -131,9 +131,9 @@ export interface AskOpts {
   /** One line per model request as it settles ("gemini-2.5-flash ok 3.1s", "… HTTP 429 0.4s"):
    *  release builds keep the console from logcat, so the Tasks sheet shows these instead. */
   onAttempt?: (line: string) => void;
-  /** Enable tool-free SSE transport; publish only the winning route’s complete prose. */
+  /** Enable single-flight tool-free SSE transport with incremental prose. */
   onTextDelta?: (delta: string) => void;
-  /** Reserved reset observer; speculative route text is never published. */
+  /** Reset observer for callers; tool-bearing rounds never emit audio deltas. */
   onStreamReset?: () => void;
 }
 
@@ -215,6 +215,8 @@ export async function chatOverLadder(
       "Looking at photos, PDFs or tool screenshots needs a Gemini or Vertex AI route. Check your provider selection and keys in Settings.",
     );
   }
+  const liveText = Boolean(opts?.onTextDelta && tools.length === 0);
+  let publishedText = false;
   let lastError: unknown = null;
   const skipModels = new Set<string>();
   // About what a provider's per-minute token window has to fit for this call: the
@@ -304,8 +306,8 @@ export async function chatOverLadder(
       [first, ...queue.filter((r) => !skipModels.has(r.model) && quota.usable(r))],
       2,
     );
-    // Speculative streams remain route-local; only the winning reply is published.
-    let canHedge = !opts?.longWrite;
+    // Live prose uses one route: hedged tokens must never mix in the speaker.
+    let canHedge = !opts?.longWrite && !liveText;
     let fatal: { err: unknown } | null = null;
     while (flying.size) {
       const lone = flying.size === 1 && canHedge ? [...flying.keys()][0]! : undefined;
@@ -344,9 +346,11 @@ export async function chatOverLadder(
         }
         if (!opts?.longWrite) noteLatency(route, Date.now() - started);
         reportAnswer(route, first, Date.now() - started);
-        opts?.onTextDelta?.(settled.reply.text);
+        // Tool-bearing rounds never publish unreviewed text to the audio stream.
         return settled.reply;
       }
+      // Spoken tokens cannot be retracted. Never mix a fallback answer into them.
+      if (liveText && publishedText) { cancelAll(); throw settled.err; }
       // The user cancelled — failing over would answer a question nobody asked.
       if (opts?.signal?.aborted) {
         cancelAll();
@@ -448,7 +452,11 @@ export async function chatOverLadder(
     return providerFor(cfg, route.provider)
       .chat(convo, tools, {
         ...opts,
-        ...(opts?.onTextDelta ? { onTextDelta: () => {} } : {}),
+        ...(opts?.onTextDelta ? { onTextDelta: (delta: string) => {
+          if (!liveText || signal.aborted) return;
+          publishedText = true;
+          opts.onTextDelta?.(delta);
+        } } : {}),
         model: route.model,
         keyIndex: route.keyIndex,
         signal,

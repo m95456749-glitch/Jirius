@@ -47,6 +47,8 @@ export const ensureMicrophonePermission = () => {
 };
 
 export interface SpeechOptions {
+  /** Explicit low-latency voice mode: only tool-free, single-route prose deltas. */
+  liveDeltas?: boolean;
   /** Cloud synthesis is opt-in and requires a separate, purpose-specific consent. */
   engine?: "android" | "gemini" | "edge";
   apiKey?: string;
@@ -56,11 +58,11 @@ export interface SpeechOptions {
 }
 
 export interface SpeechTextStream {
-  /** Buffer speculative text locally; never sends text to the native service. */
+  /** Send incremental tool-free prose only when liveDeltas is explicitly enabled. */
   push(delta: string): boolean;
-  /** Discard buffered speculative text after a failed route or recheck. */
+  /** Discard buffered text; cancel playback if already speaking a live route. */
   reset(): void;
-  /** Authorize sentence synthesis of the final displayed, reviewed answer only. */
+  /** Finish a live stream without replay, or synthesize the reviewed final answer. */
   finish(finalText: string): Promise<void>;
   /** Cancel queued synthesis and playback immediately. */
   cancel(): Promise<void>;

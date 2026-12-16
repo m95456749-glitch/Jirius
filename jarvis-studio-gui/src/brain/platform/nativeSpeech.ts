@@ -24,6 +24,7 @@ async function recognize(action: "start" | "audio", language: string, audio: str
   signal.addEventListener("abort", abort, { once: true });
   try {
     let state = await call(action, id, language, audio);
+    if (!state.ok || state.error) throw new Error(state.error || "Android STT unavailable");
     onStarted?.(id);
     const deadline = Date.now() + 37_000;
     while (true) {
@@ -86,12 +87,16 @@ export class NativeMicRecorder {
   constructor(private language = "fa", private partial?: (text: string) => void) {}
   async start() {
     this.abort = new AbortController(); this.final = false; this.heard = false; this.stopRequested = false;
-    // Readiness is checked by the caller before opening the microphone.
+    let readyResolve!: () => void;
+    let readyReject!: (error: unknown) => void;
+    const ready = new Promise<void>((resolve, reject) => { readyResolve = resolve; readyReject = reject; });
+    // Do not consume a pending wake until the native start command is acknowledged.
     this.result = withCloudAudioRequest(this.abort.signal, signal => recognize("start", this.language, "", signal,
-      text => this.partial?.(text), id => { this.id = id; if (this.stopRequested) void call("stop", id).catch(() => {}); }));
+      text => this.partial?.(text), id => { this.id = id; readyResolve(); if (this.stopRequested) void call("stop", id).catch(() => {}); }));
     // Attach rejection handler immediately; stop() remains the owner of the error.
     void this.result.then(text => { this.heard = !!text; this.final = true; this.onEnd?.({ heard: !!text, silenceMs: 1000 }); },
-      () => { this.final = true; this.heard = true; this.onEnd?.({ heard: true, silenceMs: 0 }); });
+      error => { readyReject(error); this.final = true; this.heard = true; this.onEnd?.({ heard: true, silenceMs: 0 }); });
+    await ready;
   }
   onSpeechEnd(callback: (end: { heard: boolean; silenceMs: number }) => void) {
     this.onEnd = callback;

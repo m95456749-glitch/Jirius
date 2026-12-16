@@ -41,10 +41,10 @@ it("prepares Edge alongside generation, but waits for approval and visible chat 
   await act(async () => { tree.unmount(); });
 });
 
-it("starts approved voice sentences before history finishes, without speaking speculative deltas or replaying", async () => {
+it("streams tool-free voice deltas before completion and finishes the answer without replaying", async () => {
   const generated = deferred();
   const playback = deferred();
-  const stream = { finish: vi.fn(() => playback.promise), cancel: vi.fn(async () => {}) };
+  const stream = { push: vi.fn(), finish: vi.fn(() => playback.promise), cancel: vi.fn(async () => {}) };
   tts.beginStream.mockResolvedValue(stream);
   tts.speak.mockReset();
   let request, api;
@@ -62,6 +62,7 @@ it("starts approved voice sentences before history finishes, without speaking sp
   await act(async () => { tree = create(createElement(Harness)); });
   await act(async () => { work = api.sendMessage("سلام"); });
   await act(async () => request.onReplyDelta("متن تأییدنشده."));
+  expect(stream.push).toHaveBeenCalledWith("متن تأییدنشده.");
   expect(stream.finish).not.toHaveBeenCalled();
   await act(async () => request.onReplyApproved("پاسخ معتبر. جملهٔ دوم."));
   expect(showReply).toHaveBeenCalledWith("پاسخ معتبر. جملهٔ دوم.");

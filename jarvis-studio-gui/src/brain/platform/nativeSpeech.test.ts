@@ -41,7 +41,7 @@ it("cancels the recognizer and discards late results", async () => {
 it("fails closed without separate Android consent", async () => {
   engine.allowed = false;
   const mic = new NativeMicRecorder();
-  await mic.start(); await flush();
+  await expect(mic.start()).rejects.toThrow("اجازه"); await flush();
   const result = await mic.stop() as Blob & { nativeError: Error };
   expect(result.nativeError.message).toContain("اجازه");
   expect(engine.invoke).not.toHaveBeenCalled();
@@ -50,7 +50,7 @@ it("fails closed without separate Android consent", async () => {
 it("propagates native engine errors rather than converting partial text to a command", async () => {
   engine.invoke.mockResolvedValue({ ok: true, done: true, partial: "حذف", error: "language unavailable" });
   const mic = new NativeMicRecorder();
-  await mic.start(); await flush();
+  await expect(mic.start()).rejects.toThrow("language unavailable"); await flush();
   const result = await mic.stop() as Blob & { nativeError: Error };
   expect(result.nativeError.message).toBe("language unavailable");
 });

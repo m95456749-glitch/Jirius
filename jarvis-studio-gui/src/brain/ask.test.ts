@@ -398,3 +398,28 @@ describe("rejectsTools", () => {
     expect(rejectsTools(e400("Invalid JSON payload: tools[0].function_declarations"))).toBe(false);
   });
 });
+
+describe("live tool-free route delivery", () => {
+  beforeEach(() => { quota.setStorage(fakeKV()); quota.reset(); chat.mockReset(); });
+  it("publishes a sentence before model completion, without duplicating it at EOF", async () => {
+    let complete!: () => void;
+    const gate = new Promise<void>(resolve => { complete = resolve; });
+    const delta = vi.fn();
+    chat.mockImplementationOnce(async (_convo, _tools, opts) => {
+      opts.onTextDelta("سلام؟ ");
+      await gate;
+      return { text: "سلام؟ ", toolCalls: [] };
+    });
+    const reply = chatOverLadder([{ role: "user", content: "hello" }], [], cfg, undefined, { onTextDelta: delta });
+    for (let i = 0; i < 20; i++) await Promise.resolve();
+    expect(delta).toHaveBeenCalledExactlyOnceWith("سلام؟ ");
+    complete(); await reply;
+    expect(delta).toHaveBeenCalledTimes(1);
+  });
+  it("does not retry or mix another route after audible prose was emitted", async () => {
+    const error = new Error("stream disconnected");
+    chat.mockImplementationOnce(async (_convo, _tools, opts) => { opts.onTextDelta("First."); throw error; });
+    await expect(chatOverLadder([{ role: "user", content: "hello" }], [], cfg, undefined, { onTextDelta: vi.fn() })).rejects.toBe(error);
+    expect(chat).toHaveBeenCalledTimes(1);
+  });
+});

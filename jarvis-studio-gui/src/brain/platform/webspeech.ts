@@ -406,7 +406,8 @@ async function beginEdgeSpeechStream(
   let streamError: unknown;
   let writes: Promise<void> = Promise.resolve();
   let nativeCancel: Promise<void> | null = null;
-  const buffer = new SpeechSentenceBuffer(language);
+  const buffer = new SpeechSentenceBuffer(language, options.liveDeltas ? 10 : 0);
+  let liveText = "";
 
   const authorization = withEdgeTtsAuthorization(controller.signal, async (signal) => {
     authorizedSignal = signal;
@@ -498,16 +499,18 @@ async function beginEdgeSpeechStream(
   stopCurrent = stopStream;
 
   return {
-    // Speculative deltas stay local. Only finish(reviewedText) may authorize native
-    // synthesis: a sentence boundary is not evidence that a turn passed review.
+    // Default callers remain review-gated. Explicit live voice callers receive
+    // only tool-free single-route prose, never function/tool argument deltas.
     push(delta: string): boolean {
       if (finished || cancelled || !delta) return false;
-      // Do not copy/retain speculative tokens on every delta. The reviewed
-      // text supplied to finish() is the only synthesis source.
-      return false;
+      if (!options.liveDeltas) return false;
+      liveText += delta;
+      for (const chunk of buffer.push(delta)) enqueue(chunk);
+      return true;
     },
     reset() {
       if (finished || cancelled) return;
+      if (liveText) { void cancelStream(); return; }
       buffer.reset();
     },
     async finish(finalText: string) {
@@ -515,11 +518,17 @@ async function beginEdgeSpeechStream(
       const final = finalText.trim();
       // The caller supplies the final, displayed, reviewed answer, never speculative
       // text. Rebuild from that authoritative answer even after a route/reset/recheck.
-      buffer.reset();
-      // Strip whole-document fences/tables before splitting; sanitizing isolated lines
-      // could otherwise pronounce code from inside a fenced block.
       const clean = stripMarkdownForSpeech(finalText, language);
-      for (const chunk of buffer.push(clean)) enqueue(chunk);
+      if (options.liveDeltas && liveText) {
+        if (!final.startsWith(liveText.trim())) {
+          await cancelStream();
+          throw new Error("Streamed answer was revised; playback stopped without replay.");
+        }
+        for (const chunk of buffer.push(final.slice(liveText.length))) enqueue(chunk);
+      } else {
+        buffer.reset();
+        for (const chunk of buffer.push(clean)) enqueue(chunk);
+      }
       for (const chunk of buffer.finish()) enqueue(chunk);
       await writes;
       if (streamError) {

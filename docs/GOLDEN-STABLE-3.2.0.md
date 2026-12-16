@@ -1,4 +1,4 @@
-# NEX 3.2.0 stable candidate (3020002)
+# NEX 3.2.0 stable candidate (3020003)
 
 ## Release invariants
 
@@ -60,7 +60,7 @@ verification; obtain the exact package-manager install code when it persists.
 The application and local phone plugin compile with API 34; the application
 explicitly targets 34 with minimum 24. The final merged manifest must contain
 `extractNativeLibs=true`; `aapt dump badging` must report exactly SDK 24 / target 34.
-The build number was incremented to 3020002 to identify this update.
+The build number was incremented to 3020003 to identify this update.
 WebKit, Activity, AppCompat and CameraX use API-34-compatible releases instead of
 versions that require a newer compile SDK. The API-35+ `assetsPaths` configChanges
 flag was removed; all API-34 configuration flags remain.

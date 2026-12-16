@@ -129,8 +129,8 @@
         <!-- Keeps the on-device wake listener alive while NEX is backgrounded. Android
              requires this ongoing low-priority notification and a microphone foreground
              service; the user can stop listening from the app's Voice settings. Keep the
-             service across task removal, but do not make it sticky: Android may restart a
-             microphone FGS after process death when while-in-use mic access is unavailable. -->
+             service across task removal with a guarded sticky restart. Android may still
+             deny mic access after process death; denied starts stop without a restart storm. -->
         <service
             android:name="com.jarvis.phone.WakeWordService"
             android:exported="false"
