@@ -125,6 +125,36 @@ jobs:
             exit 1
           fi
           tail -n 40 "$RUNNER_TEMP/arvo-build-report/kotlin-tests.log"
+      - name: Recheck reported APK and explicitly align before final signing
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          report="$RUNNER_TEMP/arvo-build-report"
+          previous="$RUNNER_TEMP/reported-apk"
+          mkdir -p "$previous"
+          gh release download nex-arm64-49794234039-1 --repo "$GITHUB_REPOSITORY" --pattern 'NEX-3.1.1-build3010003-arm64-release.apk' --dir "$previous"
+          old="$previous/NEX-3.1.1-build3010003-arm64-release.apk"
+          "$tools/apksigner" verify --verbose --print-certs "$old" | tee "$report/reported-apk-signature.txt"
+          "$tools/zipalign" -c -P 16 -v 4 "$old" > "$report/reported-apk-zipalign.txt"
+          sha256sum "$old" > "$report/reported-apk-sha256.txt"
+          mapfile -t apks < <(find jarvis-studio-gui/src-tauri/gen/android/app/build/outputs/apk -type f -path '*/release/*.apk' | sort)
+          test "${#apks[@]}" -eq 1
+          apk="${apks[0]}"
+          # AGP already aligns before signing. Repeat explicitly into a temporary
+          # file, then replace ALL signatures using the unchanged permanent key.
+          # Never mutate the final APK after apksigner sign.
+          "$tools/zipalign" -f -P 16 -v 4 "$apk" "$RUNNER_TEMP/aligned.apk" > "$report/align-before-sign.txt"
+          "$tools/apksigner" sign \
+            --ks jarvis-studio-gui/src-tauri/gen/android/signing/nex-stable-debug.keystore \
+            --ks-key-alias androiddebugkey --ks-pass pass:android --key-pass pass:android \
+            --v1-signing-enabled true --v2-signing-enabled true \
+            --out "$RUNNER_TEMP/final-signed.apk" "$RUNNER_TEMP/aligned.apk"
+          cp "$RUNNER_TEMP/final-signed.apk" "$apk"
+          "$tools/apksigner" verify --verbose --print-certs "$apk" | tee "$report/final-signature.txt"
+          python3 -m unittest discover -s scripts -p test_android_manifest.py
       - name: Inspect application ID, voice assets, ABI, and signing
         shell: bash
         run: |
@@ -139,6 +169,8 @@ jobs:
           analyzer=$(find "$ANDROID_HOME/cmdline-tools" -path '*/bin/apkanalyzer' | sort -V | tail -n 1)
           test -x "$analyzer"
           test "$("$analyzer" manifest application-id "$apk")" = 'com.arvo.app'
+          "$analyzer" manifest print "$apk" > "$RUNNER_TEMP/arvo-build-report/merged-manifest.xml"
+          python3 scripts/verify_android_manifest.py "$RUNNER_TEMP/arvo-build-report/merged-manifest.xml" | tee "$RUNNER_TEMP/arvo-build-report/manifest-check.txt"
           expected_name=$(node -p "require('./jarvis-studio-gui/src-tauri/tauri.conf.json').version")
           expected_code=$(node -p "require('./jarvis-studio-gui/src-tauri/tauri.conf.json').bundle.android.versionCode")
           test "$("$analyzer" manifest version-name "$apk")" = "$expected_name"
@@ -216,7 +248,9 @@ jobs:
           gh release create "$tag" --target "$GITHUB_SHA" --prerelease --latest=false \
             --title "NEX ${version} (${code}) ARM64 — ${GITHUB_SHA:0:12}" \
             --notes "NEX ${version}, Android versionCode ${code}. Signed with the unchanged permanent certificate; v1 and v2 cryptographically verified. Versioned APK is byte-identical to NEX-arm64-release.apk. ZIP32 contains only NEX-arm64-release.apk at its root. CRC, unzip -t and zipalign verified. Source: $GITHUB_SHA" \
-            "$delivery/$named_apk" "$delivery/NEX-arm64-release.apk" "$delivery/NEX-arm64-release.zip" "$delivery/SHA256SUMS.txt"
+            "$delivery/$named_apk" "$delivery/NEX-arm64-release.apk" "$delivery/NEX-arm64-release.zip" "$delivery/SHA256SUMS.txt" \
+            "$RUNNER_TEMP/arvo-build-report/final-signature.txt" "$RUNNER_TEMP/arvo-build-report/manifest-check.txt" \
+            "$RUNNER_TEMP/arvo-build-report/reported-apk-signature.txt"
           echo "### Android-compatible direct downloads" >> "$GITHUB_STEP_SUMMARY"
           echo "https://github.com/$GITHUB_REPOSITORY/releases/tag/$tag" >> "$GITHUB_STEP_SUMMARY"
       - name: Upload build diagnostics
