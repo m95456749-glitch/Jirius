@@ -1,4 +1,4 @@
-name: Inspect APK manifest diagnostic
+name: Inspect APK manifest and size diagnostic
 on:
   push:
     branches: ["arena/758b37b1-jirius"]
@@ -22,7 +22,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RUN_ID: ${{ inputs.run_id }}
         run: |
-          gh run download "${RUN_ID:-49810356268}" --repo "$GITHUB_REPOSITORY" --name arvo-build-diagnostics --dir /tmp/report
+          gh run download "${RUN_ID:-49812943701}" --repo "$GITHUB_REPOSITORY" --name arvo-build-diagnostics --dir /tmp/report
           python3 - <<'PY'
           from pathlib import Path
           import sys
@@ -36,4 +36,17 @@ jobs:
               path = Path('/tmp/report') / name
               if path.exists():
                   print('::notice::' + name + ': ' + path.read_text().replace('\n', '%0A'))
+          PY
+      - name: Measure published APK contents
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download nex-arm64-49812943701-1 --repo "$GITHUB_REPOSITORY" --pattern NEX-3.1.1-build3010003-arm64-release.apk --dir /tmp/apk
+          python3 - <<'PY'
+          import zipfile
+          from pathlib import Path
+          apk = next(Path('/tmp/apk').glob('*.apk'))
+          with zipfile.ZipFile(apk) as z:
+              entries = sorted(z.infolist(), key=lambda i: i.compress_size, reverse=True)
+              print('::notice::APK largest entries (compressed / uncompressed bytes): ' + '%0A'.join(f'{i.compress_size} / {i.file_size} {i.filename}' for i in entries[:30]))
           PY
