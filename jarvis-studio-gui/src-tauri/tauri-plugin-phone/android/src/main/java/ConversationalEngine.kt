@@ -159,17 +159,21 @@ class ConversationalEngine(
 
     // ── Turn-taking hooks (called by the native pipeline) ────────────────────────
 
-    fun onWakeOrTap(nowMs: Long) = turns.onUserConfirms(nowMs)
-    fun onSpeechStarted(nowMs: Long) = turns.onSpeechStarted(nowMs)
-    fun onSpeechEnded(nowMs: Long) = turns.onSpeechEnded(nowMs)
-    fun onSpeakingStarted(nowMs: Long) = turns.onSpeakingStarted(nowMs)
-    fun onSpeakingFinished(nowMs: Long) = turns.onSpeakingFinished(nowMs)
-    fun onBargeIn(nowMs: Long) = onBarge(nowMs)
+    /** Every turn hook returns the resulting state so callers can branch on it directly. */
+    fun onWakeOrTap(nowMs: Long): ConversationState {
+        turns.onUserConfirms(nowMs)
+        return turns.state
+    }
+    fun onSpeechStarted(nowMs: Long): ConversationState = turns.onSpeechStarted(nowMs)
+    fun onSpeechEnded(nowMs: Long): ConversationState = turns.onSpeechEnded(nowMs)
+    fun onSpeakingStarted(nowMs: Long): ConversationState = turns.onSpeakingStarted(nowMs)
+    fun onSpeakingFinished(nowMs: Long): ConversationState = turns.onSpeakingFinished(nowMs)
+    fun onBargeIn(nowMs: Long): ConversationState = onBarge(nowMs)
     /** A confirmed barge: counts it, marks it pending for pollers, and leaves SPEAKING. */
-    fun onBarge(nowMs: Long) {
+    fun onBarge(nowMs: Long): ConversationState {
         bargeCounter.incrementAndGet()
         bargeStartedAtMs = nowMs
-        turns.onBargeIn(nowMs)
+        return turns.onBargeIn(nowMs)
     }
     fun awaitingExpired(nowMs: Long) = turns.awaitingExpired(nowMs)
 

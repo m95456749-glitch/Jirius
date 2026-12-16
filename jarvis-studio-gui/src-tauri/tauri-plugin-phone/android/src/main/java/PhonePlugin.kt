@@ -1913,8 +1913,8 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
             }
             "turn" -> {
                 val now = android.os.SystemClock.elapsedRealtime()
-                val state = when (args.text) {
-                    "wake" -> { conversational.onWakeOrTap(now); conversational.state }
+                val state: ConversationState = when (args.text) {
+                    "wake" -> conversational.onWakeOrTap(now)
                     "speech_start" -> conversational.onSpeechStarted(now)
                     "speech_end" -> conversational.onSpeechEnded(now)
                     "speak_start" -> conversational.onSpeakingStarted(now)
