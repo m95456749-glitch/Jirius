@@ -471,3 +471,23 @@ describe("Persian Nex acoustic transcript contract", () => {
     );
   });
 });
+
+
+describe("exclusive native wake handoff", () => {
+  it("dispatches once after janam despite DORMANT and never waits for a legacy clip", async () => {
+    const onNativeWake = vi.fn(async () => {}), onCommand = vi.fn();
+    const listener = new WakeWordListener({ isBusy: () => false, onNativeWake, onCommand });
+    (listener as unknown as { on: boolean }).on = true;
+    invokeMock.mockResolvedValue({ seq: 101, pending: true, pausedForSpeech: true, nativeHandoff: true, listening: false });
+    await pollOf(listener)(); await pollOf(listener)();
+    expect(onNativeWake).toHaveBeenCalledTimes(1);
+    expect(onCommand).not.toHaveBeenCalled();
+    expect(startCalls()).toHaveLength(0);
+  });
+  it("does not restart a dormant recorder during model or speech playback", async () => {
+    const { l } = makeListener();
+    invokeMock.mockResolvedValue({ seq: 101, pending: false, pausedForSpeech: true, nativeHandoff: false, listening: false });
+    for (let i = 0; i < 30; i++) await pollOf(l)();
+    expect(startCalls()).toHaveLength(0);
+  });
+});

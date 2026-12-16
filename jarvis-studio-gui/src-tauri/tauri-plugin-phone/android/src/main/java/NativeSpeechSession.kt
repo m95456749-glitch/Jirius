@@ -17,6 +17,8 @@ import app.tauri.plugin.JSObject
  * microphone for recorded-audio fallback. A service may still use its own network. */
 internal class NativeSpeechSession(private val context: Context, private val partial: (JSObject) -> Unit) {
     private val handler = Handler(Looper.getMainLooper())
+    private var ownership: MicrophoneOwnership.Lease? = null
+    private var silenceTimer: Runnable? = null
     private var recognizer: SpeechRecognizer? = null
     private var pipe: Array<ParcelFileDescriptor>? = null
     private var id = ""
@@ -41,6 +43,8 @@ internal class NativeSpeechSession(private val context: Context, private val par
         dispose()
         id = requestId; text = ""; preview = ""; error = ""; done = false
         try {
+            ownership = MicrophoneOwnership.acquireNative()
+                ?: throw IllegalStateException("میکروفون هنوز آزاد نشده است؛ دوباره تلاش کنید.")
             if (!SpeechRecognizer.isRecognitionAvailable(context))
                 throw IllegalStateException("موتور تشخیص گفتار Android نصب یا فعال نیست.")
             if (pcm != null) NativeSpeechPolicy.validatePcm(pcm, Build.VERSION.SDK_INT)
@@ -63,10 +67,13 @@ internal class NativeSpeechSession(private val context: Context, private val par
             engine.setRecognitionListener(object : RecognitionListener {
                 private fun current() = id == mine && !done
                 override fun onReadyForSpeech(params: Bundle?) {}
-                override fun onBeginningOfSpeech() {}
+                override fun onBeginningOfSpeech() { silenceTimer?.let(handler::removeCallbacks) }
                 override fun onRmsChanged(rmsdB: Float) {}
                 override fun onBufferReceived(buffer: ByteArray?) {}
-                override fun onEndOfSpeech() {}
+                override fun onEndOfSpeech() {
+                    // Vendor final results are still authoritative; do not wait another
+                    // 5 seconds after an endpoint before forwarding the final text.
+                }
                 override fun onEvent(eventType: Int, params: Bundle?) {}
                 override fun onError(code: Int) {
                     if (current()) finish(when (code) {
@@ -84,11 +91,16 @@ internal class NativeSpeechSession(private val context: Context, private val par
                 override fun onPartialResults(results: Bundle?) {
                     if (!current()) return
                     preview = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
+                    if (preview.isNotBlank()) silenceTimer?.let(handler::removeCallbacks)
                     partial(state(mine))
                 }
             })
             timeout = Runnable { if (id == mine && !done) finish("مهلت تشخیص گفتار Android تمام شد؛ دوباره صحبت کنید.") }
             handler.postDelayed(timeout!!, 35_000)
+            if (pcm == null) {
+                silenceTimer = Runnable { if (id == mine && !done) finish("") }
+                handler.postDelayed(silenceTimer!!, 5_000)
+            }
             engine.startListening(intent)
             if (pcm != null) {
                 val output = pipe!![1]
@@ -109,9 +121,11 @@ internal class NativeSpeechSession(private val context: Context, private val par
     }
     private fun dispose() {
         timeout?.let(handler::removeCallbacks); timeout = null
+        silenceTimer?.let(handler::removeCallbacks); silenceTimer = null
         val old = recognizer; recognizer = null
         try { old?.cancel() } catch (_: Exception) {}
         try { old?.destroy() } catch (_: Exception) {}
         pipe?.forEach { try { it.close() } catch (_: Exception) {} }; pipe = null
+        MicrophoneOwnership.release(ownership); ownership = null
     }
 }

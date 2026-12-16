@@ -81,6 +81,7 @@ export function commandAfterWake(text: string): string | null {
 }
 
 export interface WakeWordOpts {
+  onNativeWake?: () => Promise<void>;
   groqKey?: string;
   vertexSaJson?: string; // not used to transcribe (that's in `transcribe`) — only to
   // compute the config signature so syncWakeWord() knows when to restart the engine.
@@ -322,6 +323,7 @@ export class WakeWordListener {
       pending?: boolean;
       stoppedByUser?: boolean;
       pausedForSpeech?: boolean;
+      nativeHandoff?: boolean;
       preRoll?: string;
       speech?: boolean;
     };
@@ -339,6 +341,16 @@ export class WakeWordListener {
       if (this.lastSeq < 0 || seq > this.lastSeq) this.lastSeq = seq;
       if (st.pending && seq > 0) this.pendingHandledSeq = seq;
       this.notListeningStreak = 0;
+      return;
+    }
+    if (st.nativeHandoff && st.pending && seq > 0 && this.pendingHandledSeq !== seq) {
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+      this.lastSeq = Math.max(this.lastSeq, seq);
+      this.pendingHandledSeq = seq;
+      this.notListeningStreak = 0;
+      // Native recorder is released and local janam has completed. Never wait for
+      // the obsolete pre-roll/Whisper path or transcribe the wake phrase again.
+      void this.opts.onNativeWake?.().catch(error => this.opts.onError?.(String(error?.message || error)));
       return;
     }
     if (st.pausedForSpeech) {

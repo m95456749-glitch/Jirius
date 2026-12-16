@@ -63,7 +63,9 @@ vi.mock("../../brain/platform/stt", async (actual) => ({
 }));
 
 vi.mock("../../brain/platform/nativeSpeech", () => ({
+  authorizeNativeSpeech: vi.fn(async () => {}),
   NativeMicRecorder: class {
+    constructor(_language, partial) { mic.nativePartial = partial; }
     async start() { mic.starts++; mic.native = true; }
     onSpeechEnd(done) { mic.done = done; }
     async stop() { return Object.assign(new Blob(["native"]), { nativeTranscript: heard }); }
@@ -604,4 +606,16 @@ it("uses the native recognizer without API credentials and never uploads its fin
     expect(props.sendMessage).toHaveBeenCalledWith("چراغ را روشن کن");
     expect(transcribe).not.toHaveBeenCalled();
   } finally { vi.mocked(requireCloudAudioReady).mockResolvedValue("groq"); }
+});
+
+it("hands a native wake directly to exclusive live ASR and displays partial words", async () => {
+  await act(async () => wake.onNativeWake());
+  expect(mic.native).toBe(true);
+  const starts = mic.starts;
+  await act(async () => mic.nativePartial("سلام رفیق"));
+  expect(voice.liveTranscript).toBe("سلام رفیق");
+  await act(async () => wake.onNativeWake());
+  expect(mic.starts).toBe(starts);
+  expect(transcribe).not.toHaveBeenCalled();
+  await act(async () => voice.stopContinuousVoice());
 });

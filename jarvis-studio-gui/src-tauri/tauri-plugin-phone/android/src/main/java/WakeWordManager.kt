@@ -177,10 +177,15 @@ class WakeWordManager(
                                     lastFire = now
                                     android.util.Log.i(TAG, "NEX DETECTION")
                                     persian.reset()
-                                    beginCapture()
-                                    withContext(Dispatchers.Main) { onDetected(1f) }
+                                    // Stop the flow first. flowOn joins its producer and mic()
+                                    // finally releases AudioRecord BEFORE the service plays janam.
+                                    MicrophoneOwnership.beginConversation()
+                                    throw WakeHandoff()
                                 }
                             }
+                        } catch (_: WakeHandoff) {
+                            withContext(Dispatchers.Main) { onDetected(1f) }
+                            break // DORMANT: this manager never captures commands/re-arms itself
                         } catch (e: Exception) {
                             if (!isActive) break
                             microphoneActive = false
@@ -212,10 +217,17 @@ class WakeWordManager(
 
     /** 16 kHz mono PCM in 80 ms chunks, recorded on the IO pool so inference never
      *  holds up the microphone (the library's AudioRecorder, minus the float copy). */
+    private class WakeHandoff : RuntimeException()
+    @Volatile private var recorder: AudioRecord? = null
+    @Volatile private var retiring: Job? = null
+
     private class MicrophoneSilenced : IllegalStateException("Android silenced the wake microphone; open NEX and check microphone access.")
 
     @SuppressLint("MissingPermission") // checked in start()
     private fun mic(): Flow<ShortArray> = flow {
+        val ownership = MicrophoneOwnership.acquireWake()
+            ?: throw IllegalStateException("Wake microphone is DORMANT or already owned")
+        try {
         val min = AudioRecord.getMinBufferSize(SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
         val rec = AudioRecord(
             MediaRecorder.AudioSource.VOICE_RECOGNITION,
@@ -224,6 +236,7 @@ class WakeWordManager(
             AudioFormat.ENCODING_PCM_16BIT,
             maxOf(min, CHUNK * 2),
         )
+        recorder = rec
         // Optional hardware effects: unsupported devices still record; never synthesize gain
         // by clipping PCM. Release effects together with their one AudioRecord session.
         val effects = MicrophoneEffectRack { name ->
@@ -278,24 +291,32 @@ class WakeWordManager(
             try { if (rec.recordingState == AudioRecord.RECORDSTATE_RECORDING) rec.stop() } catch (_: RuntimeException) {}
             effects.release()
             rec.release()
+            recorder = null
         }
+        } finally { MicrophoneOwnership.release(ownership) }
     }.flowOn(Dispatchers.IO)
 
     fun stop() {
         microphoneActive = false
-        // Stopped mid-command (the toggle, a recycle): hand over what was heard rather than
-        // lose it with the loop.
-        advanceCapture(null, loud = false, force = true)?.let { onClip(it.audio(), it.speech) }
-        val j = job
+        // Drop interrupted command audio; never flush it as another wake/command.
+        val j = job ?: retiring
         job = null
-        // Cancel without blocking the UI. The decoder is closed only by the inference
-        // coroutine's finally block, never while native acceptWaveForm is in flight.
-        reaper.launch { j?.cancelAndJoin() }
-
+        retiring = j
+        j?.cancel()
+        // Unblock READ_BLOCKING off the UI thread, then wait for the IO finally.
+        reaper.launch {
+            try { recorder?.stop() } catch (_: RuntimeException) { }
+            j?.cancelAndJoin()
+        }
     }
 
-    fun release() {
-        stop()
-        scope.cancel()
+    fun awaitReleased(completed: () -> Unit) {
+        val j = job ?: retiring
+        reaper.launch {
+            j?.join()
+            withContext(Dispatchers.Main) { completed() }
+        }
     }
+
+    fun release() { stop(); scope.cancel() }
 }

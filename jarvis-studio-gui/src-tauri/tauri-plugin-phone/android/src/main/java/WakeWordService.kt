@@ -104,15 +104,21 @@ class WakeWordService : Service() {
             get() = instance?.pausedForSpeech == true
 
         /** Temporarily release AudioRecord without stopping the foreground service. */
-        fun setCaptureActive(active: Boolean) { instance?.setCaptureLease(active) }
+        fun setCaptureActive(active: Boolean, released: () -> Unit = {}) {
+            val service = instance
+            if (active) MicrophoneOwnership.beginConversation() else MicrophoneOwnership.endConversation()
+            if (service == null) released() else service.setCaptureLease(active, released)
+        }
+        val nativeHandoff: Boolean get() = instance?.handoffPending == true
+        fun consumeHandoff() { instance?.handoffPending = false; clearPendingWake() }
 
         fun pauseForSpeech() {
-            instance?.pauseForSpeechInternal()
+            instance?.let { it.speechActive = true; it.pauseForSpeechInternal() }
         }
 
         /** Resume only an existing service; user-disabled wake word is never restarted here. */
         fun resumeAfterSpeech() {
-            instance?.resumeAfterSpeechInternal()
+            instance?.let { it.speechActive = false; it.resumeAfterSpeechInternal() }
         }
 
         /** The reason the LAST start attempt failed, if any — read after the service
@@ -207,20 +213,37 @@ class WakeWordService : Service() {
     }
 
     private var captureActive = false
-    private val captureLeaseTimeout = Runnable { captureActive = false; resumeAfterSpeechInternal() }
-    private fun setCaptureLease(active: Boolean) {
+    private var speechActive = false
+    private var handoffPending = false
+    private var releasing: WakeWordManager? = null
+    private val captureLeaseTimeout = Runnable {
+        // Expiry is crash recovery, not permission to steal an active ASR mic.
+        if (handoffPending && !MicrophoneOwnership.busy() && !speechActive) {
+            captureActive = false; handoffPending = false; clearPendingWake()
+            MicrophoneOwnership.endConversation(); resumeAfterSpeechInternal()
+        }
+        // Once accepted, only an explicit conversation close releases DORMANT.
+        // A throttled WebView timer during model/network work is not silence.
+    }
+    private fun setCaptureLease(active: Boolean, released: () -> Unit = {}) {
         captureActive = active
         recycleHandler.removeCallbacks(captureLeaseTimeout)
         if (active) {
-            pauseForSpeechInternal()
+            pauseForSpeechInternal(released)
             recycleHandler.postDelayed(captureLeaseTimeout, 45_000L)
-        } else resumeAfterSpeechInternal()
+        } else {
+            handoffPending = false
+            clearPendingWake()
+            resumeAfterSpeechInternal()
+            released()
+        }
     }
 
     private var manager: WakeWordManager? = null
     @Volatile private var pausedForSpeech = false
     private val recycleHandler = android.os.Handler(android.os.Looper.getMainLooper())
     private val recycleRunnable = Runnable { recycleEngine() }
+    private val rearmRunnable = Runnable { resumeAfterSpeechInternal() }
     private var recoveryAttempt = 0
     private val recoveryRunnable = Runnable { recoverMicrophone() }
 
@@ -309,21 +332,26 @@ class WakeWordService : Service() {
             },
             acknowledging = { acknowledgement?.playing == true },
             onDetected = { _ ->
+                // Manager has already released AudioRecord. Latch DORMANT before any
+                // acknowledgement, UI callback, notification or TTS can race a restart.
                 acquireDetectionPower()
-                val seq = wakeSeq.incrementAndGet()
-                pendingWakeSeq.set(seq)
-                // Native-only raw resource. Failure is silent + logged, NEVER System TTS.
-                if (acknowledgement?.play() != true)
-                    android.util.Log.w(TAG, "Dilara raw acknowledgement could not play; no voice fallback")
-                publishWakeEntry()
-                AssistInbox.surfaceForWake(applicationContext)
-                // If Android/keyguard prevents automatic surfacing, keep a user-tappable
-                // pending-command notification instead of silently losing the wake.
-                try {
-                    (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager)
-                        .notify(NOTIF_ID, buildNotification())
-                } catch (_: RuntimeException) { }
-                onDetected?.invoke()
+                MicrophoneOwnership.beginConversation()
+                setCaptureLease(true)
+                val announce: (Boolean) -> Unit = {
+                    if (instance === this && captureActive && !isStoppedByUser) {
+                        releaseDetectionPower()
+                        handoffPending = true
+                        val seq = wakeSeq.incrementAndGet()
+                        pendingWakeSeq.set(seq)
+                        publishWakeEntry()
+                        AssistInbox.surfaceForWake(applicationContext)
+                        onDetected?.invoke()
+                    }
+                }
+                if (acknowledgement?.play(announce) != true) {
+                    android.util.Log.w(TAG, "Local janam unavailable; no synthetic fallback")
+                    // play() settles its completion even on failure.
+                }
             },
             // Arrives once the command after its detection has ended (or the engine stops), for
             // the wake that detection counted — one detection at a time, both on the main thread.
@@ -345,15 +373,25 @@ class WakeWordService : Service() {
         recycleHandler.postDelayed(recycleRunnable, RECYCLE_INTERVAL_MS)
     }
 
-    private fun pauseForSpeechInternal() {
-        if (pausedForSpeech) return
+    private fun pauseForSpeechInternal(released: () -> Unit = {}) {
+        if (pausedForSpeech) {
+            val old = releasing
+            if (old == null) released() else old.awaitReleased(released)
+            return
+        }
         pausedForSpeech = true
         engineGeneration++ // ignore any readiness/failure callback queued by the old recorder
         releaseDetectionPower()
         recycleHandler.removeCallbacks(recycleRunnable)
         recycleHandler.removeCallbacks(recoveryRunnable)
-        manager?.release()
+        val old = manager
         manager = null
+        releasing = old
+        old?.release()
+        if (old == null) released() else old.awaitReleased {
+            if (releasing === old) releasing = null
+            released()
+        }
         try {
             val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             nm.notify(NOTIF_ID, buildNotification(paused = true))
@@ -361,7 +399,12 @@ class WakeWordService : Service() {
     }
 
     private fun resumeAfterSpeechInternal() {
-        if (captureActive || !pausedForSpeech) return
+        if (captureActive || speechActive || MicrophoneOwnership.dormant() || !pausedForSpeech || isStoppedByUser || instance !== this) return
+        if (releasing != null || MicrophoneOwnership.busy()) {
+            recycleHandler.removeCallbacks(rearmRunnable)
+            recycleHandler.postDelayed(rearmRunnable, 100L)
+            return
+        }
         pausedForSpeech = false
         if (manager == null) {
             val resumed = newManager()
@@ -539,6 +582,7 @@ class WakeWordService : Service() {
         recycleHandler.removeCallbacks(recycleRunnable)
         recycleHandler.removeCallbacks(recoveryRunnable)
         recycleHandler.removeCallbacks(captureLeaseTimeout)
+        recycleHandler.removeCallbacks(rearmRunnable)
         try { (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).cancel(WAKE_NOTIF_ID) } catch (_: RuntimeException) { }
         releaseDetectionPower()
         acknowledgement?.release()

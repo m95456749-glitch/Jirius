@@ -17,7 +17,7 @@ import {
   normalizePersianTranscript,
   transcribe,
 } from "../../brain/platform/stt";
-import { NativeMicRecorder } from "../../brain/platform/nativeSpeech";
+import { NativeMicRecorder, authorizeNativeSpeech } from "../../brain/platform/nativeSpeech";
 import { requireCloudAudioReady, CLOUD_AUDIO_SETTINGS_CHANGED } from "../../brain/platform/cloudAudioConsent";
 import { setVoiceCaptureLease } from "../../brain/platform/voiceCaptureLease";
 import { syncWakeWord } from "../../brain/platform/wakeword";
@@ -111,6 +111,7 @@ export function useVoice({
   // Explicit foreground-only conversation session. Never persisted and no wake word.
   const [continuousVoice, setContinuousVoice] = useState(false);
   const continuousRef = useRef(false);
+  const nativeWakeConversation = useRef(false);
   const voiceTurnRef = useRef(false);
   const transcriptionAbortRef = useRef(null);
   const voskReleaseRef = useRef(null);
@@ -132,7 +133,9 @@ export function useVoice({
       const generation = ++listenGenerationRef.current;
       listenStartingRef.current = true;
       try {
-        const provider = localConversation ? null : await requireCloudAudioReady(stored);
+        const provider = nativeWakeConversation.current
+          ? (await authorizeNativeSpeech(), "android")
+          : localConversation ? null : await requireCloudAudioReady(stored);
         if (!localConversation && provider !== "android" && !stored.groqKey && !stored.vertexSaJson)
           throw new Error("Voice input needs either a Vertex AI Service Account or Groq API key. Add one in Settings.");
         if (generation !== listenGenerationRef.current) return false;
@@ -142,7 +145,8 @@ export function useVoice({
         // Wait for a confirmed native stop; never open a microphone on a failed bridge.
         if (!(await stopTtsForCapture())) throw new Error("Couldn't stop audio playback.");
         if (generation !== listenGenerationRef.current) return false;
-        if (continuousRef.current || provider === "android") await setVoiceCaptureLease(true);
+        // Await actual native AudioRecord release for EVERY foreground capture.
+        await setVoiceCaptureLease(true);
         if (generation !== listenGenerationRef.current) return false;
         micRef.current?.cancel();
         micRef.current = provider === "android"
@@ -209,6 +213,8 @@ export function useVoice({
         if (generation !== listenGenerationRef.current) return false;
         pushWarning("Couldn't access the microphone: " + (e?.message || e));
         listeningRef.current = false;
+        micRef.current?.cancel();
+        if (!continuousRef.current) void setVoiceCaptureLease(false).catch(() => {});
         setStatus("idle");
         return false;
       } finally {
@@ -251,7 +257,7 @@ export function useVoice({
         /* Discard, never transcribe. */
       }
     }
-    if (micRef.current instanceof NativeMicRecorder && !continuousRef.current)
+    if (!continuousRef.current)
       void setVoiceCaptureLease(false).catch(() => {});
     if (wasListening && !busyRef.current) setStatus("idle");
   }, [listeningRef, busyRef, setStatus]);
@@ -305,8 +311,6 @@ export function useVoice({
       } catch {
         /* ignore */
       }
-      if (micRef.current instanceof NativeMicRecorder && !continuousRef.current)
-        void setVoiceCaptureLease(false).catch(() => {});
       if (generation !== listenGenerationRef.current) return;
       let text = "";
       let failed = false;
@@ -346,6 +350,7 @@ export function useVoice({
         continuousRef.current = false;
         setContinuousVoice(false);
         setStatus("idle");
+        void setVoiceCaptureLease(false).catch(() => {});
         return; // Keep the actionable Persian error; do not overwrite it or send an empty turn.
       }
       // A stop/background event during upload invalidates the result before it reaches the brain.
@@ -389,7 +394,10 @@ export function useVoice({
           return;
         }
       }
-      if (!continuousRef.current || generation !== listenGenerationRef.current) return;
+      if (!continuousRef.current || generation !== listenGenerationRef.current) {
+        if (!continuousRef.current) void setVoiceCaptureLease(false).catch(() => {});
+        return;
+      }
       if (failed || silent || !text.trim()) {
         continuousRef.current = false;
         setContinuousVoice(false);
@@ -433,7 +441,14 @@ export function useVoice({
       bargePendingRef.current?.resolve(null);
       bargeAvailableRef.current = false;
     }); }, 15_000);
-    return () => { clearInterval(renew); void setVoiceCaptureLease(false).catch(() => {}); };
+    return () => {
+      clearInterval(renew);
+      void (async () => {
+        micRef.current?.cancel();
+        await stopTtsForCapture();
+        if (!continuousRef.current) await setVoiceCaptureLease(false);
+      })().catch(() => {});
+    };
   }, [continuousVoice]);
 
   useEffect(() => {
@@ -509,11 +524,14 @@ export function useVoice({
     if (!busyRef.current) setStatus("idle");
   }, [cancelListen, busyRef, setStatus, turnAbortRef]);
 
-  const startContinuousVoice = useCallback(async () => {
+  const startContinuousVoice = useCallback(async (nativeWake = false) => {
     if (continuousRef.current || busyRef.current || listeningRef.current || listenStartingRef.current) return;
     if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+    nativeWakeConversation.current = nativeWake === true;
     continuousRef.current = true;
-    bargeAvailableRef.current = true;
+    // One main ASR microphone only: don't start a parallel barge-in recorder in
+    // a native wake conversation while the assistant is speaking.
+    bargeAvailableRef.current = nativeWake !== true;
     setContinuousVoice(true);
     if (!(await startListen({ autoSend: true }))) {
       continuousRef.current = false;
@@ -626,8 +644,8 @@ export function useVoice({
   // through a ref that always holds the current ones.
   const wakeHandlersRef = useRef(null);
   useEffect(() => {
-    wakeHandlersRef.current = { sendHeard, freeToListen };
-  }, [sendHeard, freeToListen]);
+    wakeHandlersRef.current = { sendHeard, freeToListen, startContinuousVoice };
+  }, [sendHeard, freeToListen, startContinuousVoice]);
   const setAlwaysOnMode = useCallback(
     (on) => {
       setStored((prev) => {
@@ -657,6 +675,11 @@ export function useVoice({
       alwaysOn
         ? {
             groqKey,
+            onNativeWake: async () => {
+              if (busyRef.current || listeningRef.current || listenStartingRef.current) return;
+              setWakeTriggered(n => n + 1);
+              await wakeHandlersRef.current?.startContinuousVoice(true);
+            },
             vertexSaJson: saJson,
             transcribe: (blob, o) =>
               transcribe(blob, { groqKey, vertexSaJson: saJson, language: stored.language, ...o }),

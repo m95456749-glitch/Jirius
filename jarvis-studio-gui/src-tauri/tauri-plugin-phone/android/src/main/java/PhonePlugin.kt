@@ -1479,8 +1479,9 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
         val args = invoke.parseArgs(WakeWordStartArgs::class.java)
         args.captureActive?.let {
             activity.runOnUiThread {
-                WakeWordService.setCaptureActive(it)
-                invoke.resolve(result(true, "Voice capture lease updated"))
+                WakeWordService.setCaptureActive(it) {
+                    invoke.resolve(result(true, "Wake AudioRecord released; voice lease updated"))
+                }
             }
             return
         }
@@ -1601,6 +1602,7 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
         res.put("pending", WakeWordService.isWakePending(seq))
         res.put("stoppedByUser", WakeWordService.isStoppedByUser)
         res.put("pausedForSpeech", WakeWordService.isPausedForSpeech)
+        res.put("nativeHandoff", WakeWordService.nativeHandoff)
         // Once the command after the wake has ended, a poll also carries the clip (wake +
         // command, up to ~18 s / ~770 KB, sent once) for wakeword.ts to transcribe.
         WakeWordService.takePreRoll(seq)?.let {
@@ -1849,7 +1851,7 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
                         "اجازهٔ جداگانهٔ Android Native را در تنظیمات صدا فعال کنید."
                     }
                     val provider = secureSecrets.get("cloudAudioProvider")
-                    check(provider == "android" || provider == "groq") { "مقصد تشخیص گفتار تغییر کرده است." }
+                    check(provider == "android" || provider == "groq" || provider == "google") { "مقصد تشخیص گفتار تغییر کرده است." }
                     check(ContextCompat.checkSelfPermission(activity, android.Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
                         "مجوز میکروفون لازم است."
                     }
@@ -1857,7 +1859,16 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
                         require(args.audio.length <= 2_700_000)
                         android.util.Base64.decode(args.audio, android.util.Base64.DEFAULT)
                     } else null
-                    nativeSpeech.start(args.id, args.language, pcm)
+                    WakeWordService.setCaptureActive(true) {
+                        try {
+                            check(!voicePluginDestroyed) { "Voice plugin closed" }
+                            check(secureSecrets.get("cloudAudioConsentAndroid") == "audio-transcription-v1") { "اجازهٔ Android لغو شد." }
+                            nativeSpeech.start(args.id, args.language, pcm)
+                            if (args.action == "start") WakeWordService.consumeHandoff()
+                            invoke.resolve(nativeSpeech.state(args.id))
+                        } catch (e: Exception) { invoke.reject(e.message ?: "Android STT unavailable") }
+                    }
+                    return@runOnUiThread
                 } else when (args.action) {
                     "stop" -> nativeSpeech.stop(args.id)
                     "cancel" -> nativeSpeech.cancel(args.id)

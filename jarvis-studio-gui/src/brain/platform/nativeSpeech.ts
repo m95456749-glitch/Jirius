@@ -7,9 +7,9 @@ const call = (action: string, id: string, language = "fa", audio = "") =>
   invoke<State>("plugin:phone|native_speech", { action, id, language, audio });
 const cancelled = () => new DOMException("Cancelled", "AbortError");
 
-async function authorize() {
+export async function authorizeNativeSpeech() {
   const provider = await getCloudAudioProvider();
-  if ((provider !== "android" && provider !== "groq") || !(await hasCloudAudioConsent("android")))
+  if ((provider !== "android" && provider !== "groq" && provider !== "google") || !(await hasCloudAudioConsent("android")))
     throw new Error("اجازهٔ جداگانهٔ Android Native (Google) را در تنظیمات صدا فعال کنید؛ این موتور ممکن است صوت را آنلاین پردازش کند.");
 }
 
@@ -17,7 +17,7 @@ async function authorize() {
  * Polling works even on WebViews where plugin events are not delivered reliably. */
 async function recognize(action: "start" | "audio", language: string, audio: string,
   signal: AbortSignal, onPartial?: (text: string) => void, onStarted?: (id: string) => void): Promise<string> {
-  await authorize();
+  await authorizeNativeSpeech();
   if (signal.aborted) throw cancelled();
   const id = crypto.randomUUID();
   const abort = () => { void call("cancel", id).catch(() => {}); };
@@ -53,7 +53,7 @@ async function recognize(action: "start" | "audio", language: string, audio: str
  * Decode locally; no alternative cloud API or key is involved. */
 export async function transcribeNativeAudio(blob: Blob, language: string, signal?: AbortSignal): Promise<string> {
   return withCloudAudioRequest(signal, async active => {
-    await authorize();
+    await authorizeNativeSpeech();
     if (!blob.size) throw new Error("صدایی ضبط نشد.");
     if (blob.size > 8 * 1024 * 1024) throw new Error("فایل صوتی بیش از حد بزرگ است.");
     const context = new AudioContext();

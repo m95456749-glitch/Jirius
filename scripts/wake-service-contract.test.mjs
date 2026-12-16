@@ -23,11 +23,11 @@ test('screen-off detection has only a ten-second event CPU lease with cleanup', 
   assert.match(service, /setReferenceCounted\(false\)/);
   assert.match(service, /if \(!detectionWakeLock.isHeld\) detectionWakeLock.acquire\(10_000L\)/);
   assert.doesNotMatch(service, /acquire\(RECYCLE_INTERVAL_MS|renewListeningPower/);
-  assert.match(service, /private fun pauseForSpeechInternal\(\)[\s\S]*?releaseDetectionPower\(\)/);
+  assert.match(service, /private fun pauseForSpeechInternal\(released:[\s\S]*?releaseDetectionPower\(\)/);
   assert.match(service, /override fun onDestroy\(\)[\s\S]*?releaseDetectionPower\(\)/);
   assert.match(service, /onClip = \{ audio, speech ->\s*releaseDetectionPower\(\)/);
   const detected = service.slice(service.indexOf('onDetected = { _ ->'), service.indexOf('// Arrives once the command'));
-  assert.ok(detected.indexOf('acquireDetectionPower()') < detected.indexOf('acknowledgement?.play()'));
+  assert.ok(detected.indexOf('acquireDetectionPower()') < detected.indexOf('acknowledgement?.play(announce)'));
 });
 test('native microphone blocks on microbuffers and fails honestly on OS silence', () => {
   const manager = readFileSync(java + 'WakeWordManager.kt', 'utf8');
@@ -41,8 +41,9 @@ test('native microphone blocks on microbuffers and fails honestly on OS silence'
 });
 test('cue happens locally before UI callback and never dismisses secure keyguard', () => {
   const detected = service.slice(service.indexOf('onDetected = { _ ->'), service.indexOf('// Arrives once the command'));
-  assert.ok(detected.indexOf('acknowledgement?.play()') < detected.indexOf('AssistInbox.surfaceForWake('));
-  assert.ok(detected.indexOf('acknowledgement?.play()') < detected.indexOf('onDetected?.invoke()'));
+  assert.match(detected, /val announce: \(Boolean\) -> Unit/);
+  assert.match(detected, /acknowledgement\?\.play\(announce\)/);
+  assert.match(detected, /setCaptureLease\(true\)/);
   assert.doesNotMatch(service, /ToneGenerator|TextToSpeech|\.speak\(/);
   const inbox = readFileSync(java + 'AssistInbox.kt', 'utf8');
   assert.doesNotMatch(inbox, /isKeyguardLocked != false\) return/);
@@ -64,7 +65,7 @@ test('Persian acoustic detection feeds the same local cue/capture path, without 
   const spotter = readFileSync(java + 'PersianWakeSpotter.kt', 'utf8');
   assert.match(manager, /persian\.accept\(chunk\)/);
   assert.doesNotMatch(manager, /predictWakeWord|hey_jarvis/);
-  assert.match(manager, /beginCapture\(\)[\s\S]*?onDetected\(1f\)/);
+  assert.match(manager, /throw WakeHandoff\(\)[\s\S]*?catch \(_: WakeHandoff\)[\s\S]*?onDetected\(1f\)/);
   assert.match(spotter, /Recognizer\(model, 16000f, grammar\)/);
   assert.match(spotter, /partialResult/);
   assert.doesNotMatch(spotter, /AudioRecord\(|SpeechRecognizer\.|https?:\/\//);
@@ -88,7 +89,7 @@ test('Nex acknowledgement is a small local Persian clip, with a full listening w
   const capture = readFileSync(java + 'WakePreRoll.kt', 'utf8');
   assert.match(capture, /MIN_LISTEN_MS = 1_000L/);
   assert.match(capture, /SILENCE_MS = 1_000L/);
-  assert.match(service, /acknowledgement\?\.play\(\)/);
+  assert.match(service, /acknowledgement\?\.play\(announce\)/);
   const manager = readFileSync(java + 'WakeWordManager.kt', 'utf8');
   assert.match(manager, /maskPlayback = acknowledging\(\)/);
   assert.doesNotMatch(manager, /OnnxModelRunner|predictWakeWord/);
