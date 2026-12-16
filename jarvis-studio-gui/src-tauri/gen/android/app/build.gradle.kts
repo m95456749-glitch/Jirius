@@ -14,18 +14,18 @@ val tauriProperties = Properties().apply {
 }
 
 android {
-    compileSdk = 36
+    compileSdk = 34
     namespace = "com.arvo.app"
     defaultConfig {
         manifestPlaceholders["usesCleartextTraffic"] = "false"
         applicationId = "com.arvo.app"
         minSdk = 24
-        targetSdk = 36
-        versionCode = tauriProperties.getProperty("tauri.android.versionCode", "3020001").toInt()
+        targetSdk = 34
+        versionCode = tauriProperties.getProperty("tauri.android.versionCode", "3020002").toInt()
         versionName = tauriProperties.getProperty("tauri.android.versionName", "3.2.0")
         // Fail closed on stale generated properties instead of silently shipping a downgrade.
-        require(versionCode == 3020001 && versionName == "3.2.0") {
-            "Android version differs from release 3.2.0 (3020001); regenerate Tauri properties"
+        require(versionCode == 3020002 && versionName == "3.2.0") {
+            "Android version differs from release 3.2.0 (3020002); regenerate Tauri properties"
         }
     }
     // Intentionally PUBLIC community-build key, versioned so clean CI runners and
@@ -108,9 +108,9 @@ rust {
 // Repositories are inherited from root allprojects: google(), then mavenCentral().
 // Keep a single repository policy rather than adding duplicate/mirror endpoints here.
 dependencies {
-    implementation("androidx.webkit:webkit:1.14.0")
-    implementation("androidx.appcompat:appcompat:1.7.1")
-    implementation("androidx.activity:activity-ktx:1.10.1")
+    implementation("androidx.webkit:webkit:1.11.0")
+    implementation("androidx.appcompat:appcompat:1.7.0")
+    implementation("androidx.activity:activity-ktx:1.9.0")
     implementation("com.google.android.material:material:1.12.0")
     testImplementation("junit:junit:4.13.2")
     androidTestImplementation("androidx.test.ext:junit:1.1.4")

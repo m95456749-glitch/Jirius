@@ -14,11 +14,13 @@ def verify(text):
     minimum = int(sdk.get(ANDROID + 'minSdkVersion', '1'))
     target = int(sdk.get(ANDROID + 'targetSdkVersion', '1'))
     maximum = sdk.get(ANDROID + 'maxSdkVersion')
-    if not (minimum <= 34 <= target) or (maximum and int(maximum) < 34):
-        raise ValueError('SDK range excludes Android 14 or target is below API 34')
+    if minimum != 24 or target != 34 or (maximum and int(maximum) < 34):
+        raise ValueError('Release requires minSdk=24 and targetSdk=34')
     app = root.find('application')
     if app is None:
         raise ValueError('Missing application')
+    if app.get(ANDROID + 'extractNativeLibs') != 'true':
+        raise ValueError('Release requires explicit extractNativeLibs=true')
     components = []
     for tag in ('activity', 'activity-alias', 'service', 'receiver'):
         for element in app.findall(tag):

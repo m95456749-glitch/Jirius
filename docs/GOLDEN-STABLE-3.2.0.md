@@ -1,4 +1,4 @@
-# NEX 3.2.0 stable candidate (3020001)
+# NEX 3.2.0 stable candidate (3020002)
 
 ## Release invariants
 
@@ -54,3 +54,17 @@ release Kotlin unit tests and actual APK validation. These are not equivalent to
 an on-device install, thermal or background endurance test. A universal 100% fix
 for Android's generic package-invalid message cannot be inferred from signature
 verification; obtain the exact package-manager install code when it persists.
+
+## API 34 compatibility rebuild
+
+The application and local phone plugin compile with API 34; the application
+explicitly targets 34 with minimum 24. The final merged manifest must contain
+`extractNativeLibs=true`; `aapt dump badging` must report exactly SDK 24 / target 34.
+The build number was incremented to 3020002 to identify this update.
+WebKit, Activity, AppCompat and CameraX use API-34-compatible releases instead of
+versions that require a newer compile SDK. The API-35+ `assetsPaths` configChanges
+flag was removed; all API-34 configuration flags remain.
+
+A target SDK above the installed OS is not in itself an unknown APK format or a
+proven cause of INSTALL_PARSE_FAILED. This rebuild honors the API-34 constraint
+without claiming that it establishes the cause of a device-specific install error.

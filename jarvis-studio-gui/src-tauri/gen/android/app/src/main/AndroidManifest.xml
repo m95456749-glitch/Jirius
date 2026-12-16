@@ -81,15 +81,16 @@
         android:label="@string/app_name"
         android:theme="@style/Theme.jarvis_studio_gui"
         android:allowBackup="false"
+        android:extractNativeLibs="true"
         android:usesCleartextTraffic="${usesCleartextTraffic}">
         <!-- Internal biometric prompt activity contributed by the Tauri plugin.
              Explicitly private; no external intent entry point is needed. -->
         <activity android:name="app.tauri.biometric.BiometricActivity" android:exported="false" />
         <!-- Every config change, so Android never relaunches the activity: tao ends the whole
-             process when it's destroyed. assetsPaths = an overlay changed (fonts, theme colours). -->
+             process when it's destroyed. API 34 flags only; no newer assetsPaths configuration enum. -->
         <activity
             android:icon="@mipmap/arvo_launcher"
-            android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|orientation|screenLayout|uiMode|screenSize|smallestScreenSize|density|layoutDirection|colorMode|grammaticalGender|fontScale|fontWeightAdjustment|assetsPaths"
+            android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|orientation|screenLayout|uiMode|screenSize|smallestScreenSize|density|layoutDirection|colorMode|grammaticalGender|fontScale|fontWeightAdjustment"
             android:launchMode="singleTask"
             android:label="@string/main_activity_title"
             android:name=".MainActivity"

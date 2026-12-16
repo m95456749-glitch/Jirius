@@ -65,11 +65,12 @@ jobs:
       - name: Confirm Android SDK and NDK
         run: |
           set -euo pipefail
-          test -f "$ANDROID_HOME/platforms/android-36/android.jar"
+          sdkmanager "platforms;android-34" "build-tools;35.0.0"
+          test -f "$ANDROID_HOME/platforms/android-34/android.jar"
           ndk="${ANDROID_NDK_LATEST_HOME:-${ANDROID_NDK_HOME:-}}"
           test -n "$ndk" && test -d "$ndk"
           echo "NDK_HOME=$ndk" >> "$GITHUB_ENV"
-          echo "Android SDK 36 and runner NDK are present."
+          echo "Android SDK 34 and runner NDK are present."
       - name: Fetch the built-in Persian voice with SHA-256 checks
         run: |
           set -euo pipefail
@@ -233,6 +234,10 @@ jobs:
           "$analyzer" dex packages --defined-only "$apk" > "$RUNNER_TEMP/arvo-build-report/dex-packages.txt"
           grep -F 'com.jarvis.phone.EmbeddedTts' "$RUNNER_TEMP/arvo-build-report/dex-packages.txt"
           build_tools="$ANDROID_HOME/build-tools/35.0.0"
+          "$build_tools/aapt" dump badging "$apk" > "$RUNNER_TEMP/arvo-build-report/aapt-badging.txt"
+          grep -Fx "targetSdkVersion:'34'" "$RUNNER_TEMP/arvo-build-report/aapt-badging.txt"
+          grep -Fx "sdkVersion:'24'" "$RUNNER_TEMP/arvo-build-report/aapt-badging.txt"
+          echo "::notice::aapt dump badging: sdkVersion=24 targetSdkVersion=34"
           # Verify only: NEVER realign/repack an already signed APK.
           "$build_tools/zipalign" -c -P 16 -v 4 "$apk" > "$RUNNER_TEMP/arvo-build-report/zipalign.txt"
           unzip -t "$apk" > "$RUNNER_TEMP/arvo-build-report/apk-unzip-test.txt"
@@ -279,7 +284,7 @@ jobs:
             --notes "NEX ${version}, Android versionCode ${code}. Signed with the unchanged permanent certificate; v1 and v2 cryptographically verified. Versioned APK is byte-identical to NEX-arm64-release.apk. ZIP32 contains only NEX-arm64-release.apk at its root. CRC, unzip -t and zipalign verified. Source: $GITHUB_SHA" \
             "$delivery/$named_apk" "$delivery/NEX-arm64-release.apk" "$delivery/NEX-arm64-release.zip" "$delivery/SHA256SUMS.txt" \
             "$RUNNER_TEMP/arvo-build-report/final-signature.txt" "$RUNNER_TEMP/arvo-build-report/manifest-check.txt" \
-            "$RUNNER_TEMP/arvo-build-report/reported-apk-signature.txt" "$RUNNER_TEMP/arvo-build-report/signature-v1-v2.txt" "$RUNNER_TEMP/arvo-build-report/native-optimization.json"
+            "$RUNNER_TEMP/arvo-build-report/reported-apk-signature.txt" "$RUNNER_TEMP/arvo-build-report/signature-v1-v2.txt" "$RUNNER_TEMP/arvo-build-report/native-optimization.json" "$RUNNER_TEMP/arvo-build-report/aapt-badging.txt"
           echo "### Android-compatible direct downloads" >> "$GITHUB_STEP_SUMMARY"
           echo "https://github.com/$GITHUB_REPOSITORY/releases/tag/$tag" >> "$GITHUB_STEP_SUMMARY"
       - name: Upload build diagnostics

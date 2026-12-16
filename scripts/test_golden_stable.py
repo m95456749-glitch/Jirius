@@ -51,8 +51,21 @@ class GoldenStableTests(unittest.TestCase):
 
     def test_exact_release_designation_and_order(self):
         config = json.loads((ROOT / 'jarvis-studio-gui/src-tauri/tauri.conf.json').read_text())
-        self.assertEqual((config['version'], config['bundle']['android']['versionCode']), ('3.2.0', 3020001))
+        self.assertEqual((config['version'], config['bundle']['android']['versionCode']), ('3.2.0', 3020002))
         workflow = (ROOT / '.github/workflows/build-apk.yml').read_text()
         self.assertIn('named_apk="NEX-${version}-stable-arm64.apk"', workflow)
         self.assertLess(workflow.index('python3 scripts/optimize_android_apk.py'), workflow.index('"$tools/zipalign" -f'))
         self.assertLess(workflow.index('"$tools/zipalign" -f'), workflow.index('"$tools/apksigner" sign'))
+
+    def test_strict_api34_build_and_native_extraction(self):
+        import xml.etree.ElementTree as ET
+        android = '{http://schemas.android.com/apk/res/android}'
+        root = ET.parse(ROOT / 'jarvis-studio-gui/src-tauri/gen/android/app/src/main/AndroidManifest.xml').getroot()
+        self.assertEqual(root.find('application').get(android + 'extractNativeLibs'), 'true')
+        for relative in ('jarvis-studio-gui/src-tauri/gen/android/app/build.gradle.kts',
+                         'jarvis-studio-gui/src-tauri/tauri-plugin-phone/android/build.gradle.kts'):
+            gradle = (ROOT / relative).read_text()
+            self.assertIn('compileSdk = 34', gradle)
+            self.assertIn('minSdk = 24', gradle)
+            self.assertNotRegex(gradle, r'(?:compileSdk|targetSdk) = 3[56]')
+        self.assertIn('targetSdk = 34', (ROOT / 'jarvis-studio-gui/src-tauri/gen/android/app/build.gradle.kts').read_text())

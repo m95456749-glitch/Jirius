@@ -14,7 +14,7 @@ val hasBuiltInVoice = sherpaAar.exists() && embeddedVoice.isDirectory
 
 android {
     namespace = "com.jarvis.phone"
-    compileSdk = 36
+    compileSdk = 34
     defaultConfig {
         minSdk = 24
         consumerProguardFiles("proguard-rules.pro")
@@ -63,9 +63,9 @@ dependencies {
     implementation("com.alphacephei:vosk-android:0.3.75@aar")
     implementation("net.java.dev.jna:jna:5.18.1@aar")
     // Explicit gesture-camera sessions; versions are pinned for reproducible APKs.
-    implementation("androidx.camera:camera-camera2:1.4.2")
-    implementation("androidx.camera:camera-lifecycle:1.4.2")
-    implementation("androidx.camera:camera-view:1.4.2")
+    implementation("androidx.camera:camera-camera2:1.3.4")
+    implementation("androidx.camera:camera-lifecycle:1.3.4")
+    implementation("androidx.camera:camera-view:1.3.4")
     implementation("androidx.lifecycle:lifecycle-service:2.8.7")
     implementation("com.google.mediapipe:tasks-vision:1.0.0")
     implementation("androidx.core:core-ktx:1.13.1")
