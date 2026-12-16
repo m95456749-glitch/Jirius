@@ -9,6 +9,9 @@ on:
       - "jarvis-studio-gui/core/**"
       - "scripts/fetch-tts-fa.mjs"
       - "scripts/verify-stable-signing.py"
+      - "scripts/optimize_android_apk.py"
+      - "scripts/test_golden_stable.py"
+      - "jarvis-studio-gui/src-tauri/tauri.conf.json"
       - "scripts/verify_android_manifest.py"
       - "scripts/test_android_manifest.py"
       - "jarvis-studio-gui/src-tauri/gen/android/app/src/main/AndroidManifest.xml"
@@ -96,7 +99,10 @@ jobs:
           node scripts/check-contracts.mjs
           node --test scripts/*.test.mjs
       - name: Verify versioned persistent signing identity
-        run: python3 scripts/verify-stable-signing.py
+        run: |
+          python3 scripts/verify-stable-signing.py
+          python3 -m unittest discover -s scripts -p test_stable_signing.py
+          python3 -m unittest discover -s scripts -p test_golden_stable.py
       - name: Compile Android and build ARM64 release APK
         working-directory: jarvis-studio-gui
         run: |
@@ -149,7 +155,10 @@ jobs:
           # AGP already aligns before signing. Repeat explicitly into a temporary
           # file, then replace ALL signatures using the unchanged permanent key.
           # Never mutate the final APK after apksigner sign.
-          "$tools/zipalign" -f -P 16 -v 4 "$apk" "$RUNNER_TEMP/aligned.apk" > "$report/align-before-sign.txt"
+          strip=$(find "$NDK_HOME/toolchains/llvm/prebuilt" -path '*/bin/llvm-strip' | head -n 1)
+          test -x "$strip"
+          python3 scripts/optimize_android_apk.py "$apk" "$RUNNER_TEMP/optimized-unsigned.apk" --strip "$strip" --report "$report/native-optimization.json"
+          "$tools/zipalign" -f -P 16 -v 4 "$RUNNER_TEMP/optimized-unsigned.apk" "$RUNNER_TEMP/aligned.apk" > "$report/align-before-sign.txt"
           "$tools/apksigner" sign \
             --ks jarvis-studio-gui/src-tauri/gen/android/signing/nex-stable-debug.keystore \
             --ks-key-alias androiddebugkey --ks-pass pass:android --key-pass pass:android \
@@ -246,7 +255,7 @@ jobs:
           delivery="$RUNNER_TEMP/nex-delivery"
           version=$(node -p "require('./jarvis-studio-gui/src-tauri/tauri.conf.json').version")
           code=$(node -p "require('./jarvis-studio-gui/src-tauri/tauri.conf.json').bundle.android.versionCode")
-          named_apk="NEX-${version}-build${code}-arm64-release.apk"
+          named_apk="NEX-${version}-stable-arm64.apk"
           cp "$delivery/NEX-arm64-release.apk" "$delivery/$named_apk"
           cmp "$delivery/NEX-arm64-release.apk" "$delivery/$named_apk"
           (cd "$delivery" && sha256sum "$named_apk" >> SHA256SUMS.txt)
@@ -255,7 +264,7 @@ jobs:
             --notes "NEX ${version}, Android versionCode ${code}. Signed with the unchanged permanent certificate; v1 and v2 cryptographically verified. Versioned APK is byte-identical to NEX-arm64-release.apk. ZIP32 contains only NEX-arm64-release.apk at its root. CRC, unzip -t and zipalign verified. Source: $GITHUB_SHA" \
             "$delivery/$named_apk" "$delivery/NEX-arm64-release.apk" "$delivery/NEX-arm64-release.zip" "$delivery/SHA256SUMS.txt" \
             "$RUNNER_TEMP/arvo-build-report/final-signature.txt" "$RUNNER_TEMP/arvo-build-report/manifest-check.txt" \
-            "$RUNNER_TEMP/arvo-build-report/reported-apk-signature.txt" "$RUNNER_TEMP/arvo-build-report/signature-v1-v2.txt"
+            "$RUNNER_TEMP/arvo-build-report/reported-apk-signature.txt" "$RUNNER_TEMP/arvo-build-report/signature-v1-v2.txt" "$RUNNER_TEMP/arvo-build-report/native-optimization.json"
           echo "### Android-compatible direct downloads" >> "$GITHUB_STEP_SUMMARY"
           echo "https://github.com/$GITHUB_REPOSITORY/releases/tag/$tag" >> "$GITHUB_STEP_SUMMARY"
       - name: Upload build diagnostics

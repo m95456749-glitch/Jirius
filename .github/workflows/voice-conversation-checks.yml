@@ -33,6 +33,8 @@ jobs:
         working-directory: jarvis-studio-gui
         run: |
           set -euo pipefail
+          npm run test:audio 2>&1 | tee "$RUNNER_TEMP/voice-reports/audio-tests.txt"
+          npm run test:voice-dryrun 2>&1 | tee "$RUNNER_TEMP/voice-reports/wake-dryrun-tests.txt"
           npm test 2>&1 | tee "$RUNNER_TEMP/voice-reports/all-tests.txt"
           npm run test:contracts 2>&1 | tee "$RUNNER_TEMP/voice-reports/contracts.txt"
           cd ..

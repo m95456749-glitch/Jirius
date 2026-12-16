@@ -21,11 +21,11 @@ android {
         applicationId = "com.arvo.app"
         minSdk = 24
         targetSdk = 36
-        versionCode = tauriProperties.getProperty("tauri.android.versionCode", "3010003").toInt()
-        versionName = tauriProperties.getProperty("tauri.android.versionName", "3.1.1")
+        versionCode = tauriProperties.getProperty("tauri.android.versionCode", "3020001").toInt()
+        versionName = tauriProperties.getProperty("tauri.android.versionName", "3.2.0")
         // Fail closed on stale generated properties instead of silently shipping a downgrade.
-        require(versionCode == 3010003 && versionName == "3.1.1") {
-            "Android version differs from release 3.1.1 (3010003); regenerate Tauri properties"
+        require(versionCode == 3020001 && versionName == "3.2.0") {
+            "Android version differs from release 3.2.0 (3020001); regenerate Tauri properties"
         }
     }
     // Intentionally PUBLIC community-build key, versioned so clean CI runners and
@@ -90,6 +90,11 @@ android {
     // before AAPT/signing; delivery never recompresses or modifies signed APKs.
     androidResources {
         noCompress += "wav"
+    }
+    // The application module controls final APK compression, not library modules.
+    // Extract native libraries at install so download bytes remain DEFLATE-compressed.
+    packaging {
+        jniLibs.useLegacyPackaging = true
     }
     buildFeatures {
         buildConfig = true
