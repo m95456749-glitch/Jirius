@@ -1,0 +1,62 @@
+name: Inspect release APK verification
+on:
+  push:
+    branches: ["arena/a463bbe1-jirius"]
+    paths: [".github/workflows/inspect-release-verification.yml"]
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: Build APK run with diagnostic artifact
+        required: false
+permissions:
+  actions: read
+  contents: read
+jobs:
+  inspect:
+    if: github.ref == 'refs/heads/arena/a463bbe1-jirius'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Publish verification evidence as annotations
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_ID: ${{ inputs.run_id }}
+        run: |
+          set -euo pipefail
+          run="${RUN_ID:-49866681518}"
+          gh run download "$run" --repo "$GH_REPO" --name arvo-build-diagnostics --dir /tmp/report
+          python3 - <<'PY'
+          from pathlib import Path
+          root = Path('/tmp/report')
+
+          def emit(label, text, keep=None, limit=28000):
+              lines = text.splitlines()
+              if keep:
+                  lines = [l for l in lines if any(k in l for k in keep)]
+              body = ' | '.join(lines)[:limit]
+              body = body.replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')
+              print(f'::notice::{label}={body}')
+
+          for name in ('manifest-check.txt', 'apk-version.txt', 'apk-sha256.txt'):
+              p = root / name
+              if p.exists():
+                  emit(name.replace('.txt', ''), p.read_text())
+
+          sig = root / 'final-signature.txt'
+          if sig.exists():
+              emit('final_signature', sig.read_text(), keep=('Verifies', 'Verified using', 'Signer', 'certificate SHA-256', 'Number of signers'))
+          v12 = root / 'signature-v1-v2.txt'
+          if v12.exists():
+              emit('signature_v1_v2', v12.read_text(), keep=('Verifies', 'Verified using', 'Signer', 'certificate SHA-256', 'Number of signers'))
+          badging = root / 'aapt-badging.txt'
+          if badging.exists():
+              emit('aapt_badging', badging.read_text(), keep=('package:', 'sdkVersion:', 'targetSdkVersion:', 'compileSdkVersion', 'uses-permission:', 'native-code:', 'versionCode', 'versionName', 'application-label:', 'debuggable'))
+          contents = root / 'apk-contents.txt'
+          if contents.exists():
+              emit('apk_native_libs', contents.read_text(), keep=('lib/',), limit=8000)
+          opt = root / 'native-optimization.json'
+          if opt.exists():
+              emit('native_optimization', opt.read_text()[:4000])
+          PY
