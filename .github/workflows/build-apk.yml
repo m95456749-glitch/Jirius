@@ -130,8 +130,9 @@ jobs:
           }
           if ! build_android; then
             echo '::error::Android release build failed; final build log lines follow.'
-            # Surface R8 missing-class diagnostics even when buried before the tail.
-            grep -E 'Missing class|ERROR:|Error:' "$RUNNER_TEMP/arvo-build-report/build.log" | tail -n 30 | while IFS= read -r line; do
+            # Surface Kotlin (e: file:line:col ...) and R8 missing-class diagnostics even when
+            # buried before the tail.
+            grep -E '^e: |^w: .*error|Missing class|ERROR:|Error:|FAILED|Unresolved reference' "$RUNNER_TEMP/arvo-build-report/build.log" | tail -n 40 | while IFS= read -r line; do
               printf '::error::%s\n' "${line//%/%25}"
             done || true
             tail -n 80 "$RUNNER_TEMP/arvo-build-report/build.log"
