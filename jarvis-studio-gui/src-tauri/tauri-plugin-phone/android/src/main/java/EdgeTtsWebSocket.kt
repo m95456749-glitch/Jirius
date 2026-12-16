@@ -37,12 +37,20 @@ internal object EdgeTtsProtocol {
             "\"sentenceBoundaryEnabled\":\"false\",\"wordBoundaryEnabled\":\"false\"}," +
             "\"outputFormat\":\"$AUDIO_FORMAT\"}}}}\r\n"
 
-    fun ssmlMessage(requestId: String, voice: String, text: String, timestamp: String): String {
+    fun ssmlMessage(
+        requestId: String,
+        voice: String,
+        text: String,
+        timestamp: String,
+        prosody: Prosody? = null,
+    ): String {
         val parts = voice.split('-')
         val locale = if (parts.size >= 2) "${parts[0]}-${parts[1]}" else "en-US"
-        val rate = if (voice == "fa-IR-DilaraNeural") "+6%" else "+0%"
+        val baseRate = if (voice == "fa-IR-DilaraNeural") "+6%" else "+0%"
+        val chosen = ProsodyProfile.ssmlAttributes(prosody ?: Prosody(baseRate, "+0Hz"))
         val ssml = "<speak version='1.0' xmlns='http://www.w3.org/2001/10/synthesis' " +
-            "xml:lang='$locale'><voice name='$voice'><prosody pitch='+0Hz' rate='$rate' volume='+0%'>" +
+            "xml:lang='$locale'><voice name='$voice'><prosody pitch='${chosen.pitch}' " +
+            "rate='${chosen.rate}' volume='${chosen.volume}'>" +
             "${EdgeTtsText.escapeXml(text)}</prosody></voice></speak>"
         return "X-RequestId:$requestId\r\n" +
             "Content-Type:application/ssml+xml\r\n" +
@@ -143,6 +151,7 @@ internal class EdgeTtsWebSocket {
         text: String,
         voice: String,
         isCurrent: () -> Boolean,
+        prosody: Prosody? = null,
     ): ByteArray {
         require(text.isNotBlank()) { "Edge TTS text is empty." }
         val allowedVoice = when (voice) {
@@ -154,7 +163,7 @@ internal class EdgeTtsWebSocket {
             ensureActive(isCurrent)
             val token = EdgeTtsAuth.generate((System.currentTimeMillis() + clockOffsetMillis) / 1_000L)
             try {
-                return synthesizeOnce(text, allowedVoice, token, isCurrent)
+                return synthesizeOnce(text, allowedVoice, token, isCurrent, prosody)
             } catch (error: HandshakeException) {
                 closeActiveSocket()
                 if (attempt == 0 && error.status == 403 && error.serverDateMillis != null) {
@@ -183,13 +192,14 @@ internal class EdgeTtsWebSocket {
         voice: String,
         token: String,
         isCurrent: () -> Boolean,
+        prosody: Prosody? = null,
     ): ByteArray {
         val connectionId = compactUuid()
         val requestId = compactUuid()
         val connection = openConnection(token, connectionId, isCurrent)
         try {
             sendText(connection, EdgeTtsProtocol.speechConfigMessage(edgeTimestamp()))
-            sendText(connection, EdgeTtsProtocol.ssmlMessage(requestId, voice, text, edgeTimestamp()))
+            sendText(connection, EdgeTtsProtocol.ssmlMessage(requestId, voice, text, edgeTimestamp(), prosody))
 
             val audio = ByteArrayOutputStream()
             var turnEnded = false

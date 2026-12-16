@@ -83,4 +83,27 @@ describe("buildTurnRequest conversation window", () => {
     expect(messages).not.toContain("history-0");
     expect(result.messages.at(-1)).toMatchObject({ role: "user", content: "A new request" });
   });
+
+  it("adds the companion cue and local memory block only when the request carries one", async () => {
+    const memory = { facts: vi.fn(async () => []), recentTurns: vi.fn(async () => []) };
+    const platform = { toolAvailability: vi.fn(async () => ({})) };
+    const context = { memory, platform } as unknown as BrainContext;
+    const base = { userId: "u", replyId: "r", spoken: true };
+    const plain = await buildTurnRequest(
+      context, DEFAULT_CONFIG, { remote: null, tv: null } as unknown as DispatchDeps,
+      "سلام", undefined, { context: "x" }, base, true,
+    );
+    const plainNotes = plain.messages.filter((m) => m.role === "system").map((m) => m.content).join("\n");
+    expect(plainNotes).not.toContain("CONVERSATIONAL CUE");
+    expect(plainNotes).not.toContain("COMPANION MEMORY");
+
+    const cued = await buildTurnRequest(
+      context, DEFAULT_CONFIG, { remote: null, tv: null } as unknown as DispatchDeps,
+      "دلم گرفته", undefined, { context: "x" },
+      { ...base, companionNote: "CONVERSATIONAL CUE\nThe user's last words read as: غمگین." }, true,
+    );
+    const systemNotes = cued.messages.filter((m) => m.role === "system").map((m) => m.content).join("\n");
+    expect(systemNotes).toContain("CONVERSATIONAL CUE");
+    expect(systemNotes).toContain("غمگین");
+  });
 });

@@ -68,6 +68,9 @@ export interface ChatRequestContext {
   onDispatched?: DispatchDeps["onDispatched"];
   /** Said aloud (mic, wake word, assistant sheet): the reply is heard, so it stays short. */
   spoken?: boolean;
+  /** A compact conversational cue for a spoken turn (emotion/brevity), from
+   *  conversation/companion.ts `companionPromptNote`. Empty for a plain neutral turn. */
+  companionNote?: string;
   /** A file the user attached (attachments.ts): read beside the request, never as it. */
   file?: AttachedFile;
   /** STOP for this request alone: aborts its model calls, and the turn runs nothing new

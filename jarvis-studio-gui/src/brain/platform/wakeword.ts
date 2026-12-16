@@ -40,6 +40,13 @@ export function heardWakePhrase(text: string): boolean {
 const CLIP_WAIT_MS = 19000;
 const POLL_MS = 140; // how often JS asks the native engine "any new detection?" — low
 // enough that a wake is picked up almost immediately (the poll is a cheap atomic read).
+// Pillar 2: a hot Redmi 13X throttles the wake-word duty cycle. The native thermal
+// monitor exposes the tier; we stretch the (cheap, atomic) poll interval rather than
+// stopping the wake word, so a warm device stays responsive but does less work.
+const POLL_MS_HOT: Record<string, number> = { normal: POLL_MS, moderate: 280, severe: 420, emergency: 700 };
+export function pollDelayMsFor(tier: string | undefined): number {
+  return POLL_MS_HOT[tier ?? "normal"] ?? POLL_MS;
+}
 const POLL_STUCK_MS = 3000; // a poll unanswered this long is presumed dropped
 const START_RETRY_BASE_MS = 500;
 const START_RETRY_MAX_MS = 8000;
@@ -147,7 +154,10 @@ export class WakeWordListener {
   private transcriptAbort: AbortController | null = null;
   private handlingSince = 0;
   private bootTimer?: ReturnType<typeof setTimeout>;
-  private pollTimer?: ReturnType<typeof setInterval>;
+  private pollTimer?: ReturnType<typeof setTimeout>;
+  /** Last thermal tier seen from the native monitor (mirrors ThermalGuard's ResourcePolicy). */
+  private thermalTier = "normal";
+  private nextThermalProbeAt = 0;
   private lastSeq = -1; // baseline set on first poll so we ignore prior detections
   private notListeningStreak = 0;
   private onVisible?: () => void;
@@ -191,7 +201,7 @@ export class WakeWordListener {
       this.bootTimer = undefined;
     }
     if (this.pollTimer) {
-      clearInterval(this.pollTimer);
+      clearTimeout(this.pollTimer);
       this.pollTimer = undefined;
     }
     if (this.onVisible && typeof document !== "undefined") {
@@ -216,7 +226,7 @@ export class WakeWordListener {
     // This is an explicit user-enabled start, so it may clear a notification Stop.
     // Automatic recovery below always passes resetUserStop: false.
     void this.requestNativeStart(true);
-    this.pollTimer = setInterval(() => void this.poll(), POLL_MS);
+    this.schedulePoll();
 
     // Coming back to the foreground is the moment a resume is most likely to be
     // both needed and permitted (Android refuses a microphone foreground-service
@@ -294,6 +304,30 @@ export class WakeWordListener {
    * and reported the wake with no audio (live 2026-09-27, 114 ms apart), so it went
    * through unchecked. Bounded, so a reply the bridge drops can't stop polling for good.
    */
+  /** Self-rescheduling timer: the delay is the thermal-tier-aware poll interval. */
+  private schedulePoll(): void {
+    if (!this.on) return;
+    this.pollTimer = setTimeout(() => {
+      this.pollTimer = undefined;
+      if (!this.on) return;
+      void this.probeThermal().finally(() => this.poll()).finally(() => this.schedulePoll());
+    }, pollDelayMsFor(this.thermalTier));
+  }
+
+  /** Cheap read of the native thermal tier (at most every 10 s); failure keeps the
+   *  current tier rather than hammering the bridge. */
+  private async probeThermal(): Promise<void> {
+    const now = Date.now();
+    if (now < this.nextThermalProbeAt) return;
+    this.nextThermalProbeAt = now + 10_000;
+    try {
+      const state = await invoke<{ tier?: string }>("plugin:phone|companion", { action: "state", text: "" });
+      if (typeof state?.tier === "string" && state.tier in POLL_MS_HOT) this.thermalTier = state.tier;
+    } catch {
+      /* bridge unavailable: stay on the current tier */
+    }
+  }
+
   private async poll(): Promise<void> {
     if (Date.now() - this.pollingSince < POLL_STUCK_MS) return;
     this.pollingSince = Date.now();

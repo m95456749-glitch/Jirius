@@ -233,6 +233,30 @@ Device checks in [TESTS-NEEDED.md](TESTS-NEEDED.md).
 - No long wake-word soak test; noise, locked-screen wake and long conversation mode untested.
 - Offline, the wake check cannot run and lets wakes through.
 
+**Built — Phase 2, conversational companion + thermal guard (branch `feature/phase2-conversational-guard`, not device-verified)**
+- Persian companion "رفیق": an emotion lexicon (`EmotionSignal.kt`, mirrored in JS
+  `src/brain/conversation/companion.ts`) reads the user's wording into an emotion + intensity + brevity flag. A compact
+  `CONVERSATIONAL CUE` note is injected into a spoken turn's request (`turnContext.ts`); a plain neutral turn adds
+  nothing, so ordinary requests are byte-identical.
+- Emotional prosody: `ProsodyProfile.kt` maps the reading to Edge-TTS SSML `rate`/`pitch`/`volume` on
+  `fa-IR-DilaraNeural` **only** (never another voice, never system TTS). Neutral keeps the historical `+6%`.
+- Local Room long-term memory (`ConversationalMemoryStore.kt` + `longTermMemory.ts`): name/preference/fact/summary
+  items, normalized dedupe, relevance+recency selection with item/character caps, injected as a `COMPANION MEMORY`
+  note. Zero cloud; storage failure degrades to empty.
+- Turn-taking + energy VAD with an echo guard (`ConversationalTurn.kt`), and a native barge-in monitor
+  (`AndroidBargeInMonitor.kt`) on `VOICE_COMMUNICATION` with hardware AEC/NS when available. Barge flushes AudioTrack
+  and returns to LISTENING; post-speech grace window (`AWAITING`) avoids wake-word loops.
+- Hardware guard (`ThermalGuard.kt`, `AndroidThermalMonitor.kt`): `getCurrentThermalStatus()` + battery temperature
+  drive a `ResourcePolicy` (poll-delay multiplier, trimmed history, previews/sync off, wake off at meltdown). JS
+  wake-word polling follows the tier (`pollDelayMsFor`). WakeLocks stay `<= 10 s`; buffers are reused, resources
+  released deterministically, Room/memory on `Dispatchers.IO`.
+- Native bridge command `companion` (`PhonePlugin.kt` `@Command companion`; Rust `commands.rs`/`mobile.rs`/`models.rs`/
+  `build.rs`/permissions): `observe`, `remember`, `context`, `state`, `turn`, `barge`.
+- Verification so far: Kotlin unit tests green in a JVM harness (39 + EdgeTtsProtocolTest 10 = 49); JS vitest green
+  (companion/longTermMemory/turnContext/wakeword/voice dry-run); `node --test scripts/companion-bridge-contract.test.mjs`
+  7/7. **Not yet verified**: Gradle/Kotlin instrumented tests, APK build, `aapt` targetSdk 34, `apksigner` v1/v2, and
+  any on-device Redmi 13X run (toolchain unavailable in this session).
+
 ## Phone control (native operator)
 
 **Live**

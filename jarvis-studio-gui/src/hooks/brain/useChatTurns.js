@@ -12,6 +12,8 @@ import { fileKind, PDF_CAP, textFile } from "../../brain/attachments";
 import { publicChatError } from "../useChatActivity";
 import { fileBase64, shrinkToJpeg } from "./media";
 import { PC_COMMAND_WAIT_MS, settleOrStop } from "./shared";
+import { CompanionMemoryStore } from "../../brain/conversation/longTermMemory";
+import { makeKV } from "../../brain/memory/store";
 
 export function useChatTurns({
   brainRef,
@@ -19,6 +21,7 @@ export function useChatTurns({
   userInteractedRef,
   mutedRef,
   voiceMarksRef,
+  companionNoteRef,
   phoneTaskStopRef,
   turnAbortRef,
   storedRef,
@@ -67,6 +70,8 @@ export function useChatTurns({
       let t = (text || "").trim();
       const voice = voiceMarksRef.current;
       voiceMarksRef.current = null;
+      const spokenCue = companionNoteRef?.current || "";
+      if (companionNoteRef) companionNoteRef.current = null;
       if (!t || busyRef.current || !brainRef.current) return;
       // Only a plain request: a routine run, a photo or a shared link has its own display.
       if (searchNextRef.current && !display && !action) {
@@ -110,6 +115,16 @@ export function useChatTurns({
       let spoken;
       let approvedReply;
       const request = { ...chat.request, signal: stop.signal };
+      // Compact local companion memory for a spoken turn: durable facts the user shared
+      // earlier, ranked for this request. Empty when nothing is stored or off-device.
+      let companionNote = spokenCue;
+      if (voice) {
+        try {
+          const store = new CompanionMemoryStore(makeKV());
+          const memoryBlock = store.context(t, Date.now());
+          companionNote = [memoryBlock, companionNote].filter(Boolean).join("\n\n");
+        } catch { /* memory is best-effort; a turn never fails on it */ }
+      }
       // Prepare the separately consented bridge alongside the model. Voice mode
       // streams tool-free prose; actions retain the final approved-answer gate.
       const initialSpeechConfig = storedRef.current;
@@ -172,7 +187,9 @@ export function useChatTurns({
                   onReplyStreamReset: () => { void preparedEdge.then(stream => stream?.reset()); },
                   onReplyApproved: approve,
                 } : {}),
-                ...(voice ? { spoken: true } : {}), ...(file ? { file } : {}) },
+                ...(voice ? { spoken: true } : {}),
+                ...(companionNote ? { companionNote } : {}),
+                ...(file ? { file } : {}) },
             );
         const out = await settleOrStop(work, stop.signal);
         if (out.stopped) work.catch(() => {}); // still winding down; its answer is dropped
@@ -266,6 +283,7 @@ export function useChatTurns({
       beginChat,
       setSearchNext,
       voiceMarksRef,
+      companionNoteRef,
       busyRef,
       brainRef,
       phoneTaskStopRef,

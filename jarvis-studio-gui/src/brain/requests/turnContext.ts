@@ -129,6 +129,7 @@ export async function buildTurnRequest(
   const requestNote = (
     (facts.length ? `\n\n${userContext(facts)}` : "") +
     (request?.spoken && !config.conversationMode ? SPOKEN_REQUEST : "") +
+    (request?.companionNote ? `\n\n${request.companionNote}` : "") +
     (objective !== text
       ? `\n\nPENDING SETUP REQUEST\n${JSON.stringify({ objective, follow_up: text })}\nCheck this original objective against new tool evidence; the acknowledgment alone proves no phone action.`
       : "") +

@@ -72,6 +72,15 @@ internal class NativeSpeechArgs {
 }
 
 @InvokeArg
+internal class CompanionArgs {
+    /** "observe" (read the user's text/emotion), "remember", "context", "state", "policy",
+     *  "barge", "turn". Unknown actions are rejected. */
+    var action: String = ""
+    var text: String = ""
+    var kind: String = "fact"
+}
+
+@InvokeArg
 internal class TapArgs {
     var index: Int = -1
     var observationGeneration: Long = -1L
@@ -582,6 +591,12 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
     private val autonomyDao by lazy { AutonomyTaskDatabase.get(activity).tasks() }
     private val deviceIdentity by lazy { DeviceIdentityManager(activity.applicationContext) }
     private val secureSecrets by lazy { SecureSecretStore(activity.applicationContext) }
+    /** Pillar 1: conversational turn state, emotion, prosody and persistent companion
+     *  memory. Pillar 2: thermal-aware resource policy. Everything runs off the UI thread.
+     *  Held via Lazy so onDestroy can tell whether it was ever created before shutting it
+     *  down (never construct it just to dispose of it). */
+    private val conversationalLazy = lazy { ConversationalEngine(activity.applicationContext) }
+    private val conversational by conversationalLazy
     private val tvAdb by lazy { TvAdb(activity.applicationContext) }
 
     override fun load(webView: WebView) {
@@ -1113,6 +1128,7 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
                     if (error != null) speechError = error
                     speechAudioSession?.end()
                     WakeWordService.resumeAfterSpeech()
+                    try { conversational.onSpeakingFinished(android.os.SystemClock.elapsedRealtime()) } catch (_: Throwable) { }
                 }
             }
         }
@@ -1120,6 +1136,7 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
         pcmSpeechPlayer = player
         pcmSpeechEngine = engine
         speaking = true
+        try { conversational.onSpeakingStarted(android.os.SystemClock.elapsedRealtime()) } catch (_: Throwable) { }
         return player
     }
 
@@ -1203,15 +1220,21 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
                 val text = input.take() ?: break
                 val segments = EdgeTtsText.split(text)
                 if (segments.isEmpty()) continue
+                // Emotional prosody: only Dilara's Persian reply is modulated (rate/pitch),
+                // never another voice and never the system engine. A neutral reading keeps
+                // the historical +6% baseline. A hot device skips the extra work.
+                val prosody = if (voice == ProsodyProfile.PERSIAN_VOICE) {
+                    try { conversational.prosodyFor() } catch (_: Throwable) { null }
+                } else null
                 for (segment in segments) {
                     ensureEdgeSpeechCurrent(generation)
                     val client = EdgeTtsWebSocket()
                     if (!registerEdgeTtsClient(client, generation))
                         throw InterruptedException("Edge TTS was stopped before connecting.")
                     val mp3 = try {
-                        client.synthesize(segment, voice) {
+                        client.synthesize(segment, voice, {
                             generation == speakGeneration && !voicePluginDestroyed && edgeTtsConsentGranted
-                        }
+                        }, prosody)
                     } finally {
                         clearEdgeTtsClient(client)
                         client.cancel()
@@ -1805,6 +1828,7 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
         // Embedded and streamed voices own their own AudioTrack and worker threads.
         // cancelSpeech's independent reaper waits for streamed workers before reopening wake word.
         speechAudioSession = null
+        try { if (conversationalLazy.isInitialized()) conversational.shutdown() } catch (_: Throwable) { }
         synchronized(this) {
             try {
                 embedded?.shutdown()
@@ -1841,6 +1865,82 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
     private var pendingNativeSpeechId: String? = null
     private val nativeSpeech by lazy {
         NativeSpeechSession(activity.applicationContext) { trigger("native-speech-partial", it) }
+    }
+
+    /** Resolve an Invoke with a plain map (the pure builders in CompanionBridge). */
+    private fun resolveMap(invoke: Invoke, data: Map<String, Any?>) {
+        invoke.resolve(JSObject().apply { data.forEach { (key, value) -> put(key, value) } })
+    }
+
+    /**
+     * Pillar 1 + 2 bridge: the conversational engine.
+     *   observe  – read the user's last words (emotion/prosody), returns the reading + cue.
+     *   remember – persist a compact fact/preference/summary in the local Room memory.
+     *   context  – return the compact memory block to inject into the model note.
+     *   state    – current conversation state and thermal tier (policy).
+     *   turn     – drive the turn-taking machine ("wake", "speech_start", "speech_end",
+     *              "speak_start", "speak_finished", "barge_in").
+     *   barge    – start/stop the native barge-in monitor while NEX speaks.
+     */
+    @Command
+    fun companion(invoke: Invoke) {
+        val args = invoke.parseArgs(CompanionArgs::class.java)
+        val kind = CompanionBridge.kind(args.kind)
+        when (args.action) {
+            "observe" -> {
+                val reading = conversational.observeUserText(args.text.take(2_000))
+                conversational.onSpeechEnded(android.os.SystemClock.elapsedRealtime())
+                resolveMap(invoke, CompanionBridge.observe(reading, conversational.prosodyFor(), conversational.conversationalPromptNote()))
+            }
+            "remember" -> launchCommand(invoke) {
+                val ok = conversational.remember(args.text.take(400), kind)
+                resolveMap(invoke, CompanionBridge.remember(ok))
+            }
+            "context" -> launchCommand(invoke) {
+                val block = conversational.memoryContext(args.text.take(2_000))
+                resolveMap(invoke, CompanionBridge.context(block))
+            }
+            "state" -> {
+                val reply = CompanionBridge.state(
+                    conversational.state,
+                    conversational.conversationActive,
+                    conversational.thermalReading(),
+                    conversational.policy(),
+                ).toMutableMap()
+                reply["bargeCount"] = conversational.bargeCount
+                reply["bargePending"] = conversational.bargePending(android.os.SystemClock.elapsedRealtime())
+                resolveMap(invoke, reply)
+            }
+            "turn" -> {
+                val now = android.os.SystemClock.elapsedRealtime()
+                val state = when (args.text) {
+                    "wake" -> { conversational.onWakeOrTap(now); conversational.state }
+                    "speech_start" -> conversational.onSpeechStarted(now)
+                    "speech_end" -> conversational.onSpeechEnded(now)
+                    "speak_start" -> conversational.onSpeakingStarted(now)
+                    "speak_finished" -> conversational.onSpeakingFinished(now)
+                    "barge_in" -> conversational.onBargeIn(now)
+                    "barge_clear" -> { conversational.clearBarge(); conversational.state }
+                    else -> conversational.state
+                }
+                resolveMap(invoke, CompanionBridge.turn(state, conversational.awaitingExpired(now)))
+            }
+            "barge" -> {
+                if (args.text == "stop") {
+                    conversational.stopBargeIn()
+                    resolveMap(invoke, CompanionBridge.barge(false))
+                } else {
+                    val started = conversational.startBargeIn(
+                        onBarge = { trigger("companion-barge-in", JSObject()) },
+                        onSpeechStarted = { trigger("companion-speech-start", JSObject()) },
+                        onSpeechEnded = { trigger("companion-speech-end", JSObject()) },
+                        onError = { message -> trigger("companion-barge-error", JSObject().apply { put("message", message) }) },
+                    )
+                    resolveMap(invoke, CompanionBridge.barge(started))
+                }
+            }
+            else -> resolveMap(invoke, CompanionBridge.error("Unknown companion action."))
+        }
     }
 
     @Command

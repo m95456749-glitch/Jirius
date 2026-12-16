@@ -976,3 +976,22 @@ pub struct NativeSpeechRequest {
     pub language: String,
     pub audio: String,
 }
+
+/// Pillar 1 + 2 conversational bridge request. Matches the Kotlin `CompanionArgs`
+/// (`@InvokeArg`): `action` selects the operation ("observe" | "remember" | "context" |
+/// "state" | "turn" | "barge"), `text` carries the utterance / fact / turn event, and
+/// `kind` labels a remembered item ("name" | "preference" | "fact" | "summary").
+/// `kind` is optional on the wire (defaults to "fact") so older JS callers stay valid.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CompanionRequest {
+    pub action: String,
+    #[serde(default)]
+    pub text: String,
+    #[serde(default = "default_companion_kind")]
+    pub kind: String,
+}
+
+fn default_companion_kind() -> String {
+    "fact".to_string()
+}
