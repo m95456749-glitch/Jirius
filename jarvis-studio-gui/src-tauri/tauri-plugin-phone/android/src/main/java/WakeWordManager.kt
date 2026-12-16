@@ -180,6 +180,9 @@ class WakeWordManager(
                                     // Stop the flow first. flowOn joins its producer and mic()
                                     // finally releases AudioRecord BEFORE the service plays janam.
                                     MicrophoneOwnership.beginConversation()
+                                    // Unblock the producer's READ_BLOCKING before flowOn
+                                    // waits for its finally; never join a still-blocked read.
+                                    try { recorder?.stop() } catch (_: RuntimeException) { }
                                     throw WakeHandoff()
                                 }
                             }

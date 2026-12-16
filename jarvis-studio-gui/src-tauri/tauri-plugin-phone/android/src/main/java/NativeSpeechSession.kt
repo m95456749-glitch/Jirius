@@ -25,6 +25,7 @@ internal class NativeSpeechSession(private val context: Context, private val par
     private var text = ""
     private var preview = ""
     private var error = ""
+    private var heardSpeech = false
     private var done = true
     private var timeout: Runnable? = null
 
@@ -41,7 +42,7 @@ internal class NativeSpeechSession(private val context: Context, private val par
         NativeSpeechPolicy.validateId(requestId)
         if (!done) throw IllegalStateException("تشخیص گفتار دیگری در حال اجراست.")
         dispose()
-        id = requestId; text = ""; preview = ""; error = ""; done = false
+        id = requestId; text = ""; preview = ""; error = ""; done = false; heardSpeech = false
         try {
             ownership = MicrophoneOwnership.acquireNative()
                 ?: throw IllegalStateException("میکروفون هنوز آزاد نشده است؛ دوباره تلاش کنید.")
@@ -67,7 +68,7 @@ internal class NativeSpeechSession(private val context: Context, private val par
             engine.setRecognitionListener(object : RecognitionListener {
                 private fun current() = id == mine && !done
                 override fun onReadyForSpeech(params: Bundle?) {}
-                override fun onBeginningOfSpeech() { silenceTimer?.let(handler::removeCallbacks) }
+                override fun onBeginningOfSpeech() { heardSpeech = true; silenceTimer?.let(handler::removeCallbacks) }
                 override fun onRmsChanged(rmsdB: Float) {}
                 override fun onBufferReceived(buffer: ByteArray?) {}
                 override fun onEndOfSpeech() {
@@ -76,6 +77,10 @@ internal class NativeSpeechSession(private val context: Context, private val par
                 }
                 override fun onEvent(eventType: Int, params: Bundle?) {}
                 override fun onError(code: Int) {
+                    // Some vendors report empty input early. Preserve the five-second
+                    // idle window instead of immediately rearming the wake microphone.
+                    if (current() && pcm == null && !heardSpeech &&
+                        (code == SpeechRecognizer.ERROR_NO_MATCH || code == SpeechRecognizer.ERROR_SPEECH_TIMEOUT)) return
                     if (current()) finish(when (code) {
                         SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> ""
                         SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "مجوز میکروفون Android داده نشده است."
@@ -91,7 +96,7 @@ internal class NativeSpeechSession(private val context: Context, private val par
                 override fun onPartialResults(results: Bundle?) {
                     if (!current()) return
                     preview = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
-                    if (preview.isNotBlank()) silenceTimer?.let(handler::removeCallbacks)
+                    if (preview.isNotBlank()) { heardSpeech = true; silenceTimer?.let(handler::removeCallbacks) }
                     partial(state(mine))
                 }
             })
