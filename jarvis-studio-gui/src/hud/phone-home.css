@@ -586,3 +586,64 @@
   line-height: 22px;
   text-align: start;
 }
+
+/* One in-flow floating glass island: no full-width rectangular input panel and
+   no overlay hiding the final chat message or Android's keyboard/safe area. */
+.ph-bar:has(.live-call) {
+  width: calc(100% - 24px);
+  max-width: 680px;
+  margin: 8px auto calc(10px + env(safe-area-inset-bottom, 0px));
+  padding: 8px 10px;
+  border-radius: 28px;
+  border: 1px solid #b9e9f026;
+  background: linear-gradient(135deg, #172b38df, #0b111bd9);
+  box-shadow: 0 12px 32px #0005, inset 0 1px 0 #ffffff0b;
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  isolation: isolate;
+}
+.ph-bar:has(.live-call) > .ph-glow { display: none; }
+.ph-bar:has(.live-call) > .ph-field {
+  min-width: 0;
+  height: 48px;
+  padding: 0 4px 0 8px;
+  border: 0;
+  border-radius: 24px;
+  background: transparent;
+  backdrop-filter: none;
+}
+.ph-bar:has(.live-call) .ph-field input,
+.live-call.is-active .live-call-transcript {
+  font-family: "Vazirmatn", "Noto Sans Arabic", Tahoma, system-ui, sans-serif;
+  font-size: 15px;
+  line-height: 1.7;
+}
+.ph-bar:has(.live-call)::before {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  z-index: -1;
+  border: 1px solid #77decd55;
+  border-radius: inherit;
+  opacity: 0;
+  pointer-events: none;
+}
+.ph-bar--listening:has(.live-call)::before {
+  animation: nex-island-breathe 3s ease-in-out infinite;
+}
+.live-call.is-active .live-call-transcript {
+  padding: 0 10px 3px;
+  max-height: 58px;
+  scrollbar-width: thin;
+}
+@keyframes nex-island-breathe {
+  0%, 100% { opacity: 0.15; transform: scale(0.996); }
+  50% { opacity: 0.85; transform: scale(1.008); }
+}
+.ph-bar:has(.live-call.is-paused)::before { animation-play-state: paused; }
+@media (prefers-reduced-motion: reduce) {
+  .ph-bar:has(.live-call)::before { animation: none; }
+}
+@supports not (backdrop-filter: blur(1px)) {
+  .ph-bar:has(.live-call) { background: #101d29f5; }
+}

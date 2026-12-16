@@ -608,7 +608,9 @@ it("uses the native recognizer without API credentials and never uploads its fin
   } finally { vi.mocked(requireCloudAudioReady).mockResolvedValue("groq"); }
 });
 
-it("hands a native wake directly to exclusive live ASR and displays partial words", async () => {
+it("hands a wake to the same selected live-call STT and displays partial words", async () => {
+  const { requireCloudAudioReady } = await import("../../brain/platform/cloudAudioConsent");
+  vi.mocked(requireCloudAudioReady).mockResolvedValueOnce("android");
   await act(async () => wake.onNativeWake());
   expect(mic.native).toBe(true);
   const starts = mic.starts;

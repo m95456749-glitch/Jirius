@@ -2,9 +2,9 @@ package com.jarvis.phone
 
 /** Streaming PCM16 mono silence cap for comma-containing Edge sentences. Only
  * near-digital silence (<=16/32768) is shortened, never voiced frames; state spans
- * decoder callbacks. 24 kHz * 150 ms = 3600 quiet frames. No sleep or buffering. */
+ * decoder callbacks. 24 kHz * 80 ms = 1920 quiet frames. No sleep or buffering. */
 internal class PcmPauseLimiter(sampleRate: Int = 24_000) {
-    private val maxQuiet = sampleRate * 150 / 1000
+    private val maxQuiet = sampleRate * 80 / 1000
     private var quiet = 0
     fun process(pcm: ByteArray): ByteArray {
         require(pcm.size % 2 == 0)

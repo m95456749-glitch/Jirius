@@ -17,7 +17,7 @@ import {
   normalizePersianTranscript,
   transcribe,
 } from "../../brain/platform/stt";
-import { NativeMicRecorder, authorizeNativeSpeech } from "../../brain/platform/nativeSpeech";
+import { NativeMicRecorder } from "../../brain/platform/nativeSpeech";
 import { requireCloudAudioReady, CLOUD_AUDIO_SETTINGS_CHANGED } from "../../brain/platform/cloudAudioConsent";
 import { setVoiceCaptureLease } from "../../brain/platform/voiceCaptureLease";
 import { syncWakeWord } from "../../brain/platform/wakeword";
@@ -111,7 +111,6 @@ export function useVoice({
   // Explicit foreground-only conversation session. Never persisted and no wake word.
   const [continuousVoice, setContinuousVoice] = useState(false);
   const continuousRef = useRef(false);
-  const nativeWakeConversation = useRef(false);
   const voiceTurnRef = useRef(false);
   const transcriptionAbortRef = useRef(null);
   const voskReleaseRef = useRef(null);
@@ -133,9 +132,9 @@ export function useVoice({
       const generation = ++listenGenerationRef.current;
       listenStartingRef.current = true;
       try {
-        const provider = nativeWakeConversation.current
-          ? (await authorizeNativeSpeech(), "android")
-          : localConversation ? null : await requireCloudAudioReady(stored);
+        // Wake and the device-proven live-call control use identical provider,
+        // consent, recorder, partial-result and send/TTS code paths.
+        const provider = localConversation ? null : await requireCloudAudioReady(stored);
         if (!localConversation && provider !== "android" && !stored.groqKey && !stored.vertexSaJson)
           throw new Error("Voice input needs either a Vertex AI Service Account or Groq API key. Add one in Settings.");
         if (generation !== listenGenerationRef.current) return false;
@@ -527,7 +526,6 @@ export function useVoice({
   const startContinuousVoice = useCallback(async (nativeWake = false) => {
     if (continuousRef.current || busyRef.current || listeningRef.current || listenStartingRef.current) return;
     if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
-    nativeWakeConversation.current = nativeWake === true;
     continuousRef.current = true;
     // One main ASR microphone only: don't start a parallel barge-in recorder in
     // a native wake conversation while the assistant is speaking.
@@ -676,9 +674,11 @@ export function useVoice({
         ? {
             groqKey,
             onNativeWake: async () => {
-              if (busyRef.current || listeningRef.current || listenStartingRef.current) return;
+              if (busyRef.current || listeningRef.current || listenStartingRef.current) return false;
+              if (typeof document !== "undefined" && document.visibilityState === "hidden") return false;
               setWakeTriggered(n => n + 1);
               await wakeHandlersRef.current?.startContinuousVoice(true);
+              return true;
             },
             vertexSaJson: saJson,
             transcribe: (blob, o) =>

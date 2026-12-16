@@ -491,3 +491,13 @@ describe("exclusive native wake handoff", () => {
     expect(startCalls()).toHaveLength(0);
   });
 });
+
+
+it("does not consume a cold wake while the foreground conversation is not ready", async () => {
+  const onNativeWake = vi.fn<() => Promise<boolean>>().mockResolvedValueOnce(false).mockResolvedValue(true);
+  const listener = new WakeWordListener({ isBusy: () => false, onNativeWake, onCommand: vi.fn() });
+  (listener as unknown as { on: boolean }).on = true;
+  invokeMock.mockResolvedValue({ seq: 201, pending: true, pausedForSpeech: true, nativeHandoff: true });
+  await pollOf(listener)(); await pollOf(listener)(); await pollOf(listener)();
+  expect(onNativeWake).toHaveBeenCalledTimes(2);
+});

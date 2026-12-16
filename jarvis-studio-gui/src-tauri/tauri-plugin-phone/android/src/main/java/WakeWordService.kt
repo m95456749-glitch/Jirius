@@ -109,6 +109,16 @@ class WakeWordService : Service() {
             if (active) MicrophoneOwnership.beginConversation() else MicrophoneOwnership.endConversation()
             if (service == null) released() else service.setCaptureLease(active, released)
         }
+        /** A detached Activity only releases its own, unchanged lease after its
+         * audio workers close. It never shuts down the application-context FGS. */
+        fun detachedClientCleanup(): () -> Unit {
+            val service = instance
+            val revision = service?.captureRevision
+            return {
+                if (service != null && instance === service && service.captureRevision == revision && !service.handoffPending)
+                    setCaptureActive(false)
+            }
+        }
         val nativeHandoff: Boolean get() = instance?.handoffPending == true
         fun consumeHandoff() { instance?.handoffPending = false; clearPendingWake() }
 
@@ -212,6 +222,7 @@ class WakeWordService : Service() {
         catch (_: RuntimeException) { }
     }
 
+    private var captureRevision = 0L
     private var captureActive = false
     private var speechActive = false
     private var handoffPending = false
@@ -226,6 +237,7 @@ class WakeWordService : Service() {
         // A throttled WebView timer during model/network work is not silence.
     }
     private fun setCaptureLease(active: Boolean, released: () -> Unit = {}) {
+        captureRevision++
         captureActive = active
         recycleHandler.removeCallbacks(captureLeaseTimeout)
         if (active) {
@@ -348,9 +360,11 @@ class WakeWordService : Service() {
                         onDetected?.invoke()
                     }
                 }
-                if (acknowledgement?.play(announce) != true) {
-                    android.util.Log.w(TAG, "Local janam unavailable; no synthetic fallback")
-                    // play() settles its completion even on failure.
+                recycleHandler.postAtFrontOfQueue {
+                    if (instance === this && captureActive && !isStoppedByUser) {
+                        if (acknowledgement?.play(announce) != true)
+                            android.util.Log.w(TAG, "Local janam unavailable; no synthetic fallback")
+                    }
                 }
             },
             // Arrives once the command after its detection has ended (or the engine stops), for
@@ -574,6 +588,12 @@ class WakeWordService : Service() {
             }
             nm.createNotificationChannel(wakeChannel)
         }
+    }
+
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        // stopWithTask=false + START_STICKY keep this service independent of Recents.
+        // No restart alarm, screen loop or new CPU wakelock is scheduled here.
+        super.onTaskRemoved(rootIntent)
     }
 
     override fun onDestroy() {

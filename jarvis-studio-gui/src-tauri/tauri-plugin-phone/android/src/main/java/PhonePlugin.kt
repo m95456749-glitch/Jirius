@@ -1786,11 +1786,12 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
     }
 
     override fun onDestroy() {
+        val releaseDetachedCapture = WakeWordService.detachedClientCleanup()
         activity.runOnUiThread { pendingNativeSpeechId = null; nativeSpeech.destroy() }
         AppUpdates.listener = null
         voicePluginDestroyed = true
         edgeTtsConsentGranted = false
-        cancelSpeech()
+        cancelSpeech { releaseDetachedCapture() }
         // Stop any in-flight speech when the app is closed/swiped away. Without this,
         // a reply already handed to the system TextToSpeech service keeps playing out
         // loud after the app is gone (the user had to force-stop to silence it) — the

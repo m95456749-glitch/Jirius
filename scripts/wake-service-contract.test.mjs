@@ -94,3 +94,17 @@ test('Nex acknowledgement is a small local Persian clip, with a full listening w
   assert.match(manager, /maskPlayback = acknowledging\(\)/);
   assert.doesNotMatch(manager, /OnnxModelRunner|predictWakeWord/);
 });
+
+test('night wake handoff prioritizes local main-thread audio and leaves service alive on task removal', () => {
+  assert.match(service, /recycleHandler\.postAtFrontOfQueue/);
+  assert.match(service, /acknowledgement\?\.play\(announce\)/);
+  const removal = service.slice(service.indexOf('override fun onTaskRemoved'), service.indexOf('override fun onDestroy'));
+  assert.match(removal, /super\.onTaskRemoved/);
+  assert.doesNotMatch(removal, /stopSelf\(|shutdown\(|setEnabled\(/);
+  const plugin = readFileSync(java + 'PhonePlugin.kt', 'utf8');
+  const destruction = plugin.slice(plugin.indexOf('override fun onDestroy'), plugin.indexOf('fun getDeviceStats'));
+  assert.match(destruction, /detachedClientCleanup/);
+  assert.match(destruction, /cancelSpeech \{ releaseDetachedCapture\(\) \}/);
+  assert.doesNotMatch(destruction, /WakeWordService\.shutdown\(/);
+  assert.match(service, /service\.captureRevision == revision && !service\.handoffPending/);
+});

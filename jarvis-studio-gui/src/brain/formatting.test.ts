@@ -274,3 +274,9 @@ describe("code blocks in replies", () => {
     ]);
   });
 });
+
+
+it("keeps Persian question, exclamation and ellipsis prosody cues for Dilara", () => {
+  const text = "رفیق، خوبی؟ واقعاً! خب... بگو… می‌شنوم.";
+  expect(stripMarkdownForSpeech(text, "fa")).toBe(text);
+});

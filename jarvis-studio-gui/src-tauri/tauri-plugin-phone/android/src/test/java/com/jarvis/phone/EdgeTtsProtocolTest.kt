@@ -41,6 +41,13 @@ class EdgeTtsProtocolTest {
     }
 
     @Test
+    fun persianQuestionsAndPausesReachEdgeUnchanged() {
+        val message = EdgeTtsProtocol.ssmlMessage("id", "fa-IR-DilaraNeural", "خوبی؟ عالی! خب... بگو…", "now")
+        assertTrue(message.contains("خوبی؟ عالی! خب... بگو…"))
+        assertTrue(message.contains("rate='+6%'"))
+    }
+
+    @Test
     fun binaryAudioParserHandlesTheLengthPrefixAndKeepsOnlyMp3Bytes() {
         val headers = "Path:audio\r\nContent-Type:audio/mpeg\r\n".toByteArray(StandardCharsets.UTF_8)
         val mp3 = byteArrayOf(0xff.toByte(), 0xfb.toByte(), 0x90.toByte(), 0x64)

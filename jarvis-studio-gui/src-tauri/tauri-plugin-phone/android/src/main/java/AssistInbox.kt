@@ -90,7 +90,8 @@ object AssistInbox {
      * service) is on; otherwise it's refused and nothing changes.
      */
     fun surfaceForWake(context: Context) {
-        if (shown || NativeOperator.isRunning()) return
+        val interactive = (context.getSystemService(Context.POWER_SERVICE) as? android.os.PowerManager)?.isInteractive == true
+        if ((shown && interactive) || NativeOperator.isRunning()) return
         val launch = context.packageManager.getLaunchIntentForPackage(context.packageName) ?: return
         markWake(SystemClock.elapsedRealtime())
         try {

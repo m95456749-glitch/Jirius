@@ -81,7 +81,7 @@ export function commandAfterWake(text: string): string | null {
 }
 
 export interface WakeWordOpts {
-  onNativeWake?: () => Promise<void>;
+  onNativeWake?: () => Promise<boolean | void>;
   groqKey?: string;
   vertexSaJson?: string; // not used to transcribe (that's in `transcribe`) — only to
   // compute the config signature so syncWakeWord() knows when to restart the engine.
@@ -303,6 +303,8 @@ export class WakeWordListener {
     }
   }
 
+  private nativeWakeInFlight = false;
+
   private async pollOnce(): Promise<void> {
     // Skip while onWake() is handling a command — it polls for the clip itself. But never trust
     // that flag indefinitely: if it has been set longer than a whole cycle could
@@ -344,13 +346,20 @@ export class WakeWordListener {
       return;
     }
     if (st.nativeHandoff && st.pending && seq > 0 && this.pendingHandledSeq !== seq) {
-      if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
-      this.lastSeq = Math.max(this.lastSeq, seq);
-      this.pendingHandledSeq = seq;
+      if (this.nativeWakeInFlight || (typeof document !== "undefined" && document.visibilityState === "hidden")) return;
       this.notListeningStreak = 0;
-      // Native recorder is released and local janam has completed. Never wait for
-      // the obsolete pre-roll/Whisper path or transcribe the wake phrase again.
-      void this.opts.onNativeWake?.().catch(error => this.opts.onError?.(String(error?.message || error)));
+      if (!this.opts.onNativeWake) return;
+      this.nativeWakeInFlight = true;
+      try {
+        const accepted = await this.opts.onNativeWake();
+        if (accepted !== false && this.on) {
+          this.lastSeq = Math.max(this.lastSeq, seq);
+          this.pendingHandledSeq = seq;
+        }
+      } catch (error) {
+        this.pendingHandledSeq = seq; // a terminal consent/engine error is not a hot retry
+        this.opts.onError?.(String((error as Error)?.message || error));
+      } finally { this.nativeWakeInFlight = false; }
       return;
     }
     if (st.pausedForSpeech) {
