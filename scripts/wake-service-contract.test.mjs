@@ -120,6 +120,21 @@ test('native handoff uses requested pause hints, completion callback and low ong
   assert.match(service, /NotificationCompat.PRIORITY_LOW/);
 });
 
+test('native final transcript survives task removal through Activity intent into the existing voice turn', () => {
+  const activity = readFileSync('jarvis-studio-gui/src-tauri/gen/android/app/src/main/java/com/arvo/app/MainActivity.kt', 'utf8');
+  const inbox = readFileSync(java + 'AssistInbox.kt', 'utf8');
+  const voice = readFileSync('jarvis-studio-gui/src/hooks/brain/useVoice.js', 'utf8');
+  assert.match(service, /AssistInbox\.surfaceForWake\(applicationContext, transcript, seq\)/);
+  assert.match(inbox, /putExtra\("WAKE_AUTO_COMMAND", autoCommand\)/);
+  assert.match(inbox, /putExtra\("WAKE_AUTO_COMMAND_SEQ", seq\)/);
+  assert.match(activity, /getStringExtra\("WAKE_AUTO_COMMAND"\)/);
+  assert.match(inbox, /Intent\.FLAG_ACTIVITY_NEW_TASK or Intent\.FLAG_ACTIVITY_SINGLE_TOP/);
+  assert.match(activity, /nex-wake-auto-command/);
+  assert.match(voice, /addEventListener\("nex-wake-auto-command"/);
+  assert.match(voice, /deliverWakeRef\.current\(text,/);
+  assert.match(voice, /sendHeard\(text, heard, true\)/);
+});
+
 test('task swipe cannot kill the wake process: Android prevents exit, and the wake chain starts STT natively', () => {
   const rust = readFileSync('jarvis-studio-gui/src-tauri/src/lib.rs', 'utf8');
   assert.match(rust, /tauri::RunEvent::ExitRequested \{ api, code, \.\. \} =>/);

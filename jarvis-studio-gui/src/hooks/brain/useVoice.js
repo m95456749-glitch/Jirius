@@ -724,6 +724,35 @@ export function useVoice({
   // Set inside the wake sync effect: delivers one wake command through the same
   // sendHeard/continuation path the clip flow uses. onNativeWake reaches it by ref.
   const deliverWakeRef = useRef(null);
+  const processedWakeSeqRef = useRef(new Set());
+  useEffect(() => {
+    const handleWakeAutoCommand = (event) => {
+      const detail = event?.detail;
+      const seq = Number(detail?.seq) || 0;
+      const text = typeof detail?.text === "string" ? detail.text.trim() : "";
+      if (!text) return;
+      const deliver = async () => {
+        if (!deliverWakeRef.current) { setTimeout(deliver, 150); return; }
+        if (seq > 0 && processedWakeSeqRef.current.has(seq)) {
+          window.__NEX_WAKE_AUTO_ACKED = seq;
+          return;
+        }
+        if (seq > 0) processedWakeSeqRef.current.add(seq);
+        try {
+          await deliverWakeRef.current(text, { heardAt: Date.now(), transcribedAt: Date.now() });
+          if (seq > 0) window.__NEX_WAKE_AUTO_ACKED = seq;
+        } catch (error) {
+          if (seq > 0) processedWakeSeqRef.current.delete(seq);
+          pushWarning("فرمان بیدارباش پس از بازگشت برنامه اجرا نشد: " + (error?.message || error));
+        }
+      };
+      void deliver();
+    };
+    window.addEventListener("nex-wake-auto-command", handleWakeAutoCommand);
+    const pending = window.__NEX_WAKE_AUTO_COMMAND;
+    if (pending) handleWakeAutoCommand({ detail: pending });
+    return () => window.removeEventListener("nex-wake-auto-command", handleWakeAutoCommand);
+  }, [pushWarning]);
   const alwaysOn = stored.wakeWord !== false; // default ON once a key exists
   // The wake singleton keeps the callbacks it was started with, so it reaches these
   // through a ref that always holds the current ones.
@@ -811,11 +840,13 @@ export function useVoice({
               // transient focus. If it finished before this poll, deliver its text here
               // instead of opening a second microphone for an utterance already heard.
               const nativeSeq = typeof native?.seq === "number" ? native.seq : 0;
+              if (nativeSeq > 0 && processedWakeSeqRef.current.has(nativeSeq)) return true;
               if (nativeSeq > 0 && native?.done === true && typeof native?.text === "string") {
                 const recognized = (stored.language || "fa") === "fa"
                   ? normalizePersianTranscript(native.text)
                   : native.text.trim();
                 if (recognized && !isNoiseTranscript(recognized)) {
+                  if (nativeSeq > 0) processedWakeSeqRef.current.add(nativeSeq);
                   const now = Date.now();
                   await deliverWakeRef.current?.(recognized, { heardAt: now, transcribedAt: now });
                   // Release the finished service-owned session and its wake handoff natively

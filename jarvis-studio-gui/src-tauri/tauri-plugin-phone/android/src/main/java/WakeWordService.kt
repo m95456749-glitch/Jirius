@@ -484,6 +484,14 @@ class WakeWordService : Service() {
                 // The durable handoff stays until JS consumes it (attach, cancel, or lease
                 // expiry): poll_wake_word must still report nativeHandoff so the finished
                 // text is delivered, not the legacy clip path.
+                val transcript = state.optString("text", "").trim()
+                if (transcript.isNotEmpty()) {
+                    // If Recents removed the task while the native Google recognizer was
+                    // listening, relaunch the existing singleTask Activity with the exact
+                    // final command. Android still controls whether BAL is allowed; the
+                    // durable nativeSpeech poll remains the fallback on denial.
+                    AssistInbox.surfaceForWake(applicationContext, transcript, seq)
+                }
                 if (nativeSpeechClientId != null) {
                     try { onNativeSpeechEnd?.invoke(state) } catch (_: RuntimeException) {}
                 }
