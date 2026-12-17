@@ -901,10 +901,9 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
     }
 
     /**
-     * Speak a whole reply as a sequence of script runs, each with the voice that reads it best:
-     * Persian runs on the built-in neural voice, Latin runs ("Groq", "API", "Redmi") on the phone's
-     * own engine. An English reply ([ttsLanguage] == "en") is left whole for the system engine, so
-     * English is unchanged.
+     * Speak a whole reply as a sequence of script runs, all read by the built-in neural voice.
+     * Android System TTS is disabled, so there is no second on-device engine for Latin runs
+     * ("Groq", "API", "Redmi") or for an English reply.
      */
     private fun startSpeech(text: String) {
         val generation = ++speakGeneration
@@ -939,29 +938,26 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
             return
         }
         val part = parts[index]
-        if (part.persian && embeddedReady()) {
-            embedded?.speak(part.text) { finished, error ->
-                // The engine reports back on its own worker thread.
-                activity.runOnUiThread {
-                    if (generation != speakGeneration) return@runOnUiThread
-                    when {
-                        error != null -> systemSpeak(part.text, persian = true) {
-                            playParts(generation, parts, index + 1)
-                        }
-                        finished -> playParts(generation, parts, index + 1)
-                        else -> failSpeech("Persian voice playback stopped before completion.")
-                    }
+        // Android System TTS is disabled, so the built-in voice reads every run of a reply,
+        // Persian and Latin alike ("Groq", "API", "Redmi"): there is no second engine to hand
+        // a Latin word or an English sentence to, and failing on the first Latin run used to
+        // abort the whole mixed reply. Without the built-in voice there is nothing to speak.
+        val voice = embedded
+        if (voice == null || !embeddedReady()) {
+            failSpeech("Built-in voice unavailable and Android System TTS is disabled. Select Microsoft Edge with cloud voice consent.")
+            return
+        }
+        voice.speak(part.text) { finished, error ->
+            // The engine reports back on its own worker thread.
+            activity.runOnUiThread {
+                if (generation != speakGeneration) return@runOnUiThread
+                when {
+                    error != null -> failSpeech("Built-in voice playback failed: $error")
+                    finished -> playParts(generation, parts, index + 1)
+                    else -> failSpeech("Voice playback stopped before completion.")
                 }
             }
-        } else {
-            systemSpeak(part.text, persian = part.persian) { playParts(generation, parts, index + 1) }
         }
-    }
-
-    /** One run through the phone's own engine; [next] runs on the main thread once it is done. */
-    @Suppress("UNUSED_PARAMETER")
-    private fun systemSpeak(text: String, persian: Boolean, next: () -> Unit) {
-        failSpeech("Android System TTS is disabled. Select Dilara (Edge) with cloud voice consent.")
     }
 
     /** Silence whatever is playing and invalidate the current sequence. */

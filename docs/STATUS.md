@@ -233,6 +233,25 @@ Device checks in [TESTS-NEEDED.md](TESTS-NEEDED.md).
 - No long wake-word soak test; noise, locked-screen wake and long conversation mode untested.
 - Offline, the wake check cannot run and lets wakes through.
 
+**Known residual on the pinned stack (from the 2026-12-16 source audit, [SURGICAL-AUDIT-REDMI13X.md](SURGICAL-AUDIT-REDMI13X.md))**
+- After a swipe from Recents the foreground service and process survive (`ExitRequested` →
+  `prevent_exit`), and a wake still plays janam and runs the native recognizer, but **reopening the
+  app in that same process can show a blank WebView** until the process is killed. That is upstream
+  tauri#15671: on `tao 0.34.8` / `tauri 2.10.3` the shared event-pipe/looper statics are not
+  multi-Activity and nothing recreates the window; the fix needs `tao ≥ 0.35.3` and `tauri ≥ 2.13`
+  (`ActivityRequested`). Not fixable surgically; left as a residual. Until then, Back
+  (`moveTaskToBack`) keeps the Activity alive and avoids the swipe.
+- With the Activity dead, nothing runs the Groq call or Edge TTS: the native layer has no LLM of
+  its own and the WebView is gone. The durable handoff keeps the recognized text for the next
+  resume only.
+- Chat rounds send no `maxOutputTokens`, and thinking is capped per round via `chatThinking`; real
+  first-audio latency has not been measured on a phone.
+- Fixed after the audit (not yet in a downloaded APK): `PhonePlugin.playParts` now sends every
+  script run (Persian and Latin, and a wholly English reply) to the built-in voice instead of
+  aborting on the first Latin run through the disabled System TTS path; `cloudAudioConsent.ts`
+  labels the `android` provider "Android" in its refusal message. A new `build-apk.yml` run is
+  needed to carry both into an APK.
+
 **Built — Phase 2, conversational companion + thermal guard (branch `feature/phase2-conversational-guard`, not device-verified)**
 - Persian companion "رفیق": an emotion lexicon (`EmotionSignal.kt`, mirrored in JS
   `src/brain/conversation/companion.ts`) reads the user's wording into an emotion + intensity + brevity flag. A compact
