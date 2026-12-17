@@ -1926,7 +1926,10 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
      */
     private var pendingNativeSpeechId: String? = null
     private val nativeSpeech by lazy {
-        NativeSpeechSession(activity.applicationContext) { trigger("native-speech-partial", it) }
+        NativeSpeechSession(
+            activity.applicationContext,
+            partial = { trigger("native-speech-partial", it) },
+        )
     }
 
     /** Resolve an Invoke with a plain map (the pure builders in CompanionBridge). */
