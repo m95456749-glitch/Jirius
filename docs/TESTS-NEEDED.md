@@ -5,7 +5,7 @@ delete it from this list.
 
 ## Wake chain, swipe survival and mixed-script speech — Redmi 13X (added 2026-12-16)
 
-Build: a release APK from the commit after `041915d` (it carries the `PhonePlugin.kt` mixed-script
+Build: release `nex-arm64-50039872741-1` (commit `7b346c2`; it carries the `PhonePlugin.kt` mixed-script
 speech fix and the `cloudAudioConsent.ts` Android label). Details and source evidence:
 [SURGICAL-AUDIT-REDMI13X.md](SURGICAL-AUDIT-REDMI13X.md). No device check below is claimed from code.
 

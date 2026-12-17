@@ -246,10 +246,12 @@ Activity در همان فرایند یک WebView سالم نمی‌دهد**. ا�
 - **تست‌های contract بسته‌بندی:** `companion-bridge-contract.test.mjs` (نسخه/امضا/manifest و
   سقف ۱۰ ثانیه wake lock) و `nex-voice-assets.test.mjs` (hash و فرمت janam.wav، ممنوعیت
   TextToSpeech) سبز هستند.
-- **هیچ تغییری برای دانلود لازم نیست.** آخرین artifact تأییدشده پیش از این دور:
-  release `nex-arm64-49959252318-1` (CI run `49959252318` سبز). چون این پچ `PhonePlugin.kt` و
-  `cloudAudioConsent.ts` را تغییر داده، برای گرفتن APK حاوی این دو رفع، **یک run جدید CI/Build APK
-  لازم است** (push به همین شاخه، workflow `build-apk.yml` روی push فعال است).
+- **build و release این دور:** commit `7b346c2` روی شاخه push شد و workflow `build-apk.yml`
+  (CI run `50039872741`) با موفقیت کامل شد؛ release
+  [`nex-arm64-50039872741-1`](https://github.com/m95456749-glitch/Jirius/releases/tag/nex-arm64-50039872741-1)
+  منتشر شد (APK `NEX-3.2.0-stable-arm64.apk`، ۱۱۱٬۴۸۵٬۱۶۷ بایت، همان اندازه/نسخهٔ ۳٫۲٫۰/۳۰۲۰۰۰۳؛
+  این run کامپایل Kotlin اصلاح‌شده (`PhonePlugin.kt`) و باندل وب با `cloudAudioConsent.ts` را
+  اثبات می‌کند). build قبلی `nex-arm64-49959252318-1` (`041915d`) بدون این دو رفع بود.
 
 ---
 

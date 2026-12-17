@@ -246,11 +246,11 @@ Device checks in [TESTS-NEEDED.md](TESTS-NEEDED.md).
   resume only.
 - Chat rounds send no `maxOutputTokens`, and thinking is capped per round via `chatThinking`; real
   first-audio latency has not been measured on a phone.
-- Fixed after the audit (not yet in a downloaded APK): `PhonePlugin.playParts` now sends every
-  script run (Persian and Latin, and a wholly English reply) to the built-in voice instead of
-  aborting on the first Latin run through the disabled System TTS path; `cloudAudioConsent.ts`
-  labels the `android` provider "Android" in its refusal message. A new `build-apk.yml` run is
-  needed to carry both into an APK.
+- Fixed after the audit: `PhonePlugin.playParts` now sends every script run (Persian and Latin,
+  and a wholly English reply) to the built-in voice instead of aborting on the first Latin run
+  through the disabled System TTS path; `cloudAudioConsent.ts` labels the `android` provider
+  "Android" in its refusal message. Both compiled into release `nex-arm64-50039872741-1`
+  (commit `7b346c2`, CI `50039872741` green); on-device behaviour still unverified.
 
 **Built — Phase 2, conversational companion + thermal guard (branch `feature/phase2-conversational-guard`, not device-verified)**
 - Persian companion "رفیق": an emotion lexicon (`EmotionSignal.kt`, mirrored in JS
