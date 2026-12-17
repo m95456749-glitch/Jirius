@@ -982,6 +982,7 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
         val generation = ++speakGeneration
         localAcknowledgement?.release()
         localAcknowledgement = null
+        EdgeTtsWebSocket.closeWarmSession()
         val edgeWorker = cancelEdgeTts()
         val player = pcmSpeechPlayer
         pendingSpeak = null
@@ -1104,7 +1105,32 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
             "cancel" -> activity.runOnUiThread {
                 cancelSpeech { invoke.resolve(result(true, "Edge TTS stream cancelled")) }
             }
+            "prewarm" -> prewarmEdgeTts(args, invoke)
             else -> invoke.resolve(result(false, "Unknown Edge TTS stream action."))
+        }
+    }
+
+    /** Open the Edge TLS/WebSocket session while the user is still finishing their sentence.
+     *  Nothing is sent (consent is checked here and again before any synthesis); a failure
+     *  is silent — the worker opens its own connection when the first sentence arrives. */
+    private fun prewarmEdgeTts(args: EdgeSpeechStreamArgs, invoke: Invoke) {
+        activity.runOnUiThread {
+            if (voicePluginDestroyed || activity.isFinishing || activity.isDestroyed ||
+                edgeTtsSpeechQueue != null || pcmSpeechEngine == "edge" || !refreshEdgeTtsConsent()) {
+                invoke.resolve(result(true, "Edge TTS pre-warm skipped"))
+                return@runOnUiThread
+            }
+            val language = if (args.language == "en") "en" else "fa"
+            val voice = when {
+                language == "en" -> "en-US-EmmaMultilingualNeural"
+                args.voice == "fa-IR-FaridNeural" -> "fa-IR-FaridNeural"
+                else -> "fa-IR-DilaraNeural"
+            }
+            val generation = speakGeneration
+            Thread({ EdgeTtsWebSocket.prewarm(voice) {
+                generation == speakGeneration && !voicePluginDestroyed && edgeTtsConsentGranted
+            } }, "arvo-edge-prewarm").apply { isDaemon = true }.start()
+            invoke.resolve(result(true, "Edge TTS pre-warm started"))
         }
     }
 
@@ -1213,6 +1239,9 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
         player: PcmSpeechPlayer,
         generation: Int,
     ) {
+        // One TLS + WebSocket session for every sentence of this reply: the first sentence
+        // pays the handshake, the rest reuse it (or take one opened while listening).
+        val session = EdgeTtsWebSocket.takeWarmSession() ?: EdgeTtsWebSocket()
         try {
             var decodedBytes = 0
             while (true) {
@@ -1228,16 +1257,14 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
                 } else null
                 for (segment in segments) {
                     ensureEdgeSpeechCurrent(generation)
-                    val client = EdgeTtsWebSocket()
-                    if (!registerEdgeTtsClient(client, generation))
+                    if (!registerEdgeTtsClient(session, generation))
                         throw InterruptedException("Edge TTS was stopped before connecting.")
                     val mp3 = try {
-                        client.synthesize(segment, voice, {
+                        session.synthesize(segment, voice, {
                             generation == speakGeneration && !voicePluginDestroyed && edgeTtsConsentGranted
                         }, prosody)
                     } finally {
-                        clearEdgeTtsClient(client)
-                        client.cancel()
+                        clearEdgeTtsClient(session)
                     }
                     ensureEdgeSpeechCurrent(generation)
                     val pauseLimiter = if (segment.contains(',') || segment.contains('،')) PcmPauseLimiter() else null
@@ -1264,6 +1291,7 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
                 }
             }
         } finally {
+            session.close()
             if (edgeTtsSpeechQueue === input) edgeTtsSpeechQueue = null
         }
     }

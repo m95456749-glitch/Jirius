@@ -17,7 +17,7 @@ import { hasGeminiTtsConsent, withGeminiTtsAuthorization } from "./geminiTtsCons
 import { hasEdgeTtsConsent, withEdgeTtsAuthorization } from "./edgeTtsConsent";
 import { splitTtsText, streamGeminiTtsAudio } from "../tts/geminiTts";
 import { stripMarkdownForSpeech } from "../formatting";
-import { SpeechSentenceBuffer } from "../tts/sentenceBuffer";
+import { FIRST_CHUNK_WORDS, SpeechSentenceBuffer } from "../tts/sentenceBuffer";
 import { getLanguage } from "../../i18n";
 import { speechLanguageTag, type AppLanguage } from "../language";
 
@@ -322,6 +322,16 @@ async function speakWithGemini(clean: string, options: SpeechOptions, mine: numb
   }
 }
 
+/** Open the Edge socket while the user is still speaking. Nothing is sent: the native side
+ *  checks consent itself and the reply text only travels once synthesis starts. */
+export function prewarmEdgeSpeech(options: SpeechOptions = {}): void {
+  if (!inTauri()) return;
+  const language = options.language === "en" ? "en" : "fa";
+  void queueNative(() => invoke("plugin:phone|edge_speech_stream", {
+    action: "prewarm", text: "", language, voice: options.voice ?? "",
+  })).catch(() => {});
+}
+
 async function speakWithEdge(clean: string, options: SpeechOptions, mine: number): Promise<void> {
   const controller = new AbortController();
   cloudSpeechAbort = controller;
@@ -406,7 +416,9 @@ async function beginEdgeSpeechStream(
   let streamError: unknown;
   let writes: Promise<void> = Promise.resolve();
   let nativeCancel: Promise<void> | null = null;
-  const buffer = new SpeechSentenceBuffer(language, options.liveDeltas ? 10 : 0);
+  // Live voice answers start speaking on the first sentence or after
+  // FIRST_CHUNK_WORDS words, whichever comes first.
+  const buffer = new SpeechSentenceBuffer(language, options.liveDeltas ? FIRST_CHUNK_WORDS : 0);
   let liveText = "";
 
   const authorization = withEdgeTtsAuthorization(controller.signal, async (signal) => {

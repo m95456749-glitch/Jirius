@@ -23,6 +23,7 @@ vi.mock("../../brain/platform", () => ({
 vi.mock("../../brain/platform/webspeech", () => ({
   webSpeechTTS: { stop: vi.fn(), speak: vi.fn(async () => {}) },
   stopTtsForCapture: vi.fn(async () => true),
+  prewarmEdgeSpeech: vi.fn(),
 }));
 vi.mock("../../brain/platform/bargeIn", () => ({
   BargeInCapture: class {
@@ -76,7 +77,7 @@ vi.mock("../../brain/platform/nativeSpeech", () => ({
 const { ensureMicrophonePermission } = await import("../../brain/platform");
 const { transcribe } = await import("../../brain/platform/stt");
 const { transcribeVoskOffline, releaseVoskOffline } = await import("../../brain/platform/voskOffline");
-const { webSpeechTTS, stopTtsForCapture } = await import("../../brain/platform/webspeech");
+const { webSpeechTTS, stopTtsForCapture, prewarmEdgeSpeech } = await import("../../brain/platform/webspeech");
 const { useVoice } = await import("./useVoice");
 
 let voice;
@@ -127,6 +128,7 @@ afterEach(async () => {
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
   vi.mocked(transcribe).mockClear();
+  vi.mocked(prewarmEdgeSpeech).mockClear();
   vi.mocked(transcribeVoskOffline).mockClear();
   vi.mocked(releaseVoskOffline).mockClear();
   vi.mocked(ensureMicrophonePermission).mockClear();
@@ -370,6 +372,19 @@ describe("explicit foreground voice conversation (mocked engines)", () => {
     expect(mic.starts).toBe(0);
     await act(async () => { release(true); await start; });
     expect(mic.starts).toBe(1);
+  });
+  it("opens the Edge audio socket as soon as the user stops speaking, before transcription", async () => {
+    props.stored = { groqKey: "gsk_test", tts: "edge", language: "fa", ttsVoice: "fa-IR-DilaraNeural" };
+    await act(async () => renderer.update(createElement(App, props)));
+    let release;
+    vi.mocked(transcribe).mockImplementationOnce(() => new Promise((resolve) => { release = resolve; }));
+    heard = "سلام";
+    await act(async () => voice.startContinuousVoice());
+    await speakerStops();
+    expect(prewarmEdgeSpeech).toHaveBeenCalledWith({
+      engine: "edge", language: "fa", voice: "fa-IR-DilaraNeural",
+    });
+    await act(async () => { release("سلام"); });
   });
   it("does not restart when the brain turn rejects", async () => {
     props.sendMessage.mockRejectedValueOnce(new Error("turn failed"));

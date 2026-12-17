@@ -31,6 +31,10 @@ import type { BrainContext, TurnScope } from "./context";
 /** Recent messages sent with each request (storage keeps more; four user/assistant exchanges). */
 export const SENT_HISTORY_TURNS = 8;
 
+/** A spoken turn keeps only the last two exchanges: a shorter prompt reaches the first
+ *  token sooner, and voice replies are short anyway. */
+export const SPOKEN_HISTORY_TURNS = 4;
+
 const TOOLFUL_INTENT =
   /\b(?:open|close|turn|switch|set|send|call|text|message|play|pause|stop|start|save|delete|remove|cancel|dismiss|snooze|create|write|edit|update|remember|forget|remind|schedule|weather|news|time|date|today|tomorrow|now|current|latest|nearby|search|research|look up|find|screen|screenshot|phone|device|battery|location|calendar|alarm|timer|whatsapp|file|folder|clipboard|camera|notification|wifi|bluetooth|volume|dnd|download|upload|share|email|post|website|url|map|traffic)\b|باز\s*کن|ببند|روشن\s*کن|خاموش\s*کن|بفرست|تماس|پیام|زنگ|تایمر|آلارم|یادآور|یادت|فراموش|هوا|اخبار|خبر|ساعت|تاریخ|امروز|فردا|الان|جدیدترین|جستجو|پیدا\s*کن|نزدیک|مکان|گوشی|تلفن|باتری|صفحه|تنظیم|صدا|فایل|پوشه|اعلان|تقویم|قرار|ذخیره|حذف|بساز|بنویس|ویرایش|ارسال|وب\s*سایت/iu;
 
@@ -106,11 +110,12 @@ export async function buildTurnRequest(
       (!scope?.onlyTools || scope.onlyTools.has(t.name)) &&
       (!scope?.informationOnly || informationOnly(toSpec(t.name, {}))),
   );
-  // Storage keeps 40 messages; the model gets four recent user/assistant exchanges.
+  // Storage keeps 40 messages; the model gets four recent user/assistant exchanges,
+  // and a spoken turn only the last two — its first token is on the audio path.
   // Every message is resent on each call (twice when a tool runs), against token caps.
   const history = includeConversation
     ? await memory.recentTurns(
-        SENT_HISTORY_TURNS,
+        request?.spoken ? SPOKEN_HISTORY_TURNS : SENT_HISTORY_TURNS,
         request ? [request.userId, request.replyId] : undefined,
       )
     : [];

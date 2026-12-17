@@ -6,6 +6,9 @@
 
 import { stripMarkdownForSpeech } from "../formatting";
 
+/** Words that still trigger the first-chunk flush when no punctuation has arrived yet. */
+export const FIRST_CHUNK_WORDS = 7;
+
 export class SpeechSentenceBuffer {
   private pending = "";
   private emitted = false;

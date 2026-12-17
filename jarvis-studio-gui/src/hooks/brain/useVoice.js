@@ -8,7 +8,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { closeAssist, ensureMicrophonePermission, pollAssist } from "../../brain/platform";
-import { stopTtsForCapture, webSpeechTTS } from "../../brain/platform/webspeech";
+import { prewarmEdgeSpeech, stopTtsForCapture, webSpeechTTS } from "../../brain/platform/webspeech";
 import {
   MicRecorder,
   endsOnJoiner,
@@ -329,6 +329,15 @@ export function useVoice({
       clearTimeout(listenTimerRef.current);
       listeningRef.current = false;
       setStatus("thinking");
+      // The user has finished speaking: open the Edge TTS socket now, in parallel with
+      // transcription and the model call, so TLS is off the first-sentence path.
+      if (stored.tts === "edge") {
+        prewarmEdgeSpeech?.({
+          engine: "edge",
+          language: stored.language === "en" ? "en" : "fa",
+          voice: stored.ttsVoice,
+        });
+      }
       let blob = providedBlob || null;
       try {
         if (!providedBlob) blob = await micRef.current.stop();
@@ -451,6 +460,8 @@ export function useVoice({
       stored.groqKey,
       stored.vertexSaJson,
       stored.language,
+      stored.tts,
+      stored.ttsVoice,
       sendHeard,
       pushWarning,
       listeningRef,

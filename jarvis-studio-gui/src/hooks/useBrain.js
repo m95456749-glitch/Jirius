@@ -52,6 +52,7 @@ import { useSpeech, useVoice } from "./brain/useVoice";
 import { useDevicePanels } from "./brain/useDevicePanels";
 import { useModels } from "./brain/useModels";
 import { preconnect } from "../brain/providers/preconnect";
+import { prewarmEdgeSpeech } from "../brain/platform/webspeech";
 
 export { loadPcConfigFromStore, sanitizePcConfig, sanitizeTvConfig } from "./brain/storage";
 
@@ -243,6 +244,14 @@ export function useBrain() {
   const warmUp = useCallback(() => {
     try {
       preconnect(toBrainConfig(storedRef.current));
+      const speech = storedRef.current || {};
+      if (speech.tts === "edge") {
+        prewarmEdgeSpeech({
+          engine: "edge",
+          language: speech.language === "en" ? "en" : "fa",
+          voice: speech.ttsVoice,
+        });
+      }
     } catch {
       /* only a head start: the request opens its own connection anyway */
     }
