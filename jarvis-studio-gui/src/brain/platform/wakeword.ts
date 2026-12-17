@@ -196,6 +196,8 @@ export class WakeWordListener {
   }
 
   start(): void {
+    // Android/Tauri is a bridge controller only: WakeWordService owns the sole
+    // microphone and this class only invokes/polls PhonePlugin. Never create a JS mic.
     if (this.on || !inTauri()) return;
     this.on = true;
     // Defer the native work briefly. The syncWakeWord() singleton already guarantees

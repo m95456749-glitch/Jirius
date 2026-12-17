@@ -1523,6 +1523,8 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
 
     @Command
     fun startWakeWord(invoke: Invoke) {
+        // Bind the live UI context before the native service can start its wake/STT chain.
+        WakeWordService.bindRecognizerActivity(activity)
         val args = invoke.parseArgs(WakeWordStartArgs::class.java)
         args.captureActive?.let {
             activity.runOnUiThread {
@@ -1867,6 +1869,7 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
     }
 
     override fun onDestroy() {
+        WakeWordService.clearRecognizerActivity(activity)
         WakeWordService.onDetected = null
         WakeWordService.onNativeSpeechPartial = null
         WakeWordService.onNativeSpeechEnd = null

@@ -120,6 +120,24 @@ test('native handoff uses requested pause hints, completion callback and low ong
   assert.match(service, /NotificationCompat.PRIORITY_LOW/);
 });
 
+test('Android wake uses only the native mic owner while JS polls the bridge', () => {
+  const wakeword = readFileSync('jarvis-studio-gui/src/brain/platform/wakeword.ts', 'utf8');
+  const voice = readFileSync('jarvis-studio-gui/src/hooks/brain/useVoice.js', 'utf8');
+  assert.match(wakeword, /start\(\): void \{[\s\S]{0,350}if \(this\.on \|\| !inTauri\(\)\) return/);
+  assert.match(wakeword, /invoke<\{ ok: boolean; summary: string \}>\("plugin:phone\\|start_wake_word"/);
+  assert.match(wakeword, /invoke\("plugin:phone\\|poll_wake_word"\)/);
+  assert.doesNotMatch(wakeword, /navigator\.mediaDevices|getUserMedia\s*\(|new AudioContext|new MediaRecorder|onnxruntime/i);
+  assert.match(voice, /syncWakeWord\(wanted\)/);
+  assert.match(service, /bindRecognizerActivity\(activity: android\.app\.Activity\)/);
+  assert.match(service, /speechRecognizerContext\(applicationContext\)/);
+  assert.match(service, /!activity\.isFinishing && !activity\.isDestroyed/);
+  const phone = readFileSync(java + 'PhonePlugin.kt', 'utf8');
+  assert.match(phone, /WakeWordService\.bindRecognizerActivity\(activity\)/);
+  assert.match(phone, /WakeWordService\.clearRecognizerActivity\(activity\)/);
+  // Voice response and tap-to-talk remain separate; wake-word boot never starts a JS mic.
+  assert.doesNotMatch(voice.slice(voice.indexOf('const wanted ='), voice.indexOf('syncWakeWord(wanted)')), /navigator\.mediaDevices|getUserMedia\s*\(|new AudioContext|new MediaRecorder|onnxruntime/i);
+});
+
 test('native final transcript survives task removal through Activity intent into the existing voice turn', () => {
   const activity = readFileSync('jarvis-studio-gui/src-tauri/gen/android/app/src/main/java/com/arvo/app/MainActivity.kt', 'utf8');
   const inbox = readFileSync(java + 'AssistInbox.kt', 'utf8');

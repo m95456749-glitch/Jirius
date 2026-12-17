@@ -47,6 +47,19 @@ class WakeWordService : Service() {
 
         @Volatile
         var instance: WakeWordService? = null
+        /** Current Tauri host Activity for OEMs that only grant SpeechRecognizer mic
+         * priority when created from a foreground UI context. Cleared on plugin destroy. */
+        @Volatile private var recognizerActivity: android.app.Activity? = null
+        fun bindRecognizerActivity(activity: android.app.Activity) {
+            recognizerActivity = activity
+        }
+        fun clearRecognizerActivity(activity: android.app.Activity) {
+            if (recognizerActivity === activity) recognizerActivity = null
+        }
+        private fun speechRecognizerContext(fallback: Context): Context {
+            val activity = recognizerActivity
+            return if (activity != null && !activity.isFinishing && !activity.isDestroyed) activity else fallback
+        }
         @Volatile private var stoppedByUser = false
         const val CHANNEL_ID = "nex_microphone_ongoing_low_v3"
         const val NOTIF_ID = 4201
@@ -466,8 +479,11 @@ class WakeWordService : Service() {
         }
         nativeSpeech?.destroy()
         wakeNativeSeq = seq
+        // HyperOS/Android 14 may leave a SpeechRecognizer created from a Service context
+        // in limbo until a foreground Activity claims audio. Prefer the live Activity;
+        // retain application-context operation for a genuinely headless service.
         val session = NativeSpeechSession(
-            applicationContext,
+            speechRecognizerContext(applicationContext),
             onReady = { state ->
                 try { onNativeSpeechReady?.invoke(state) } catch (_: RuntimeException) {}
                 broadcastNativeSpeech(seq, state)

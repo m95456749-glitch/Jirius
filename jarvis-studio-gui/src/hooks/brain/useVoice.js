@@ -912,6 +912,8 @@ export function useVoice({
           pushWarning(permission.summary || "Microphone permission is required.");
           return;
         }
+        // On Android this only starts/polls PhonePlugin's native microphone FGS;
+        // WakeWordListener deliberately does not open a WebAudio/getUserMedia stream.
         syncWakeWord(wanted);
       } catch {
         if (current) {
