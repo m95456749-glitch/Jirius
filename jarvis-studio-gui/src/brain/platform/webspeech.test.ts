@@ -41,7 +41,7 @@ vi.mock("../tts/geminiTts", () => ({
 }));
 vi.mock("../../i18n", () => ({ getLanguage: () => "fa" }));
 
-import { stopTtsForCapture, webSpeechTTS } from "./webspeech";
+import { prewarmEdgeSpeech, stopTtsForCapture, webSpeechTTS } from "./webspeech";
 
 function deferred() {
   let resolve!: () => void;
@@ -76,6 +76,33 @@ describe("native speech command ordering", () => {
     await vi.runAllTimersAsync(); await done;
     const sentences = native.invoke.mock.calls.filter(([name, args]) => name === "plugin:phone|edge_speech_stream" && args.action !== "finish");
     expect(sentences.map(([, args]) => args.text)).toEqual(["سلام؟", "آماده‌ام!"]);
+  });
+
+  it("starts speaking after the first seven words when no sentence boundary has arrived yet", async () => {
+    native.invoke.mockResolvedValue({ ok: true, speaking: false });
+    const stream = await webSpeechTTS.beginStream({ engine: "edge", language: "en", liveDeltas: true });
+    native.invoke.mockClear();
+    stream!.push("one two three four five six ");
+    await flush();
+    expect(native.invoke).not.toHaveBeenCalled();
+    stream!.push("seven eight nine ");
+    await flush();
+    expect(native.invoke).toHaveBeenCalledWith(
+      "plugin:phone|edge_speech_stream",
+      expect.objectContaining({ action: "start", text: "one two three four five six seven" }),
+    );
+    const done = stream!.finish("one two three four five six seven eight nine");
+    await vi.runAllTimersAsync();
+    await done;
+  });
+
+  it("pre-warms the Edge socket without sending any reply text", async () => {
+    native.invoke.mockResolvedValue({ ok: true });
+    prewarmEdgeSpeech({ engine: "edge", language: "fa", voice: "fa-IR-DilaraNeural" });
+    await flush();
+    expect(native.invoke).toHaveBeenCalledWith("plugin:phone|edge_speech_stream", {
+      action: "prewarm", text: "", language: "fa", voice: "fa-IR-DilaraNeural",
+    });
   });
 
   it("cancels a live answer revised by final review rather than replaying it", async () => {

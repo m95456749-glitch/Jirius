@@ -30,7 +30,8 @@ def verify(text):
             components.append(name)
     if 'com.jarvis.phone.WakeWordService' not in components:
         raise ValueError('Missing wake microphone service')
-    print(f'PASS: merged manifest minSdk={minimum}, targetSdk={target}; '
+    print(f'PASS: merged manifest minSdk={minimum}, targetSdk={target}, '
+          f'extractNativeLibs={app.get(ANDROID + "extractNativeLibs")}; '
           f'{len(components)} components have explicit exported')
 
 

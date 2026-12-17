@@ -3,6 +3,40 @@
 Checks waiting for a real device. When one is done, record the result in [STATUS.md](STATUS.md) and
 delete it from this list.
 
+## Wake chain, swipe survival and mixed-script speech — Redmi 13X (added 2026-12-16)
+
+Build: release `nex-arm64-50039872741-1` (commit `7b346c2`; it carries the `PhonePlugin.kt` mixed-script
+speech fix and the `cloudAudioConsent.ts` Android label). Details and source evidence:
+[SURGICAL-AUDIT-REDMI13X.md](SURGICAL-AUDIT-REDMI13X.md). No device check below is claimed from code.
+
+- [ ] **Chime → native STT, screen on.** With "Hey Nex" on and the Android recognizer consent
+  granted, say the wake phrase with the screen unlocked: janam plays once, then the native
+  recognizer opens with no tap and the command comes back; the wake is consumed only after the mic
+  opens (`poll_wake_word` / `wake-entry`). Record the wake latency and whether echo re-triggers wake.
+- [ ] **Locked screen.** Repeat with the screen off/locked: the delivery path is the durable
+  handoff (no native mic start while `isKeyguardLocked`), and NEX must not dismiss secure keyguard.
+  Record whether the Activity surfaces, the notification appears, and whether a wake is delivered
+  after unlocking.
+- [ ] **Swipe from Recents — service survival.** Swipe NEX away with "Hey Nex" on:
+  `adb shell dumpsys activity services com.arvo.app` should still list `WakeWordService`; a wake
+  afterwards should still play janam and run the native recognizer.
+- [ ] **Swipe from Recents — reopen (known residual).** After the swipe, reopen NEX from the
+  launcher. On the pinned `tao 0.34.8` / `tauri 2.10.3` the relaunched Activity can show a blank
+  WebView until the process is killed (upstream issue 15671; fix needs `tao ≥ 0.35.3` and
+  `tauri ≥ 2.13`). Record what actually happens on the Redmi: healthy, blank, or app restart, and
+  whether `Back` (which calls `moveTaskToBack`) avoids it.
+- [ ] **Mixed Persian + Latin reply.** With the built-in voice (no Edge consent), ask a question
+  whose answer contains a Latin word ("Groq", "API") and one answered wholly in English: before
+  the `041915d` follow-up the first Latin run aborted the whole reply; now the built-in voice reads
+  every run. Judge the Latin/English pronunciation from the Persian Piper voice and whether it is
+  acceptable, or whether English needs Edge.
+- [ ] **Consent revoked mid-recording / mid-playback.** Revoke the Android transcription consent (or
+  Edge TTS consent) while the mic is capturing or Dilara is speaking: capture/playback must stop at
+  once and no upload should follow.
+- [ ] **Measured first-audio latency.** With Edge/Dilara consent granted, instrument the timestamps
+  (end of speech → first PCM write / first audible syllable) for a voice turn and record the number
+  in STATUS; no latency figure exists anywhere today.
+
 ## One definition per tool (added 2026-12-04)
 
 Build: a release APK of the commit that moved each tool into one definition (`tools/definitions/`). Nothing should

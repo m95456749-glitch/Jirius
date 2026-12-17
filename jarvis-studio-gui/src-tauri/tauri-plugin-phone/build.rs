@@ -75,6 +75,7 @@ const COMMANDS: &[&str] = &[
     "wol_send",
     "tv_capture",
     "media_now",
+    "companion",
     "arrival_sync",
     "home_network",
     "poll_share",

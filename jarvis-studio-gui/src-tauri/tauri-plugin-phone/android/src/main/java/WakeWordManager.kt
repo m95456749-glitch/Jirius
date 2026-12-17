@@ -72,8 +72,10 @@ class WakeWordManager(
     private var job: Job? = null
     @Volatile private var microphoneActive = false
     /** True only after AudioRecord has entered RECORDSTATE_RECORDING. */
+    val hasActiveJob: Boolean
+        get() = job?.isActive == true
     val isListening: Boolean
-        get() = job?.isActive == true && microphoneActive
+        get() = hasActiveJob && microphoneActive
     private val ring = PreRollRing(PRE_ROLL_SAMPLES)
     private val noise = NoiseFloor()
     /** The command being recorded after a detection (null = idle-listening). */
@@ -111,8 +113,17 @@ class WakeWordManager(
     @Volatile var lastError: String? = null
         private set
 
+    @Synchronized
     fun start(): Boolean {
-        if (job != null) return true
+        val previous = job
+        if (previous?.isActive == true) return true
+        // A successful wake deliberately exits the flow and leaves its completed Job in
+        // this object. A restart must clear that stale handle or it will claim success
+        // without reopening AudioRecord.
+        if (previous != null) {
+            job = null
+            microphoneActive = false
+        }
         lastError = null
         return try {
             require(

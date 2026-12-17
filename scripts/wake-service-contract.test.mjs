@@ -102,7 +102,7 @@ test('night wake handoff prioritizes local main-thread audio and leaves service 
   assert.match(removal, /super\.onTaskRemoved/);
   assert.doesNotMatch(removal, /shutdown\(|setEnabled\(/);
   assert.match(removal, /enabled\(this\) && !isStoppedByUser && !pausedForSpeech/);
-  assert.match(removal, /if \(manager == null\).*scheduleRecovery\(\)/);
+  assert.match(removal, /if \(manager\?\.hasActiveJob != true\)[\s\S]*scheduleRecovery\(\)/);
   assert.match(removal, /catch \(error: RuntimeException\)/);
   const plugin = readFileSync(java + 'PhonePlugin.kt', 'utf8');
   const destruction = plugin.slice(plugin.indexOf('override fun onDestroy'), plugin.indexOf('fun getDeviceStats'));
@@ -118,4 +118,158 @@ test('native handoff uses requested pause hints, completion callback and low ong
   assert.match(service, /if \(chime == null\) announce\(false\)/);
   assert.match(service, /NotificationManager.IMPORTANCE_LOW/);
   assert.match(service, /NotificationCompat.PRIORITY_LOW/);
+});
+
+test('Android wake uses only the native mic owner while JS polls the bridge', () => {
+  const wakeword = readFileSync('jarvis-studio-gui/src/brain/platform/wakeword.ts', 'utf8');
+  const voice = readFileSync('jarvis-studio-gui/src/hooks/brain/useVoice.js', 'utf8');
+  assert.match(wakeword, /start\(\): void \{[\s\S]{0,350}if \(this\.on \|\| !inTauri\(\)\) return/);
+  assert.match(wakeword, /invoke<\{ ok: boolean; summary: string \}>\("plugin:phone\\|start_wake_word"/);
+  assert.match(wakeword, /invoke\("plugin:phone\\|poll_wake_word"\)/);
+  assert.doesNotMatch(wakeword, /navigator\.mediaDevices|getUserMedia\s*\(|new AudioContext|new MediaRecorder|onnxruntime/i);
+  assert.match(voice, /syncWakeWord\(wanted\)/);
+  assert.match(service, /bindRecognizerActivity\(activity: android\.app\.Activity\)/);
+  assert.match(service, /speechRecognizerContext\(applicationContext\)/);
+  assert.match(service, /!activity\.isFinishing && !activity\.isDestroyed/);
+  const phone = readFileSync(java + 'PhonePlugin.kt', 'utf8');
+  assert.match(phone, /WakeWordService\.bindRecognizerActivity\(activity\)/);
+  assert.match(phone, /WakeWordService\.clearRecognizerActivity\(activity\)/);
+  // Voice response and tap-to-talk remain separate; wake-word boot never starts a JS mic.
+  assert.doesNotMatch(voice.slice(voice.indexOf('const wanted ='), voice.indexOf('syncWakeWord(wanted)')), /navigator\.mediaDevices|getUserMedia\s*\(|new AudioContext|new MediaRecorder|onnxruntime/i);
+});
+
+test('native final transcript survives task removal through Activity intent into the existing voice turn', () => {
+  const activity = readFileSync('jarvis-studio-gui/src-tauri/gen/android/app/src/main/java/com/arvo/app/MainActivity.kt', 'utf8');
+  const inbox = readFileSync(java + 'AssistInbox.kt', 'utf8');
+  const voice = readFileSync('jarvis-studio-gui/src/hooks/brain/useVoice.js', 'utf8');
+  assert.match(service, /AssistInbox\.surfaceForWake\(applicationContext, transcript, seq\)/);
+  assert.match(inbox, /putExtra\("WAKE_AUTO_COMMAND", autoCommand\)/);
+  assert.match(inbox, /putExtra\("WAKE_AUTO_COMMAND_SEQ", seq\)/);
+  assert.match(activity, /getStringExtra\("WAKE_AUTO_COMMAND"\)/);
+  assert.match(inbox, /Intent\.FLAG_ACTIVITY_NEW_TASK or Intent\.FLAG_ACTIVITY_SINGLE_TOP/);
+  assert.match(activity, /nex-wake-auto-command/);
+  assert.match(voice, /addEventListener\("nex-wake-auto-command"/);
+  assert.match(voice, /deliverWakeRef\.current\(text,/);
+  assert.match(voice, /sendHeard\(text, heard, true\)/);
+});
+
+test('task swipe cannot kill the wake process: Android prevents exit, and the wake chain starts STT natively', () => {
+  const rust = readFileSync('jarvis-studio-gui/src-tauri/src/lib.rs', 'utf8');
+  assert.match(rust, /tauri::RunEvent::ExitRequested \{ api, code, \.\. \} =>/);
+  assert.match(rust, /#\[cfg\(target_os = "android"\)\][\s\S]*?if code\.is_none\(\) \{\s*api\.prevent_exit\(\);/);
+  assert.match(rust, /extern "C" \{\s*fn _exit\(status: i32\) -> !;\s*\}/);
+
+  // Native-only chain: janam completion starts the recognizer in Kotlin, no JS round-trip.
+  assert.match(service, /private fun startWakeNativeSpeech\(seq: Int/);
+  assert.match(service, /startWakeNativeSpeech\(seq\)/);
+  assert.match(service, /NativeSpeechSession\(/);
+  assert.match(service, /wakeAudioFocus\?\.acquire|focus\.acquire/);
+  assert.match(service, /WakeNativeSpeechPolicy\.eligible\(/);
+  assert.match(service, /ACTION_NATIVE_SPEECH/);
+  // The recognizer starts from the acknowledgement's completion callback (janam first).
+  const detected = service.slice(service.indexOf('onDetected = { _ ->'), service.indexOf('// Arrives once the command'));
+  const announce = detected.slice(detected.indexOf('val announce: (Boolean) -> Unit'));
+  assert.ok(announce.indexOf('startWakeNativeSpeech(seq)') > 0);
+  assert.ok(announce.indexOf('startWakeNativeSpeech(seq)') < announce.indexOf('onDetected?.invoke()'));
+  assert.match(detected, /chime\.play\(announce\)/);
+  // The janam branch still continues when the clip is missing (no synthesized fallback).
+  assert.match(service, /if \(chime == null\) announce\(false\)/);
+  // The service never speaks through TTS; the acknowledgement stays the local MediaPlayer.
+  assert.doesNotMatch(service, /ToneGenerator|TextToSpeech|\.speak\(/);
+
+  const focus = readFileSync(java + 'WakeAudioFocus.kt', 'utf8');
+  assert.match(focus, /AudioManager\.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE/);
+  assert.match(focus, /USAGE_ASSISTANT/);
+  assert.match(focus, /MODE_IN_CALL/);
+
+  const policy = readFileSync(java + 'WakeNativeSpeechPolicy.kt', 'utf8');
+  assert.match(policy, /CONSENT = "audio-transcription-v1"/);
+  assert.match(policy, /fun localProvider\(provider: String\?\) = provider == "android"/);
+  // Zero-touch: only the microphone permission and an installed recognizer gate the chain.
+  assert.match(policy, /recordAudioGranted && recognizerAvailable/);
+  assert.match(policy, /\): Boolean = recordAudioGranted && recognizerAvailable/);
+
+  // Session can be rebound to JS's request id and reports finish once.
+  const speech = readFileSync(java + 'NativeSpeechSession.kt', 'utf8');
+  assert.match(speech, /fun bind\(requestId: String\)/);
+  assert.match(speech, /private val onFinish: \(JSObject\) -> Unit/);
+  assert.match(speech, /if \(!wasDone\) \{/);
+
+  // Poll wakes carries the service-owned recognizer state; JS adopts it, never a second mic.
+  const plugin = readFileSync(java + 'PhonePlugin.kt', 'utf8');
+  assert.match(plugin, /res\.put\("nativeSpeech", WakeWordService\.nativeSpeechState\(\)\)/);
+  assert.match(plugin, /WakeWordService\.adoptNativeSpeech\(args\.id, args\.action\)/);
+  const wake = readFileSync('jarvis-studio-gui/src/brain/platform/wakeword.ts', 'utf8');
+  assert.match(wake, /this\.opts\.onNativeWake\(nativeSpeech\)/);
+  const voice = readFileSync('jarvis-studio-gui/src/hooks/brain/useVoice.js', 'utf8');
+  assert.match(voice, /native\?\.done === true/);
+});
+
+test('voice-endpointing extras are tuned for the wake conversation (600/600/1200 ms)', () => {
+  const policy = readFileSync(java + 'NativeSpeechPolicy.kt', 'utf8');
+  assert.match(policy, /COMPLETE_SILENCE_MS = 600L/);
+  assert.match(policy, /POSSIBLY_COMPLETE_SILENCE_MS = 600L/);
+  assert.match(policy, /MINIMUM_INPUT_MS = 1200L/);
+  const speech = readFileSync(java + 'NativeSpeechSession.kt', 'utf8');
+  assert.match(speech, /EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, NativeSpeechPolicy\.COMPLETE_SILENCE_MS/);
+  assert.match(speech, /EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, NativeSpeechPolicy\.POSSIBLY_COMPLETE_SILENCE_MS/);
+  assert.match(speech, /EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, NativeSpeechPolicy\.MINIMUM_INPUT_MS/);
+  assert.doesNotMatch(speech, /engine\.speak\(/);
+});
+
+test('zero-touch STT: main-looper confinement, standard Persian mode, Error 12 retry, stage toasts', () => {
+  const speech = readFileSync(java + 'NativeSpeechSession.kt', 'utf8');
+  // Recognizer creation/start hops to the main looper if a caller ever posts elsewhere.
+  assert.match(speech, /if \(Looper\.myLooper\(\) != Looper\.getMainLooper\(\)\)/);
+  assert.match(speech, /handler\.post \{ start\(requestId, language, pcm\) \}/);
+  // Persian STT is standard online-capable mode; no offline-only flag is sent.
+  assert.doesNotMatch(speech, /EXTRA_PREFER_OFFLINE/);
+  assert.match(speech, /beginRecognizer\(requestId, pcm\)/);
+  assert.match(speech, /LANGUAGE_MODEL_FREE_FORM/);
+  assert.match(speech, /ERROR_LANGUAGE_UNAVAILABLE/);
+  assert.match(speech, /languageUnavailableRetryUsed/);
+  assert.match(speech, /retryWithoutOfflinePreference\(mine, pcm\)/);
+  assert.match(speech, /STT_LANGUAGE_UNAVAILABLE: 12/);
+  assert.match(speech, /WakeDiagnostics\.listening\(context\)/);
+  assert.match(speech, /WakeDiagnostics\.error\(context, code\)/);
+
+  const service = readFileSync(java + 'WakeWordService.kt', 'utf8');
+  const start = service.slice(service.indexOf('private fun startWakeNativeSpeech'), service.indexOf('/** UI-only accelerator'));
+  assert.match(start, /android\.os\.Looper\.myLooper\(\) != android\.os\.Looper\.getMainLooper\(\)/);
+  assert.match(start, /WakeDiagnostics\.wake\(applicationContext\)|WakeDiagnostics\.error\(applicationContext/);
+  // Janam is silenced and audio focus released/re-requested before the recognizer starts.
+  assert.ok(start.indexOf('acknowledgement?.silence()') > 0);
+  assert.ok(start.indexOf('acknowledgement?.silence()') < start.indexOf('focus.acquire'));
+  assert.ok(start.indexOf('wakeAudioFocus?.release()') < start.indexOf('focus.acquire'));
+  // Every silent skip leaves a log/diagnostic instead of returning without a trace.
+  assert.match(start, /WAKE_STT_SKIPPED: /);
+  assert.match(start, /WakeDiagnostics\.error\(applicationContext, "FOCUS"\)/);
+  assert.match(start, /WakeDiagnostics\.error\(applicationContext, "BUSY"\)/);
+  assert.match(start, /WakeDiagnostics\.error\(applicationContext, reason\)/);
+
+  const ack = readFileSync(java + 'WakeAcknowledgement.kt', 'utf8');
+  assert.match(ack, /fun silence\(\)/);
+  assert.match(ack, /audio\.pause\(\)/);
+
+  const diag = readFileSync(java + 'WakeDiagnostics.kt', 'utf8');
+  assert.match(diag, /\[NEX: WAKE\]/);
+  assert.match(diag, /\[NEX: LISTENING\]/);
+  assert.match(diag, /\[NEX: ERR_\$code\]/);
+
+  const manager = readFileSync(java + 'WakeWordManager.kt', 'utf8');
+  assert.match(manager, /val hasActiveJob: Boolean[\s\S]*job\?\.isActive == true/);
+  assert.match(manager, /if \(previous\?\.isActive == true\) return true/);
+  assert.match(manager, /job = null[\s\S]*microphoneActive = false/);
+
+  const prewarm = service.slice(service.indexOf('private fun prewarmEdgeTtsForWake'), service.indexOf('private fun startWakeNativeSpeech'));
+  assert.match(prewarm, /SecureSecretStore\(applicationContext\)\.get\(EDGE_TTS_CONSENT\) == EDGE_TTS_CONSENT_VERSION/);
+  assert.match(prewarm, /EdgeTtsWebSocket\.prewarm\("fa-IR-DilaraNeural"\)/);
+  assert.match(prewarm, /nex-edge-prewarm/);
+
+  const phone = readFileSync(java + 'PhonePlugin.kt', 'utf8');
+  const bridge = phone.slice(phone.indexOf('fun nativeSpeech(invoke: Invoke)'), phone.indexOf('fun getDeviceStats(invoke: Invoke)'));
+  assert.match(bridge, /android\.os\.Handler\(android\.os\.Looper\.getMainLooper\(\)\)\.post \{/);
+  const adoption = bridge.slice(bridge.indexOf('hasServiceNativeSpeech'), bridge.indexOf('val adopted'));
+  assert.doesNotMatch(adoption, /secureSecrets\.get|cloudAudioProvider/);
+  assert.match(adoption, /RECORD_AUDIO/);
 });
