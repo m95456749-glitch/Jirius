@@ -51,5 +51,21 @@ internal class WakeAcknowledgement(private val context: Context, resourceId: Int
         }
     } catch (_: Exception) { finish(false); false }
 
+    /** Pause and reset the local clip before the recognizer opens the microphone. No
+     *  completion callback is fired: the wake chain continues explicitly from the caller. */
+    fun silence() {
+        handler.removeCallbacks(watchdog)
+        onFinished = null
+        active = false
+        until = 0L
+        try {
+            val audio = player ?: return
+            if (audio.isPlaying) {
+                audio.pause()
+                audio.seekTo(0)
+            }
+        } catch (_: Exception) { }
+    }
+
     fun release() { onFinished = null; finish(false); try { player?.release() } catch (_: Exception) {} }
 }

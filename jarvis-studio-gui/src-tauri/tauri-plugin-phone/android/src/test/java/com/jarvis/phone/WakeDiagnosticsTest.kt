@@ -1,0 +1,15 @@
+package com.jarvis.phone
+
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+class WakeDiagnosticsTest {
+    @Test fun stageLabelsMatchTheFieldTestProtocol() {
+        assertEquals("[NEX: WAKE]", WakeDiagnostics.WAKE_LABEL)
+        assertEquals("[NEX: LISTENING]", WakeDiagnostics.LISTENING_LABEL)
+        assertEquals("[NEX: ERR_7]", WakeDiagnostics.errorLabel(7))
+        assertEquals("[NEX: ERR_3]", WakeDiagnostics.errorLabel(3))
+        assertEquals("[NEX: ERR_FOCUS]", WakeDiagnostics.errorLabel("FOCUS"))
+        assertEquals("[NEX: ERR_PERMISSION]", WakeDiagnostics.errorLabel("PERMISSION"))
+    }
+}

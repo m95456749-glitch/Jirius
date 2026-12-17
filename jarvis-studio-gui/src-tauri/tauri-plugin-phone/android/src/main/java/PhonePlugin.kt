@@ -2007,19 +2007,17 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
     @Command
     fun nativeSpeech(invoke: Invoke) {
         val args = invoke.parseArgs(NativeSpeechArgs::class.java)
-        activity.runOnUiThread {
+        android.os.Handler(android.os.Looper.getMainLooper()).post {
             try {
                 // The service already owns this wake's recognizer (started natively right
                 // after «جانم», with exclusive transient focus). Attach to it — never open a
-                // second microphone or await a JS round-trip before it starts. Consent is
-                // re-checked BEFORE adopting, so a revocation after the wake still stops the
-                // service-owned session instead of continuing to listen.
+                // second microphone or await a JS round-trip before it starts. The
+                // microphone permission is re-checked before attaching; provider and
+                // Keystore reads must not strand an already-running native wake transcript.
                 if (args.action == "start" && WakeWordService.hasServiceNativeSpeech()) {
-                    check(secureSecrets.get("cloudAudioConsentAndroid") == "audio-transcription-v1") {
-                        "اجازهٔ جداگانهٔ Android Native را در تنظیمات صدا فعال کنید."
-                    }
-                    val provider = secureSecrets.get("cloudAudioProvider")
-                    check(provider == "android" || provider == "groq" || provider == "google") { "مقصد تشخیص گفتار تغییر کرده است." }
+                    // This is only an attachment to the recognizer already running inside
+                    // the consented, microphone FGS. Do not reopen the mic or let a transient
+                    // provider/Keystore read failure strand the finished wake transcript.
                     check(ContextCompat.checkSelfPermission(activity, android.Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
                         "مجوز میکروفون لازم است."
                     }
@@ -2027,7 +2025,7 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
                 val adopted = WakeWordService.adoptNativeSpeech(args.id, args.action)
                 if (adopted != null) {
                     invoke.resolve(adopted)
-                    return@runOnUiThread
+                    return@post
                 }
                 if (args.action == "start" || args.action == "audio") {
                     check(secureSecrets.get("cloudAudioConsentAndroid") == "audio-transcription-v1") {
@@ -2056,7 +2054,7 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
                             invoke.resolve(nativeSpeech.state(args.id))
                         } catch (e: Exception) { invoke.reject(e.message ?: "Android STT unavailable") }
                     }
-                    return@runOnUiThread
+                    return@post
                 } else when (args.action) {
                     "stop" -> nativeSpeech.stop(args.id)
                     "cancel" -> {

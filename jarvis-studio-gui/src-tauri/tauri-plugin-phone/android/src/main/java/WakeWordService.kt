@@ -54,6 +54,8 @@ class WakeWordService : Service() {
         private const val WAKE_CHANNEL_ID = "nex_wake_entry_v1"
         private const val LIFECYCLE_PREFS = "nex_wake_lifecycle_v1"
         private const val ENABLED = "enabled"
+        private const val EDGE_TTS_CONSENT = "edgeTtsConsent"
+        private const val EDGE_TTS_CONSENT_VERSION = "edge-tts-transcript-v1"
         const val ACTION_STOP = "com.jarvis.phone.WAKEWORD_STOP"
         /** Broadcast (package-scoped) telling JS's UI that the native recognizer started/ended. */
         const val ACTION_NATIVE_SPEECH = "com.jarvis.phone.WAKE_NATIVE_SPEECH"
@@ -317,7 +319,13 @@ class WakeWordService : Service() {
     }
 
     private fun recoverMicrophone() {
-        if (manager != null || pausedForSpeech || isStoppedByUser || !enabled(this)) return
+        val current = manager
+        if (current?.hasActiveJob == true || pausedForSpeech || isStoppedByUser || !enabled(this)) return
+        if (current != null) {
+            android.util.Log.w(TAG, "RECOVERY: replacing stale completed manager job")
+            current.release()
+            manager = null
+        }
         val candidate = newManager()
         if (candidate.start()) {
             manager = candidate
@@ -371,36 +379,89 @@ class WakeWordService : Service() {
         wakeAudioFocus = WakeAudioFocus(applicationContext)
     }
 
+    /** Start a consent-gated, text-free Edge websocket handshake while the user speaks. */
+    private fun prewarmEdgeTtsForWake() {
+        Thread({
+            val granted = try {
+                SecureSecretStore(applicationContext).get(EDGE_TTS_CONSENT) == EDGE_TTS_CONSENT_VERSION
+            } catch (error: Exception) {
+                android.util.Log.i(TAG, "EDGE_PREWARM_SKIPPED: consent unavailable (${error.javaClass.simpleName})")
+                false
+            }
+            if (!granted) {
+                android.util.Log.i(TAG, "EDGE_PREWARM_SKIPPED: consent not granted")
+                return@Thread
+            }
+            EdgeTtsWebSocket.prewarm("fa-IR-DilaraNeural") {
+                instance === this && !isStoppedByUser && try {
+                    SecureSecretStore(applicationContext).get(EDGE_TTS_CONSENT) == EDGE_TTS_CONSENT_VERSION
+                } catch (_: Exception) { false }
+            }
+        }, "nex-edge-prewarm").apply { isDaemon = true }.start()
+    }
+
     /**
-     * Zero-touch chain after the local «جانم» completed: take exclusive transient audio
-     * focus and start Android's recognizer here in Kotlin. JS is only told for UI (polled
-     * state + `wake-entry` accelerator); it must not start a second engine for this wake.
+     * Zero-touch chain after local «جانم»: start Android SpeechRecognizer in Kotlin,
+     * without waiting for a UI/JS bridge round trip before capture begins.
      */
     private fun startWakeNativeSpeech(seq: Int, attempt: Int = 0) {
+        // SpeechRecognizer.createSpeechRecognizer/startListening silently fail off the main
+        // looper. Explicit Handler.post also protects future callers from an OEM callback thread.
+        if (android.os.Looper.myLooper() != android.os.Looper.getMainLooper()) {
+            android.os.Handler(android.os.Looper.getMainLooper()).post { startWakeNativeSpeech(seq, attempt) }
+            return
+        }
         // The wake recorder is still releasing its AudioRecord when janam finishes; never
         // start the recognizer against a lease that is still held (it would fail instantly).
-        if (MicrophoneOwnership.busy() && attempt < 30) {
+        if (MicrophoneOwnership.busy() && attempt < 40) {
+            if (attempt == 0) android.util.Log.i(TAG, "WAKE_STT_WAIT_BUSY seq=$seq")
             recycleHandler.postDelayed({ if (instance === this && captureActive && !isStoppedByUser) startWakeNativeSpeech(seq, attempt + 1) }, 50L)
+            return
+        }
+        if (MicrophoneOwnership.busy()) {
+            android.util.Log.w(TAG, "WAKE_STT_SKIPPED: microphone lease still held after retries")
+            WakeDiagnostics.error(applicationContext, "BUSY")
             return
         }
         // A reply being spoken keeps the recognizer on the JS path (which stops TTS first),
         // so the mic never transcribes NEX's own voice.
-        if (speechActive) return
-        // Android's foreground service cannot wait for a visible Activity: only an interactive
-        // device (or an unlocked, still-interactive screen) starts the recognizer unseen.
-        // Locked screens fall back to the durable handoff (poll → JS attaches on resume).
-        val power = getSystemService(Context.POWER_SERVICE) as? android.os.PowerManager
-        val keyguard = getSystemService(Context.KEYGUARD_SERVICE) as? android.app.KeyguardManager
-        if (power?.isInteractive != true || keyguard?.isKeyguardLocked == true) return
-        val consent = try { SecureSecretStore(applicationContext).get("cloudAudioConsentAndroid") } catch (_: Exception) { null }
-        val provider = try { SecureSecretStore(applicationContext).get("cloudAudioProvider") } catch (_: Exception) { null }
+        if (speechActive) {
+            android.util.Log.i(TAG, "WAKE_STT_SKIPPED: speechActive")
+            return
+        }
         val recordGranted = androidx.core.content.ContextCompat.checkSelfPermission(
             applicationContext, android.Manifest.permission.RECORD_AUDIO,
         ) == android.content.pm.PackageManager.PERMISSION_GRANTED
         val available = android.speech.SpeechRecognizer.isRecognitionAvailable(applicationContext)
-        if (!WakeNativeSpeechPolicy.eligible(consent, provider, recordGranted, available)) return
-        val focus = wakeAudioFocus ?: return
-        focus.acquire { cancelNativeSpeechInternal() }
+        // The zero-touch wake path already runs inside the user-enabled microphone FGS;
+        // do not block it on secondary provider labels or Keystore reads.
+        if (!WakeNativeSpeechPolicy.eligible(null, null, recordGranted, available)) {
+            val reason = when {
+                !recordGranted -> "PERMISSION"
+                else -> "NO_RECOGNIZER"
+            }
+            android.util.Log.w(TAG, "WAKE_STT_SKIPPED: $reason (record=$recordGranted recognizer=$available)")
+            WakeDiagnostics.error(applicationContext, reason)
+            return
+        }
+        // Janam is finished; make sure its MediaPlayer holds neither audio nor focus before
+        // the recognizer takes the microphone.
+        acknowledgement?.silence()
+        wakeAudioFocus?.release()
+        val focus = wakeAudioFocus ?: run {
+            android.util.Log.w(TAG, "WAKE_STT_SKIPPED: audio focus manager unavailable")
+            WakeDiagnostics.error(applicationContext, "FOCUS")
+            return
+        }
+        if (!focus.acquire { cancelNativeSpeechInternal() }) {
+            if (attempt < 3) {
+                recycleHandler.postDelayed({ if (instance === this && captureActive && !isStoppedByUser) startWakeNativeSpeech(seq, attempt + 1) }, 60L)
+                return
+            }
+            android.util.Log.w(TAG, "WAKE_STT_SKIPPED: audio focus denied")
+            WakeDiagnostics.error(applicationContext, "FOCUS")
+            return
+        }
         nativeSpeech?.destroy()
         wakeNativeSeq = seq
         val session = NativeSpeechSession(
@@ -428,6 +489,7 @@ class WakeWordService : Service() {
             session.start(WakeNativeSpeechPolicy.sessionId(seq), WakeNativeSpeechPolicy.LANGUAGE, null)
         } catch (error: Exception) {
             android.util.Log.w(TAG, "Wake native recognizer unavailable: ${error.message}")
+            WakeDiagnostics.error(applicationContext, "START")
             wakeAudioFocus?.release()
             session.destroy()
         }
@@ -567,6 +629,7 @@ class WakeWordService : Service() {
                 }
                 recycleHandler.postAtFrontOfQueue {
                     if (instance === this && captureActive && !isStoppedByUser) {
+                        WakeDiagnostics.wake(applicationContext)
                         val chime = acknowledgement
                         if (chime == null) announce(false)
                         else if (!chime.play(announce))
@@ -809,7 +872,12 @@ class WakeWordService : Service() {
                 super.onTaskRemoved(rootIntent)
                 return
             }
-            if (manager == null) { recoveryAttempt = 0; scheduleRecovery() }
+            if (manager?.hasActiveJob != true) {
+                manager?.release()
+                manager = null
+                recoveryAttempt = 0
+                scheduleRecovery()
+            }
         }
         super.onTaskRemoved(rootIntent)
     }
