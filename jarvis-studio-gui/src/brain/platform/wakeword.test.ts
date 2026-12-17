@@ -589,6 +589,23 @@ describe("direct wake-entry signal (no polling wait, no touch)", () => {
     }
   });
 
+  it("passes the service-owned native recognizer state to onNativeWake (zero-touch chain)", async () => {
+    const onNativeWake = vi.fn(async () => true);
+    const l = new WakeWordListener({ isBusy: () => false, onNativeWake, onCommand: vi.fn() });
+    (l as unknown as { on: boolean }).on = true;
+    invokeMock.mockResolvedValue({
+      seq: 42, pending: true, pausedForSpeech: true, nativeHandoff: true, listening: false,
+      nativeSpeech: { seq: 42, ok: true, done: true, text: "چراغ را روشن کن", partial: "چراغ را روشن کن", error: "", listening: false },
+    });
+    await pollOf(l)();
+    expect(onNativeWake).toHaveBeenCalledTimes(1);
+    expect(onNativeWake).toHaveBeenCalledWith(expect.objectContaining({
+      seq: 42, done: true, text: "چراغ را روشن کن",
+    }));
+    await pollOf(l)();
+    expect(onNativeWake).toHaveBeenCalledTimes(1); // one delivery per wake seq
+  });
+
   it("does not subscribe after the listener is stopped", async () => {
     const l = new WakeWordListener({ isBusy: () => false, onNativeWake: vi.fn(async () => true), onCommand: vi.fn() });
     l.stop();

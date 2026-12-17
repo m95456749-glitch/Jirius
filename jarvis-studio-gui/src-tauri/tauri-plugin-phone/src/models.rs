@@ -165,6 +165,11 @@ pub struct WakeStateResponse {
     pub pre_roll: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub speech: Option<bool>,
+    /// Service-owned Android recognizer started natively right after the wake
+    /// acknowledgement (zero-touch chain): { ok, done, text, partial, error, seq, listening }.
+    /// JS reads it for the HUD and the final command only; it never starts a second one.
+    #[serde(default, rename = "nativeSpeech", skip_serializing_if = "Option::is_none")]
+    pub native_speech: Option<serde_json::Value>,
 }
 
 /// Polled TTS state so JS can hold "speaking" (and anything gated on it, like the

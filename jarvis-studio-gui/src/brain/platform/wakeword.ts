@@ -87,8 +87,20 @@ export function commandAfterWake(text: string): string | null {
   return end < 0 ? null : stripWake(text.slice(end)).replace(/^جانم[؟?!،,.\s]*/u, "");
 }
 
+/** The service-owned Android recognizer started natively right after «جانم».
+ *  `seq` is the wake it belongs to; absent when native STT was not eligible. */
+export interface NativeSpeechState {
+  seq?: number;
+  ok?: boolean;
+  done?: boolean;
+  text?: string;
+  partial?: string;
+  error?: string;
+  listening?: boolean;
+}
+
 export interface WakeWordOpts {
-  onNativeWake?: () => Promise<boolean | void>;
+  onNativeWake?: (native?: NativeSpeechState) => Promise<boolean | void>;
   groqKey?: string;
   vertexSaJson?: string; // not used to transcribe (that's in `transcribe`) — only to
   // compute the config signature so syncWakeWord() knows when to restart the engine.
@@ -415,6 +427,7 @@ export class WakeWordListener {
       nativeHandoff?: boolean;
       preRoll?: string;
       speech?: boolean;
+      nativeSpeech?: NativeSpeechState;
     };
     let st: WakeState | null = null;
     try {
@@ -443,7 +456,12 @@ export class WakeWordListener {
       if (!this.opts.onNativeWake) return;
       this.nativeWakeInFlight = true;
       try {
-        const accepted = await this.opts.onNativeWake();
+        // The service already started Android's recognizer in Kotlin (zero-touch chain):
+        // hand JS its state so the finished text is delivered, or the still-listening
+        // session is attached to — never a second microphone for the same wake.
+        const nativeSpeech =
+          st.nativeSpeech && typeof st.nativeSpeech === "object" ? st.nativeSpeech : undefined;
+        const accepted = await this.opts.onNativeWake(nativeSpeech);
         if (accepted !== false && this.on) {
           this.lastSeq = Math.max(this.lastSeq, seq);
           this.pendingHandledSeq = seq;

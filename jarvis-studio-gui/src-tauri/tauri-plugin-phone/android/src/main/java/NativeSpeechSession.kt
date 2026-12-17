@@ -15,13 +15,21 @@ import app.tauri.plugin.JSObject
 
 /** All recognizer calls and state are main-thread confined. No retry loop or second
  * microphone for recorded-audio fallback. A service may still use its own network. */
-internal class NativeSpeechSession(private val context: Context, private val partial: (JSObject) -> Unit) {
+internal class NativeSpeechSession(
+    private val context: Context,
+    private val partial: (JSObject) -> Unit,
+    /** Called once when the session ends, on the main thread, with its final state. */
+    private val onFinish: (JSObject) -> Unit = {},
+) {
     private val handler = Handler(Looper.getMainLooper())
     private var ownership: MicrophoneOwnership.Lease? = null
     private var silenceTimer: Runnable? = null
     private var recognizer: SpeechRecognizer? = null
     private var pipe: Array<ParcelFileDescriptor>? = null
     private var id = ""
+    /** The id JS polls by. The service starts a session under its own wake id, then
+     *  rebinds it to the WebView's request id when JS attaches (see WakeWordService). */
+    private var clientId = ""
     private var text = ""
     private var preview = ""
     private var error = ""
@@ -30,11 +38,21 @@ internal class NativeSpeechSession(private val context: Context, private val par
     private var timeout: Runnable? = null
 
     fun state(requestId: String): JSObject = JSObject().apply {
-        put("ok", requestId == id && id.isNotEmpty())
+        val mine = owner(requestId)
+        put("ok", mine)
         put("done", done)
-        put("text", if (requestId == id) text else "")
-        put("partial", if (requestId == id) preview else "")
-        put("error", if (requestId == id) error else "نشست تشخیص گفتار پایان یافته است.")
+        put("text", if (mine) text else "")
+        put("partial", if (mine) preview else "")
+        put("error", if (mine) error else "نشست تشخیص گفتار پایان یافته است.")
+    }
+
+    private fun owner(requestId: String): Boolean =
+        requestId.isNotEmpty() && (requestId == clientId || requestId == id)
+
+    /** Rebind the session to JS's request id; callbacks keep the id it started with. */
+    fun bind(requestId: String) {
+        NativeSpeechPolicy.validateId(requestId)
+        clientId = requestId
     }
 
     fun start(requestId: String, language: String, pcm: ByteArray?) {
@@ -42,7 +60,7 @@ internal class NativeSpeechSession(private val context: Context, private val par
         NativeSpeechPolicy.validateId(requestId)
         if (!done) throw IllegalStateException("تشخیص گفتار دیگری در حال اجراست.")
         dispose()
-        id = requestId; text = ""; preview = ""; error = ""; done = false; heardSpeech = false
+        id = requestId; clientId = requestId; text = ""; preview = ""; error = ""; done = false; heardSpeech = false
         try {
             ownership = MicrophoneOwnership.acquireNative()
                 ?: throw IllegalStateException("میکروفون هنوز آزاد نشده است؛ دوباره تلاش کنید.")
@@ -100,7 +118,7 @@ internal class NativeSpeechSession(private val context: Context, private val par
                     if (!current()) return
                     preview = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
                     if (preview.isNotBlank()) { heardSpeech = true; silenceTimer?.let(handler::removeCallbacks) }
-                    partial(state(mine))
+                    partial(state(if (clientId.isNotEmpty()) clientId else mine))
                 }
             })
             timeout = Runnable { if (id == mine && !done) finish("مهلت تشخیص گفتار Android تمام شد؛ دوباره صحبت کنید.") }
@@ -120,12 +138,16 @@ internal class NativeSpeechSession(private val context: Context, private val par
         } catch (e: Exception) { finish(e.message ?: "موتور Android در دسترس نیست.") }
     }
 
-    fun stop(requestId: String) { if (id == requestId && !done) recognizer?.stopListening() }
-    fun cancel(requestId: String) { if (id == requestId) { finish(""); text = ""; preview = "" } }
+    fun stop(requestId: String) { if (owner(requestId) && !done) recognizer?.stopListening() }
+    fun cancel(requestId: String) { if (owner(requestId)) { finish(""); text = ""; preview = "" } }
     fun destroy() { finish(""); id = ""; text = ""; preview = "" }
     private fun finish(message: String) {
+        val wasDone = done
         done = true; error = message
         dispose()
+        if (!wasDone) {
+            try { onFinish(state(id)) } catch (_: Exception) {}
+        }
     }
     private fun dispose() {
         timeout?.let(handler::removeCallbacks); timeout = null

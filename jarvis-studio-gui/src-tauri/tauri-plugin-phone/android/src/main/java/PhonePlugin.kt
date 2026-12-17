@@ -1568,6 +1568,15 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
         // screen opens the Android recognizer without a tap. The event is only an
         // accelerator: poll_wake_word stays the source of truth (CLAUDE.md rule 4), so a
         // dropped channel loses nothing. "wake-detected" is kept for older callers.
+        // UI-only observers for the service-owned recognizer (partial text / final text).
+        // WakeWordService also broadcasts ACTION_NATIVE_SPEECH; neither is the source of
+        // truth — poll_wake_word / native_speech poll are.
+        WakeWordService.onNativeSpeechPartial = { state ->
+            try { trigger("wake-native-partial", state) } catch (_: RuntimeException) {}
+        }
+        WakeWordService.onNativeSpeechEnd = { state ->
+            try { trigger("wake-native-result", state) } catch (_: RuntimeException) {}
+        }
         WakeWordService.onDetected = {
             android.util.Log.i(
                 "JarvisWW",
@@ -1673,6 +1682,9 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
         res.put("stoppedByUser", WakeWordService.isStoppedByUser)
         res.put("pausedForSpeech", WakeWordService.isPausedForSpeech)
         res.put("nativeHandoff", WakeWordService.nativeHandoff)
+        // Service-owned native STT session (started natively after «جانم»): JS reads it
+        // for the HUD and final text. Polling stays the source of truth (CLAUDE.md rule 4).
+        res.put("nativeSpeech", WakeWordService.nativeSpeechState())
         // Once the command after the wake has ended, a poll also carries the clip (wake +
         // command, up to ~18 s / ~770 KB, sent once) for wakeword.ts to transcribe.
         WakeWordService.takePreRoll(seq)?.let {
@@ -1857,6 +1869,8 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
 
     override fun onDestroy() {
         WakeWordService.onDetected = null
+        WakeWordService.onNativeSpeechPartial = null
+        WakeWordService.onNativeSpeechEnd = null
         val releaseDetachedCapture = WakeWordService.detachedClientCleanup()
         activity.runOnUiThread { pendingNativeSpeechId = null; nativeSpeech.destroy() }
         AppUpdates.listener = null
@@ -1996,6 +2010,26 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
         val args = invoke.parseArgs(NativeSpeechArgs::class.java)
         activity.runOnUiThread {
             try {
+                // The service already owns this wake's recognizer (started natively right
+                // after «جانم», with exclusive transient focus). Attach to it — never open a
+                // second microphone or await a JS round-trip before it starts. Consent is
+                // re-checked BEFORE adopting, so a revocation after the wake still stops the
+                // service-owned session instead of continuing to listen.
+                if (args.action == "start" && WakeWordService.hasServiceNativeSpeech()) {
+                    check(secureSecrets.get("cloudAudioConsentAndroid") == "audio-transcription-v1") {
+                        "اجازهٔ جداگانهٔ Android Native را در تنظیمات صدا فعال کنید."
+                    }
+                    val provider = secureSecrets.get("cloudAudioProvider")
+                    check(provider == "android" || provider == "groq" || provider == "google") { "مقصد تشخیص گفتار تغییر کرده است." }
+                    check(ContextCompat.checkSelfPermission(activity, android.Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                        "مجوز میکروفون لازم است."
+                    }
+                }
+                val adopted = WakeWordService.adoptNativeSpeech(args.id, args.action)
+                if (adopted != null) {
+                    invoke.resolve(adopted)
+                    return@runOnUiThread
+                }
                 if (args.action == "start" || args.action == "audio") {
                     check(secureSecrets.get("cloudAudioConsentAndroid") == "audio-transcription-v1") {
                         "اجازهٔ جداگانهٔ Android Native را در تنظیمات صدا فعال کنید."

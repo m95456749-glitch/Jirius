@@ -12,9 +12,9 @@ class NativeSpeechPolicyTest {
         assertTrue(rejected)
     }
     @Test fun allowsNaturalConversationalPauses() {
-        assertEquals(1800L, NativeSpeechPolicy.COMPLETE_SILENCE_MS)
-        assertEquals(1500L, NativeSpeechPolicy.POSSIBLY_COMPLETE_SILENCE_MS)
-        assertEquals(3000L, NativeSpeechPolicy.MINIMUM_INPUT_MS)
+        assertEquals(700L, NativeSpeechPolicy.COMPLETE_SILENCE_MS)
+        assertEquals(700L, NativeSpeechPolicy.POSSIBLY_COMPLETE_SILENCE_MS)
+        assertEquals(1200L, NativeSpeechPolicy.MINIMUM_INPUT_MS)
     }
     @Test fun persianUsesTheOfficialIranLocale() {
         assertEquals("fa-IR", NativeSpeechPolicy.locale("fa"))

@@ -652,6 +652,28 @@ it("hands a wake to the same selected live-call STT and displays partial words",
   await act(async () => voice.stopContinuousVoice());
 });
 
+it("delivers a command the service-owned recognizer already finished (zero-touch, no second mic)", async () => {
+  await act(async () => wake.onNativeWake({
+    seq: 9, ok: true, done: true, text: "چراغ را روشن کن", partial: "چراغ را روشن کن", error: "", listening: false,
+  }));
+  expect(mic.starts).toBe(0);
+  expect(props.sendMessage).toHaveBeenCalledWith("چراغ را روشن کن");
+  expect(transcribe).not.toHaveBeenCalled();
+  await act(async () => voice.stopContinuousVoice());
+});
+
+it("attaches the native recognizer when the service-owned session is still listening", async () => {
+  await act(async () => wake.onNativeWake({
+    seq: 10, ok: true, done: false, text: "", partial: "چراغ", error: "", listening: true,
+  }));
+  expect(mic.starts).toBe(1);
+  expect(mic.native).toBe(true);
+  heard = "چراغ را روشن کن";
+  await speakerStops();
+  expect(props.sendMessage).toHaveBeenCalledWith("چراغ را روشن کن");
+  await act(async () => voice.stopContinuousVoice());
+});
+
 it("uses Android STT for the requested zero-touch native wake session without cloud re-upload", async () => {
   const { requireCloudAudioReady } = await import("../../brain/platform/cloudAudioConsent");
   vi.mocked(requireCloudAudioReady).mockResolvedValue("groq");

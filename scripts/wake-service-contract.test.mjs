@@ -119,3 +119,65 @@ test('native handoff uses requested pause hints, completion callback and low ong
   assert.match(service, /NotificationManager.IMPORTANCE_LOW/);
   assert.match(service, /NotificationCompat.PRIORITY_LOW/);
 });
+
+test('task swipe cannot kill the wake process: Android prevents exit, and the wake chain starts STT natively', () => {
+  const rust = readFileSync('jarvis-studio-gui/src-tauri/src/lib.rs', 'utf8');
+  assert.match(rust, /tauri::RunEvent::ExitRequested \{ api, code, \.\. \} =>/);
+  assert.match(rust, /#\[cfg\(target_os = "android"\)\][\s\S]*?if code\.is_none\(\) \{\s*api\.prevent_exit\(\);/);
+  assert.match(rust, /extern "C" \{\s*fn _exit\(status: i32\) -> !;\s*\}/);
+
+  // Native-only chain: janam completion starts the recognizer in Kotlin, no JS round-trip.
+  assert.match(service, /private fun startWakeNativeSpeech\(seq: Int/);
+  assert.match(service, /startWakeNativeSpeech\(seq\)/);
+  assert.match(service, /NativeSpeechSession\(/);
+  assert.match(service, /wakeAudioFocus\?\.acquire|focus\.acquire/);
+  assert.match(service, /WakeNativeSpeechPolicy\.eligible\(/);
+  assert.match(service, /ACTION_NATIVE_SPEECH/);
+  // The recognizer starts from the acknowledgement's completion callback (janam first).
+  const detected = service.slice(service.indexOf('onDetected = { _ ->'), service.indexOf('// Arrives once the command'));
+  const announce = detected.slice(detected.indexOf('val announce: (Boolean) -> Unit'));
+  assert.ok(announce.indexOf('startWakeNativeSpeech(seq)') > 0);
+  assert.ok(announce.indexOf('startWakeNativeSpeech(seq)') < announce.indexOf('onDetected?.invoke()'));
+  assert.match(detected, /chime\.play\(announce\)/);
+  // The janam branch still continues when the clip is missing (no synthesized fallback).
+  assert.match(service, /if \(chime == null\) announce\(false\)/);
+  // The service never speaks through TTS; the acknowledgement stays the local MediaPlayer.
+  assert.doesNotMatch(service, /ToneGenerator|TextToSpeech|\.speak\(/);
+
+  const focus = readFileSync(java + 'WakeAudioFocus.kt', 'utf8');
+  assert.match(focus, /AudioManager\.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE/);
+  assert.match(focus, /USAGE_ASSISTANT/);
+  assert.match(focus, /MODE_IN_CALL/);
+
+  const policy = readFileSync(java + 'WakeNativeSpeechPolicy.kt', 'utf8');
+  assert.match(policy, /CONSENT = "audio-transcription-v1"/);
+  assert.match(policy, /fun localProvider\(provider: String\?\) = provider == "android"/);
+  assert.match(policy, /recordAudioGranted && recognizerAvailable/);
+
+  // Session can be rebound to JS's request id and reports finish once.
+  const speech = readFileSync(java + 'NativeSpeechSession.kt', 'utf8');
+  assert.match(speech, /fun bind\(requestId: String\)/);
+  assert.match(speech, /private val onFinish: \(JSObject\) -> Unit/);
+  assert.match(speech, /if \(!wasDone\) \{/);
+
+  // Poll wakes carries the service-owned recognizer state; JS adopts it, never a second mic.
+  const plugin = readFileSync(java + 'PhonePlugin.kt', 'utf8');
+  assert.match(plugin, /res\.put\("nativeSpeech", WakeWordService\.nativeSpeechState\(\)\)/);
+  assert.match(plugin, /WakeWordService\.adoptNativeSpeech\(args\.id, args\.action\)/);
+  const wake = readFileSync('jarvis-studio-gui/src/brain/platform/wakeword.ts', 'utf8');
+  assert.match(wake, /this\.opts\.onNativeWake\(nativeSpeech\)/);
+  const voice = readFileSync('jarvis-studio-gui/src/hooks/brain/useVoice.js', 'utf8');
+  assert.match(voice, /native\?\.done === true/);
+});
+
+test('voice-endpointing extras are tuned for the wake conversation (700/700/1200 ms)', () => {
+  const policy = readFileSync(java + 'NativeSpeechPolicy.kt', 'utf8');
+  assert.match(policy, /COMPLETE_SILENCE_MS = 700L/);
+  assert.match(policy, /POSSIBLY_COMPLETE_SILENCE_MS = 700L/);
+  assert.match(policy, /MINIMUM_INPUT_MS = 1200L/);
+  const speech = readFileSync(java + 'NativeSpeechSession.kt', 'utf8');
+  assert.match(speech, /EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, NativeSpeechPolicy\.COMPLETE_SILENCE_MS/);
+  assert.match(speech, /EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, NativeSpeechPolicy\.POSSIBLY_COMPLETE_SILENCE_MS/);
+  assert.match(speech, /EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, NativeSpeechPolicy\.MINIMUM_INPUT_MS/);
+  assert.doesNotMatch(speech, /engine\.speak\(/);
+});
