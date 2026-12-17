@@ -64,6 +64,8 @@ class WakeWordService : Service() {
         var onNativeSpeechPartial: ((JSObject) -> Unit)? = null
         @Volatile
         var onNativeSpeechEnd: ((JSObject) -> Unit)? = null
+        @Volatile
+        var onNativeSpeechReady: ((JSObject) -> Unit)? = null
 
         /** Set by PhonePlugin BEFORE calling [launch] — a companion (not instance)
          *  property so it can be set before the service exists at all:
@@ -466,6 +468,10 @@ class WakeWordService : Service() {
         wakeNativeSeq = seq
         val session = NativeSpeechSession(
             applicationContext,
+            onReady = { state ->
+                try { onNativeSpeechReady?.invoke(state) } catch (_: RuntimeException) {}
+                broadcastNativeSpeech(seq, state)
+            },
             partial = { state ->
                 if (nativeSpeechClientId != null) {
                     try { onNativeSpeechPartial?.invoke(state) } catch (_: RuntimeException) {}
@@ -485,15 +491,20 @@ class WakeWordService : Service() {
             },
         )
         nativeSpeech = session
-        try {
-            session.start(WakeNativeSpeechPolicy.sessionId(seq), WakeNativeSpeechPolicy.LANGUAGE, null)
-        } catch (error: Exception) {
-            android.util.Log.w(TAG, "Wake native recognizer unavailable: ${error.message}")
-            WakeDiagnostics.error(applicationContext, "START")
-            wakeAudioFocus?.release()
-            session.destroy()
-        }
-        broadcastNativeSpeech(seq, nativeSpeechStateInternal())
+        // Allow Redmi/HyperOS AudioRecord and the janam player to fully release the
+        // physical input path before Google SpeechRecognizer opens its own microphone.
+        recycleHandler.postDelayed({
+            if (instance !== this || !captureActive || isStoppedByUser || nativeSpeech !== session) return@postDelayed
+            try {
+                session.start(WakeNativeSpeechPolicy.sessionId(seq), WakeNativeSpeechPolicy.LANGUAGE, null)
+            } catch (error: Exception) {
+                android.util.Log.w(TAG, "Wake native recognizer unavailable: ${error.message}")
+                WakeDiagnostics.error(applicationContext, "START")
+                wakeAudioFocus?.release()
+                session.destroy()
+            }
+            broadcastNativeSpeech(seq, nativeSpeechStateInternal())
+        }, 200L)
     }
 
     /** UI-only accelerator (package-scoped broadcast); poll_wake_word stays the truth. */

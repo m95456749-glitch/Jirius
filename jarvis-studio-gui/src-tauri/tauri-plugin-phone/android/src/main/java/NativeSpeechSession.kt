@@ -18,6 +18,7 @@ import app.tauri.plugin.JSObject
 internal class NativeSpeechSession(
     private val context: Context,
     private val partial: (JSObject) -> Unit,
+    private val onReady: (JSObject) -> Unit = {},
     /** Called once when the session ends, on the main thread, with its final state. */
     private val onFinish: (JSObject) -> Unit = {},
 ) {
@@ -39,6 +40,7 @@ internal class NativeSpeechSession(
     private var preview = ""
     private var error = ""
     private var heardSpeech = false
+    private var micReady = false
     private var done = true
     private var timeout: Runnable? = null
     private var languageUnavailableRetryUsed = false
@@ -49,6 +51,7 @@ internal class NativeSpeechSession(
         put("done", done)
         put("text", if (mine) text else "")
         put("partial", if (mine) preview else "")
+        put("listening", mine && micReady && !done)
         put("error", if (mine) error else "نشست تشخیص گفتار پایان یافته است.")
     }
 
@@ -71,7 +74,7 @@ internal class NativeSpeechSession(
         NativeSpeechPolicy.validateId(requestId)
         if (!done) throw IllegalStateException("تشخیص گفتار دیگری در حال اجراست.")
         dispose()
-        id = requestId; clientId = requestId; text = ""; preview = ""; error = ""; done = false; heardSpeech = false
+        id = requestId; clientId = requestId; text = ""; preview = ""; error = ""; done = false; heardSpeech = false; micReady = false
         this.language = language
         languageUnavailableRetryUsed = false
         try {
@@ -113,8 +116,22 @@ internal class NativeSpeechSession(
         recognizer = engine
         engine.setRecognitionListener(object : RecognitionListener {
             private fun current() = id == mine && !done
-            override fun onReadyForSpeech(params: Bundle?) {}
-            override fun onBeginningOfSpeech() { heardSpeech = true; silenceTimer?.let(handler::removeCallbacks) }
+            override fun onReadyForSpeech(params: Bundle?) {
+                if (!current()) return
+                micReady = true
+                android.util.Log.i(TAG, "STT_MIC_OPEN seq=$mine")
+                WakeDiagnostics.micOpen(context)
+                val readyState = state(if (clientId.isNotEmpty()) clientId else mine)
+                onReady(readyState)
+                partial(readyState)
+            }
+            override fun onBeginningOfSpeech() {
+                if (!current()) return
+                heardSpeech = true
+                android.util.Log.i(TAG, "STT_BEGINNING_OF_SPEECH seq=$mine")
+                WakeDiagnostics.speechBeginning(context)
+                silenceTimer?.let(handler::removeCallbacks)
+            }
             override fun onRmsChanged(rmsdB: Float) {}
             override fun onBufferReceived(buffer: ByteArray?) {}
             override fun onEndOfSpeech() {
@@ -127,6 +144,7 @@ internal class NativeSpeechSession(
                     TAG,
                     "STT_ERROR: $code languageRetry=$languageUnavailableRetryUsed heard=$heardSpeech",
                 )
+                WakeDiagnostics.error(context, code)
                 // Some vendors report empty input early. Preserve the five-second
                 // idle window instead of immediately rearming the wake microphone.
                 if (current() && pcm == null && !heardSpeech &&
@@ -193,7 +211,7 @@ internal class NativeSpeechSession(
         try { old?.cancel() } catch (_: Exception) {}
         try { old?.destroy() } catch (_: Exception) {}
         pipe?.forEach { try { it.close() } catch (_: Exception) {} }; pipe = null
-        text = ""; preview = ""; error = ""; heardSpeech = false
+        text = ""; preview = ""; error = ""; heardSpeech = false; micReady = false
         try {
             if (ownership == null) {
                 ownership = MicrophoneOwnership.acquireNative()

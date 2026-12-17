@@ -14,6 +14,8 @@ import android.widget.Toast
 internal object WakeDiagnostics {
     const val WAKE_LABEL = "[NEX: WAKE]"
     const val LISTENING_LABEL = "[NEX: LISTENING]"
+    const val MIC_OPEN_LABEL = "[NEX: MIC_OPEN]"
+    const val SPEECH_BEGINNING_LABEL = "[NEX: SPEECH_BEGINNING]"
     fun errorLabel(code: Int): String = "[NEX: ERR_$code]"
     fun errorLabel(reason: String): String = "[NEX: ERR_$reason]"
     private val main: Handler by lazy { Handler(Looper.getMainLooper()) }
@@ -26,6 +28,8 @@ internal object WakeDiagnostics {
     }
     fun wake(context: Context) { show(context, WAKE_LABEL) }
     fun listening(context: Context) { show(context, LISTENING_LABEL) }
+    fun micOpen(context: Context) { show(context, MIC_OPEN_LABEL) }
+    fun speechBeginning(context: Context) { show(context, SPEECH_BEGINNING_LABEL) }
     fun error(context: Context, code: Int) { show(context, errorLabel(code)) }
     fun error(context: Context, reason: String) { show(context, errorLabel(reason)) }
 }

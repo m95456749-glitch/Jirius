@@ -1573,6 +1573,9 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
         WakeWordService.onNativeSpeechEnd = { state ->
             try { trigger("wake-native-result", state) } catch (_: RuntimeException) {}
         }
+        WakeWordService.onNativeSpeechReady = { state ->
+            try { trigger("wake-native-ready", state) } catch (_: RuntimeException) {}
+        }
         WakeWordService.onDetected = {
             android.util.Log.i(
                 "JarvisWW",
@@ -1867,6 +1870,7 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
         WakeWordService.onDetected = null
         WakeWordService.onNativeSpeechPartial = null
         WakeWordService.onNativeSpeechEnd = null
+        WakeWordService.onNativeSpeechReady = null
         val releaseDetachedCapture = WakeWordService.detachedClientCleanup()
         activity.runOnUiThread { pendingNativeSpeechId = null; nativeSpeech.destroy() }
         AppUpdates.listener = null
