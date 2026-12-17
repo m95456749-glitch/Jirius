@@ -23,12 +23,6 @@ internal class NativeSpeechSession(
 ) {
     private companion object {
         const val TAG = "JarvisWW"
-        /** Codes after which an offline-preferred live attempt is repeated once online. */
-        private val NETWORK_RETRY_CODES = setOf(
-            SpeechRecognizer.ERROR_NETWORK,
-            SpeechRecognizer.ERROR_NETWORK_TIMEOUT,
-            SpeechRecognizer.ERROR_SERVER,
-        )
     }
 
     private val handler = Handler(Looper.getMainLooper())
@@ -47,7 +41,7 @@ internal class NativeSpeechSession(
     private var heardSpeech = false
     private var done = true
     private var timeout: Runnable? = null
-    private var offlineRetryUsed = false
+    private var languageUnavailableRetryUsed = false
 
     fun state(requestId: String): JSObject = JSObject().apply {
         val mine = owner(requestId)
@@ -79,16 +73,16 @@ internal class NativeSpeechSession(
         dispose()
         id = requestId; clientId = requestId; text = ""; preview = ""; error = ""; done = false; heardSpeech = false
         this.language = language
-        offlineRetryUsed = false
+        languageUnavailableRetryUsed = false
         try {
             ownership = MicrophoneOwnership.acquireNative()
                 ?: throw IllegalStateException("میکروفون هنوز آزاد نشده است؛ دوباره تلاش کنید.")
             if (!SpeechRecognizer.isRecognitionAvailable(context))
                 throw IllegalStateException("موتور تشخیص گفتار Android نصب یا فعال نیست.")
             if (pcm != null) NativeSpeechPolicy.validatePcm(pcm, Build.VERSION.SDK_INT)
-            // Live wake conversation prefers the on-device Persian pack (no network wait or
-            // network error); a recorded clip is never re-routed to the offline recognizer.
-            beginRecognizer(requestId, pcm, preferOffline = true)
+            // Standard Android recognition for fa-IR: leave offline mode unspecified so
+            // devices without a downloaded Persian pack can use the online recognizer.
+            beginRecognizer(requestId, pcm)
         } catch (e: Exception) {
             android.util.Log.w(TAG, "STT_START_FAILED: ${e.message}")
             WakeDiagnostics.error(context, "START")
@@ -97,7 +91,7 @@ internal class NativeSpeechSession(
     }
 
     /** Build the intent, create the recognizer and start listening — main thread only. */
-    private fun beginRecognizer(requestId: String, pcm: ByteArray?, preferOffline: Boolean) {
+    private fun beginRecognizer(requestId: String, pcm: ByteArray?) {
         val mine = requestId
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
@@ -107,7 +101,6 @@ internal class NativeSpeechSession(
             putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, NativeSpeechPolicy.COMPLETE_SILENCE_MS)
             putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, NativeSpeechPolicy.POSSIBLY_COMPLETE_SILENCE_MS)
             putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, NativeSpeechPolicy.MINIMUM_INPUT_MS)
-            putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, preferOffline)
         }
         if (pcm != null) {
             pipe = ParcelFileDescriptor.createPipe()
@@ -132,28 +125,28 @@ internal class NativeSpeechSession(
             override fun onError(code: Int) {
                 android.util.Log.w(
                     TAG,
-                    "STT_ERROR: $code preferOffline=${pcm == null} retried=$offlineRetryUsed heard=$heardSpeech",
+                    "STT_ERROR: $code languageRetry=$languageUnavailableRetryUsed heard=$heardSpeech",
                 )
                 // Some vendors report empty input early. Preserve the five-second
                 // idle window instead of immediately rearming the wake microphone.
                 if (current() && pcm == null && !heardSpeech &&
                     (code == SpeechRecognizer.ERROR_NO_MATCH || code == SpeechRecognizer.ERROR_SPEECH_TIMEOUT)) return
-                // An offline-preferred attempt with no usable language pack fails with a
-                // network error on some ROMs. Repeat the same utterance once online before
-                // reporting a failure; the user is still speaking during the retry.
-                if (current() && pcm == null && !offlineRetryUsed && code in NETWORK_RETRY_CODES) {
-                    offlineRetryUsed = true
-                    android.util.Log.i(TAG, "STT_RETRY_ONLINE: $code")
-                    retryOnline(mine)
+                if (current() && code == SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE && !languageUnavailableRetryUsed) {
+                    // Error 12 can be a stale/provider-cached offline configuration. Recreate
+                    // the recognizer and intent once with no offline preference at all; don't
+                    // surface a fatal UI error while the zero-touch handoff is still recoverable.
+                    languageUnavailableRetryUsed = true
+                    android.util.Log.w(TAG, "STT_LANGUAGE_UNAVAILABLE: 12; restarting cleanly without offline restriction")
+                    retryWithoutOfflinePreference(mine, pcm)
                     return
                 }
                 if (current()) {
                     WakeDiagnostics.error(context, code)
-                    finish(when (code) {
+                    finish(if (code == SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE) "" else when (code) {
                         SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> ""
                         SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "مجوز میکروفون Android داده نشده است."
-                        SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "موتور Android به شبکه دسترسی ندارد؛ بستهٔ زبان یا اتصال را بررسی کنید."
-                        else -> "تشخیص گفتار Android ناموفق بود (کد $code). موتور یا بستهٔ فارسی را بررسی کنید."
+                        SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "موتور Android به شبکه دسترسی ندارد؛ اتصال را بررسی کنید."
+                        else -> "تشخیص گفتار Android ناموفق بود (کد $code). موتور تشخیص گفتار را بررسی کنید."
                     })
                 }
             }
@@ -181,7 +174,7 @@ internal class NativeSpeechSession(
             handler.postDelayed(silenceTimer!!, 5_000)
         }
         engine.startListening(intent)
-        android.util.Log.i(TAG, "STT_LISTENING preferOffline=${pcm == null && preferOffline}")
+        android.util.Log.i(TAG, "STT_LISTENING language=${NativeSpeechPolicy.locale(language)} mode=standard")
         WakeDiagnostics.listening(context)
         if (pcm != null) {
             val output = pipe!![1]
@@ -192,23 +185,24 @@ internal class NativeSpeechSession(
         }
     }
 
-    /** Replace the offline-preferred recognizer with one online attempt, same session. */
-    private fun retryOnline(mine: String) {
+    /** Recreate the recognizer once after Error 12 using the standard online-capable intent. */
+    private fun retryWithoutOfflinePreference(mine: String, pcm: ByteArray?) {
         timeout?.let(handler::removeCallbacks); timeout = null
         silenceTimer?.let(handler::removeCallbacks); silenceTimer = null
         val old = recognizer; recognizer = null
         try { old?.cancel() } catch (_: Exception) {}
         try { old?.destroy() } catch (_: Exception) {}
+        pipe?.forEach { try { it.close() } catch (_: Exception) {} }; pipe = null
         text = ""; preview = ""; error = ""; heardSpeech = false
         try {
             if (ownership == null) {
                 ownership = MicrophoneOwnership.acquireNative()
                     ?: throw IllegalStateException("میکروفون هنوز آزاد نشده است؛ دوباره تلاش کنید.")
             }
-            beginRecognizer(mine, null, preferOffline = false)
+            beginRecognizer(mine, pcm)
         } catch (e: Exception) {
-            android.util.Log.w(TAG, "STT_RETRY_FAILED: ${e.message}")
-            WakeDiagnostics.error(context, "RETRY")
+            android.util.Log.w(TAG, "STT_LANGUAGE_RETRY_FAILED: ${e.message}")
+            WakeDiagnostics.error(context, "LANGUAGE_RETRY")
             finish(e.message ?: "موتور Android در دسترس نیست.")
         }
     }

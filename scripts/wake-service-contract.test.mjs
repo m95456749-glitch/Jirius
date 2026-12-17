@@ -184,19 +184,19 @@ test('voice-endpointing extras are tuned for the wake conversation (600/600/1200
   assert.doesNotMatch(speech, /engine\.speak\(/);
 });
 
-test('zero-touch STT: main-looper confinement, offline-first intent, one online retry, stage toasts', () => {
+test('zero-touch STT: main-looper confinement, standard Persian mode, Error 12 retry, stage toasts', () => {
   const speech = readFileSync(java + 'NativeSpeechSession.kt', 'utf8');
   // Recognizer creation/start hops to the main looper if a caller ever posts elsewhere.
   assert.match(speech, /if \(Looper\.myLooper\(\) != Looper\.getMainLooper\(\)\)/);
   assert.match(speech, /handler\.post \{ start\(requestId, language, pcm\) \}/);
-  // Offline-first for the live wake conversation (skip it for a recorded clip).
-  assert.match(speech, /putExtra\(RecognizerIntent\.EXTRA_PREFER_OFFLINE, preferOffline\)/);
-  assert.match(speech, /beginRecognizer\(requestId, pcm, preferOffline = true\)/);
+  // Persian STT is standard online-capable mode; no offline-only flag is sent.
+  assert.doesNotMatch(speech, /EXTRA_PREFER_OFFLINE/);
+  assert.match(speech, /beginRecognizer\(requestId, pcm\)/);
   assert.match(speech, /LANGUAGE_MODEL_FREE_FORM/);
-  // A network failure of the offline-preferred attempt is retried once online.
-  assert.match(speech, /NETWORK_RETRY_CODES = setOf\(/);
-  assert.match(speech, /private fun retryOnline\(mine: String\)/);
-  assert.match(speech, /STT_ERROR: \$code preferOffline=\$/);
+  assert.match(speech, /ERROR_LANGUAGE_UNAVAILABLE/);
+  assert.match(speech, /languageUnavailableRetryUsed/);
+  assert.match(speech, /retryWithoutOfflinePreference\(mine, pcm\)/);
+  assert.match(speech, /STT_LANGUAGE_UNAVAILABLE: 12/);
   assert.match(speech, /WakeDiagnostics\.listening\(context\)/);
   assert.match(speech, /WakeDiagnostics\.error\(context, code\)/);
 
