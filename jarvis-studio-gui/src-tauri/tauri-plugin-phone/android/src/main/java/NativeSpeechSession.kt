@@ -159,6 +159,7 @@ internal class NativeSpeechSession(
                     return
                 }
                 if (current()) {
+                    WakeDiagnostics.error(context, code)
                     finish(if (code == SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE) "" else when (code) {
                         SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> ""
                         SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "مجوز میکروفون Android داده نشده است."

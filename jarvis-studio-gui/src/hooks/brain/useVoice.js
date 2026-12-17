@@ -851,14 +851,16 @@ export function useVoice({
                   await deliverWakeRef.current?.(recognized, { heardAt: now, transcribedAt: now });
                   // Release the finished service-owned session and its wake handoff natively
                   // (best-effort; poll_wake_word already carried the text).
-                  void import("@tauri-apps/api/core")
-                    .then(({ invoke }) => invoke("plugin:phone|native_speech", {
-                      action: "cancel",
-                      id: `wake-${nativeSeq}`,
-                      language: stored.language || "fa",
-                      audio: "",
-                    }))
-                    .catch(() => {});
+                  if (inTauri()) {
+                    void import("@tauri-apps/api/core")
+                      .then(({ invoke }) => invoke("plugin:phone|native_speech", {
+                        action: "cancel",
+                        id: `wake-${nativeSeq}`,
+                        language: stored.language || "fa",
+                        audio: "",
+                      }))
+                      .catch(() => {});
+                  }
                   return true;
                 }
               }
