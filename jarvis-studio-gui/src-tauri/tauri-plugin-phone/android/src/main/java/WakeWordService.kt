@@ -253,14 +253,14 @@ class WakeWordService : Service() {
         catch (_: RuntimeException) { }
     }
 
-    // Bounded CPU lease for the native wake→STT window only (never renewed/minutes-long).
+    // Bounded (≤10 s, never renewed) CPU lease for the native wake→STT window only.
     private val nativeSpeechWakeLock by lazy {
         (getSystemService(Context.POWER_SERVICE) as android.os.PowerManager)
             .newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "$packageName:wake-native-stt")
             .apply { setReferenceCounted(false) }
     }
     private fun acquireNativeSpeechPower() {
-        try { if (!nativeSpeechWakeLock.isHeld) nativeSpeechWakeLock.acquire(20_000L) }
+        try { if (!nativeSpeechWakeLock.isHeld) nativeSpeechWakeLock.acquire(10_000L) }
         catch (error: RuntimeException) { android.util.Log.w(TAG, "Native STT CPU lease unavailable", error) }
     }
     private fun releaseNativeSpeechPower() {
