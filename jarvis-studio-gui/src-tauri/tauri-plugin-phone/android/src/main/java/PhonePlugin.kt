@@ -548,13 +548,46 @@ class GestureStartArgs {
 
 @TauriPlugin(permissions = [Permission(alias = "microphone", strings = [android.Manifest.permission.RECORD_AUDIO])])
 class PhonePlugin(private val activity: Activity) : Plugin(activity) {
-
     companion object {
+        @Volatile
+        var currentActivity: Activity? = null
+            private set
+        @Volatile
+        private var currentPlugin: PhonePlugin? = null
         const val REMINDER_CHANNEL_ID = "jarvis_reminders"
         private const val EDGE_TTS_CONSENT_NAME = "edgeTtsConsent"
         private const val EDGE_TTS_CONSENT_VERSION = "edge-tts-transcript-v1"
         private val VERIFICATION_RECEIPT =
             Regex("^aura\\.verify\\.v1:(model|deterministic):[a-f0-9]{64}$")
+
+        /** Native wake completion enters the same Activity-backed SpeechRecognizer here,
+         *  with no JavaScript/Tauri command required to start recording. */
+        @JvmStatic
+        fun startNativeSpeechDirect(activity: Activity) {
+            val main = android.os.Handler(android.os.Looper.getMainLooper())
+            val start = Runnable {
+                val liveActivity = currentActivity?.takeUnless { it.isFinishing || it.isDestroyed }
+                    ?: activity.takeUnless { it.isFinishing || it.isDestroyed }
+                if (liveActivity == null) {
+                    WakeDiagnostics.error(activity.applicationContext, "NO_ACT")
+                    return@Runnable
+                }
+                val plugin = currentPlugin
+                if (plugin == null || plugin.activity !== liveActivity) {
+                    WakeDiagnostics.error(liveActivity, "NO_PLUGIN")
+                    return@Runnable
+                }
+                currentActivity = liveActivity
+                plugin.startNativeSpeechDirectOnMain(liveActivity)
+            }
+            if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) start.run()
+            else main.post(start)
+        }
+    }
+
+    init {
+        currentActivity = activity
+        currentPlugin = this
     }
 
     // An exception escaping a launch would kill the process (and the wake word and STOP
@@ -601,6 +634,8 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
 
     override fun load(webView: WebView) {
         super.load(webView)
+        currentActivity = activity
+        currentPlugin = this
         AppUpdates.initialize(activity)
         AppUpdates.listener = { trigger("app-update", JSObject()) }
         createReminderChannel()
@@ -1670,8 +1705,13 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
         res.put("stoppedByUser", WakeWordService.isStoppedByUser)
         res.put("pausedForSpeech", WakeWordService.isPausedForSpeech)
         res.put("nativeHandoff", WakeWordService.nativeHandoff)
-        // Handoff only signals that JS should call nativeSpeech through the same
-        // Activity-scoped bridge as the manual mic button; transcription is polled there.
+        pendingNativeSpeechId?.takeIf { it.startsWith("wake-") }?.let { wakeId ->
+            val startError = directWakeSpeechError
+            res.put("nativeSpeech", (if (startError == null) nativeSpeech.state(wakeId) else JSObject().apply {
+                put("ok", false); put("done", true); put("text", ""); put("partial", ""); put("error", startError)
+            }).apply { put("seq", seq) })
+        }
+        // JS observes the native-owned recognizer result here; JS events never start or gate recording.
         // Once the command after the wake has ended, a poll also carries the clip (wake +
         // command, up to ~18 s / ~770 KB, sent once) for wakeword.ts to transcribe.
         WakeWordService.takePreRoll(seq)?.let {
@@ -1855,6 +1895,10 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
     }
 
     override fun onDestroy() {
+        if (currentPlugin === this) {
+            currentPlugin = null
+            if (currentActivity === activity) currentActivity = null
+        }
         WakeWordService.onDetected = null
         val releaseDetachedCapture = WakeWordService.detachedClientCleanup()
         activity.runOnUiThread { pendingNativeSpeechId = null; nativeSpeech.destroy() }
@@ -1910,10 +1954,20 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
      * the panel still updates.
      */
     private var pendingNativeSpeechId: String? = null
+    private var directWakeSpeechError: String? = null
     private val nativeSpeech by lazy {
         NativeSpeechSession(
             activity,
             partial = { trigger("native-speech-partial", it) },
+            onReady = { state ->
+                if (pendingNativeSpeechId?.startsWith("wake-") == true) {
+                    WakeWordService.nativeSpeechStarted()
+                }
+                try { trigger("native-speech-ready", state) } catch (_: RuntimeException) { }
+            },
+            onFinish = { state ->
+                try { trigger("native-speech-finished", state) } catch (_: RuntimeException) { }
+            },
         )
     }
 
@@ -1993,6 +2047,50 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
         }
     }
 
+    /** Shared session initialization used after mic-release acknowledgement by both
+     *  the manual command and the direct native wake callback. Main looper only. */
+    private fun startNativeSpeechSession(requestId: String, language: String, pcm: ByteArray?) {
+        check(android.os.Looper.myLooper() == android.os.Looper.getMainLooper())
+        check(!voicePluginDestroyed) { "Voice plugin closed" }
+        check(secureSecrets.get("cloudAudioConsentAndroid") == "audio-transcription-v1") {
+            "اجازهٔ جداگانهٔ Android Native را در تنظیمات صدا فعال کنید."
+        }
+        val provider = secureSecrets.get("cloudAudioProvider")
+        check(provider == "android" || provider == "groq" || provider == "google") {
+            "مقصد تشخیص گفتار تغییر کرده است."
+        }
+        check(ContextCompat.checkSelfPermission(activity, android.Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+            "مجوز میکروفون لازم است."
+        }
+        NativeSpeechPolicy.validateId(requestId)
+        nativeSpeech.start(requestId, language, pcm)
+    }
+
+    /** Main-looper-only native wake entry. No JS/Tauri request is needed to start. */
+    private fun startNativeSpeechDirectOnMain(liveActivity: Activity) {
+        check(android.os.Looper.myLooper() == android.os.Looper.getMainLooper())
+        try {
+            check(!liveActivity.isFinishing && !liveActivity.isDestroyed) {
+                "Foreground voice Activity is no longer available."
+            }
+            val previousId = pendingNativeSpeechId
+            check(previousId == null || previousId.startsWith("wake-") && nativeSpeech.state(previousId).optBoolean("done")) {
+                "Native microphone handoff already pending"
+            }
+            val id = "wake-${WakeWordService.wakeSeq.get()}"
+            directWakeSpeechError = null
+            // Manager job joined and released AudioRecord before this callback. The shared
+            // initializer acquires NativeSpeechSession's arbiter lease before startListening.
+            startNativeSpeechSession(id, "fa", null)
+            pendingNativeSpeechId = id
+        } catch (error: Exception) {
+            directWakeSpeechError = error.message ?: "Android STT unavailable"
+            pendingNativeSpeechId = "wake-${WakeWordService.wakeSeq.get()}"
+            WakeDiagnostics.error(liveActivity, "START")
+            android.util.Log.e("PhonePlugin", "DIRECT_WAKE_STT_START_FAILED: ${error.message}", error)
+        }
+    }
+
     @Command
     fun nativeSpeech(invoke: Invoke) {
         val args = invoke.parseArgs(NativeSpeechArgs::class.java)
@@ -2021,9 +2119,7 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
                         try {
                             check(pendingNativeSpeechId == args.id) { "Native microphone handoff cancelled" }
                             pendingNativeSpeechId = null
-                            check(!voicePluginDestroyed) { "Voice plugin closed" }
-                            check(secureSecrets.get("cloudAudioConsentAndroid") == "audio-transcription-v1") { "اجازهٔ Android لغو شد." }
-                            nativeSpeech.start(args.id, args.language, pcm)
+                            startNativeSpeechSession(args.id, args.language, pcm)
                             if (args.action == "start") WakeWordService.consumeHandoff()
                             invoke.resolve(nativeSpeech.state(args.id))
                         } catch (e: Exception) { invoke.reject(e.message ?: "Android STT unavailable") }
@@ -2032,7 +2128,11 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
                 } else when (args.action) {
                     "stop" -> nativeSpeech.stop(args.id)
                     "cancel" -> {
-                        if (pendingNativeSpeechId == args.id) pendingNativeSpeechId = null
+                        if (pendingNativeSpeechId == args.id) {
+                            pendingNativeSpeechId = null
+                            directWakeSpeechError = null
+                            if (args.id.startsWith("wake-")) WakeWordService.consumeHandoff()
+                        }
                         nativeSpeech.cancel(args.id)
                     }
                     "poll" -> Unit

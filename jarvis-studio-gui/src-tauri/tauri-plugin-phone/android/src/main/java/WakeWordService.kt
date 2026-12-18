@@ -126,10 +126,12 @@ class WakeWordService : Service() {
             instance?.let {
                 it.handoffPending = false
                 clearPendingWake()
-                // The UI-nativeSpeech bridge accepted the tap-equivalent handoff.
                 it.releaseNativeSpeechPower()
             } ?: clearPendingWake()
         }
+
+        /** The native recognizer confirmed mic-open; the direct wake path needs no JS ack. */
+        fun nativeSpeechStarted() { instance?.releaseNativeSpeechPower() }
 
         fun pauseForSpeech() {
             instance?.let { it.speechActive = true; it.pauseForSpeechInternal() }
@@ -406,9 +408,8 @@ class WakeWordService : Service() {
                 // pauseForSpeechInternal releases old event locks; acquire this wake's
                 // bounded CPU lease AFTER that pause so screen-off janam can run.
                 acquireDetectionPower()
-                // Keep the CPU up briefly while JS receives wake-entry and invokes the same
-                // PhonePlugin.nativeSpeech command used by the manual mic button. That path
-                // waits for this manager's AudioRecord release before opening Activity-backed STT.
+                // Keep the CPU up briefly across janam and direct native STT startup. The
+                // recognizer opens in PhonePlugin on the main looper without a JS round trip.
                 acquireNativeSpeechPower()
                 val announce: (Boolean) -> Unit = { janamPlayed ->
                     if (instance === this && captureActive && !isStoppedByUser) {
@@ -417,14 +418,25 @@ class WakeWordService : Service() {
                         pendingWakeSeq.set(seq)
                         publishWakeEntry()
                         AssistInbox.surfaceForWake(applicationContext)
-                        // TEMPORARY FIELD DIAGNOSTICS — remove after Redmi 13X verification.
-                        if (janamPlayed) WakeDiagnostics.janamDone(applicationContext)
-                        // Janam is complete and WakeWordManager has fully unwound its mic
-                        // flow. Notify the live WebView; it takes the exact manual-mic route:
-                        // setCaptureActive waits for recorder release, then PhonePlugin.nativeSpeech
-                        // creates SpeechRecognizer from the current Activity on the main looper.
-                        onDetected?.invoke()
-                        releaseDetectionPower()
+                        // The completion callback can be delivered on vendor-specific threads.
+                        // Always enqueue the direct recognizer handoff on Android's main looper;
+                        // JS/Tauri events below are observers only and are never prerequisites.
+                        android.os.Handler(android.os.Looper.getMainLooper()).post {
+                            if (instance === this && captureActive && !isStoppedByUser) {
+                                // TEMPORARY FIELD DIAGNOSTICS — remove after Redmi 13X verification.
+                                if (janamPlayed) WakeDiagnostics.janamDone(applicationContext)
+                                WakeDiagnostics.activityRequest(applicationContext)
+                                val currentActivity = PhonePlugin.currentActivity
+                                if (currentActivity != null && !currentActivity.isFinishing && !currentActivity.isDestroyed) {
+                                    prewarmEdgeTtsForWake()
+                                    PhonePlugin.startNativeSpeechDirect(currentActivity)
+                                } else {
+                                    WakeDiagnostics.error(applicationContext, "NO_ACT")
+                                }
+                                onDetected?.invoke()
+                                releaseDetectionPower()
+                            }
+                        }
                     }
                 }
                 recycleHandler.postAtFrontOfQueue {

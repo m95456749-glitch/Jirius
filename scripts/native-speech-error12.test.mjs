@@ -28,21 +28,30 @@ test('ERROR_LANGUAGE_UNAVAILABLE is logged and cleanly retried once without a fa
   assert.match(session, /finish\(if \(code == SpeechRecognizer\.ERROR_LANGUAGE_UNAVAILABLE\) ""/);
 });
 
-test('janam hands off to the same Activity-backed PhonePlugin.nativeSpeech command as the manual mic', () => {
+test('janam starts the native Activity recognizer directly, with JS limited to polling the result', () => {
   const manager = readFileSync(`${java}WakeWordManager.kt`, 'utf8');
   const phone = readFileSync(`${java}PhonePlugin.kt`, 'utf8');
   const detected = service.slice(service.indexOf('val announce: (Boolean) -> Unit'), service.indexOf('recycleHandler.postAtFrontOfQueue'));
-  const command = phone.slice(phone.indexOf('fun nativeSpeech(invoke: Invoke)'), phone.indexOf('fun getDeviceStats(invoke: Invoke)'));
+  const direct = phone.slice(phone.indexOf('fun startNativeSpeechDirect(activity: Activity)'), phone.indexOf('init {', phone.indexOf('fun startNativeSpeechDirect(activity: Activity)')));
+  const start = phone.slice(phone.indexOf('private fun startNativeSpeechDirectOnMain'), phone.indexOf('fun nativeSpeech(invoke: Invoke)'));
+  const initializer = phone.slice(phone.indexOf('private fun startNativeSpeechSession'), phone.indexOf('private fun startNativeSpeechDirectOnMain'));
   const micCleanup = manager.slice(manager.indexOf('private fun mic(): Flow'), manager.indexOf('fun stop()'));
   const wakeCleanup = manager.slice(manager.indexOf('var wakeDetected = false'), manager.indexOf('private class WakeHandoff'));
   assert.match(micCleanup, /rec\.release\(\)[\s\S]*?MicrophoneOwnership\.release\(ownership\)/);
   assert.ok(wakeCleanup.indexOf('completedWakeJob?.join()') > wakeCleanup.indexOf('persian.close()'));
   assert.ok(wakeCleanup.indexOf('onDetected(1f)') > wakeCleanup.indexOf('completedWakeJob?.join()'));
-  assert.match(detected, /onDetected\?\.invoke\(\)/);
-  assert.doesNotMatch(detected, /startWakeNativeSpeech\(/);
-  assert.match(command, /Handler\(android\.os\.Looper\.getMainLooper\(\)\)\.post \{/);
-  assert.match(command, /WakeWordService\.setCaptureActive\(true\)/);
-  assert.match(command, /nativeSpeech\.start\(args\.id, args\.language, pcm\)/);
+  assert.ok(detected.indexOf('WakeDiagnostics.janamDone(applicationContext)') < detected.indexOf('PhonePlugin.startNativeSpeechDirect(currentActivity)'));
+  assert.match(detected, /PhonePlugin\.currentActivity/);
+  assert.match(detected, /PhonePlugin\.startNativeSpeechDirect\(currentActivity\)/);
+  assert.match(direct, /Handler\(android\.os\.Looper\.getMainLooper\(\)\)/);
+  assert.match(initializer, /cloudAudioConsentAndroid/);
+  assert.match(initializer, /RECORD_AUDIO/);
+  assert.match(initializer, /nativeSpeech\.start\(requestId, language, pcm\)/);
+  assert.match(start, /startNativeSpeechSession\(id, "fa", null\)/);
+  assert.match(phone, /startNativeSpeechSession\(args\.id, args\.language, pcm\)/);
+  assert.match(phone, /res\.put\("nativeSpeech"/);
+  assert.doesNotMatch(service, /SpeechRecognizer\.(?:createSpeechRecognizer|isRecognitionAvailable)/);
+  assert.match(session, /WakeDiagnostics\.listening\(context\)[\s\S]*engine\.startListening\(intent\)/);
   assert.match(session, /EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, NativeSpeechPolicy\.COMPLETE_SILENCE_MS/);
   assert.match(readFileSync(`${java}NativeSpeechPolicy.kt`, 'utf8'), /COMPLETE_SILENCE_MS = 600L/);
   assert.match(service, /WakeDiagnostics\.janamDone\(applicationContext\)/);

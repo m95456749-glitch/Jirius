@@ -725,6 +725,7 @@ export function useVoice({
   // sendHeard/continuation path the clip flow uses. onNativeWake reaches it by ref.
   const deliverWakeRef = useRef(null);
   const processedWakeSeqRef = useRef(new Set());
+  const nativeWakeSeqRef = useRef(0);
   useEffect(() => {
     const handleWakeAutoCommand = (event) => {
       const detail = event?.detail;
@@ -829,17 +830,35 @@ export function useVoice({
       alwaysOn
         ? {
             groqKey,
-            // The service publishes a durable wake handoff only. This callback enters the
-            // same Activity-backed NativeMicRecorder route as a manual mic tap.
-            onNativeWake: async (_native) => {
+            // Kotlin starts the Activity-backed SpeechRecognizer directly after janam.
+            // This JS callback only observes polled native state and forwards final text;
+            // its delivery/event loop cannot delay or prevent microphone startup.
+            onNativeWake: async (native) => {
               if (busyRef.current || listeningRef.current || listenStartingRef.current) return false;
-              // Deliberately no visibility guard: a lock-screen (hidden WebView) wake must
-              // proceed without a touch.
-              setWakeTriggered(n => n + 1);
-              // Start the exact UI mic path automatically. `startListen` awaits the service
-              // capture lease/release, then NativeMicRecorder invokes PhonePlugin.nativeSpeech
-              // on the foreground Activity. The handoff is consumed only after start succeeds.
-              return await wakeHandlersRef.current?.startContinuousVoice(true) === true;
+              const seq = Number(native?.seq) || 0;
+              if (seq > 0 && nativeWakeSeqRef.current !== seq) {
+                nativeWakeSeqRef.current = seq;
+                setWakeTriggered(n => n + 1);
+              }
+              if (!native || native.done !== true) {
+                if (native?.partial) setLiveTranscript(native.partial);
+                if (native?.listening) setStatus("listening");
+                return false; // Keep polling; native recording is already underway.
+              }
+              if (seq > 0 && processedWakeSeqRef.current.has(seq)) return true;
+              const raw = typeof native.text === "string" ? native.text.trim() : "";
+              const recognized = (stored.language || "fa") === "fa" ? normalizePersianTranscript(raw) : raw;
+              void import("@tauri-apps/api/core")
+                .then(({ invoke }) => invoke("plugin:phone|native_speech", {
+                  action: "cancel", id: `wake-${seq}`, language: stored.language || "fa", audio: "",
+                }))
+                .catch(() => {}); // Best-effort observer acknowledgement; never gate recognition or delivery.
+              if (seq > 0) processedWakeSeqRef.current.add(seq);
+              if (native.error && !recognized) throw new Error(native.error);
+              if (!recognized || isNoiseTranscript(recognized)) return true;
+              setStatus("thinking");
+              await deliverWakeRef.current?.(recognized, { heardAt: Date.now(), transcribedAt: Date.now() });
+              return true;
             },
             vertexSaJson: saJson,
             transcribe: (blob, o) =>

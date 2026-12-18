@@ -5,7 +5,7 @@ delete it from this list.
 
 ## Wake chain, swipe survival and mixed-script speech — Redmi 13X (added 2026-12-16)
 
-Target build: release 3.2.0 / `versionCode` 3020005. CI release URL and package facts are to be added after that build completes. Details and source evidence:
+Target build: release 3.2.0 / `versionCode` 3020006, intended as an in-place update over 3020005. CI release URL and package facts are to be added after that build completes. Details and source evidence:
 [SURGICAL-AUDIT-REDMI13X.md](SURGICAL-AUDIT-REDMI13X.md). No device check below is claimed from code.
 
 - [ ] **Chime → manual-equivalent native STT, screen on.** With "Hey Nex" on and Android native
@@ -14,12 +14,12 @@ Target build: release 3.2.0 / `versionCode` 3020005. CI release URL and package 
   `PhonePlugin.nativeSpeech` → `NativeSpeechSession`), `[NEX: MIC_OPEN]` appears, and command text
   reaches the existing voice turn. Record the toast order and latency.
 - [ ] **Locked screen.** Repeat with the screen off/locked. NEX must not dismiss secure keyguard;
-  record whether the Activity/WebView bridge remains available to request STT, whether Android
-  surfaces the Activity/notification, and whether the command arrives after unlocking.
+  record whether a valid foreground Activity remains for the direct native start, whether Android
+  surfaces the Activity/notification, and whether the transcript is delivered after unlocking.
 - [ ] **Swipe from Recents — service survival.** Swipe NEX away with "Hey Nex" on:
-  the visible microphone FGS should survive. A wake should still play janam; STT requires the
-  WebView to deliver the same Activity-backed nativeSpeech command, so record whether the bridge/UI
-  is available rather than assuming the service transcribes by itself.
+  the visible microphone FGS should survive. After janam, native STT starts directly only if the
+  foreground Activity is still valid; the transcript is polled by JS for the Groq/TTS turn. Record
+  whether the Activity exists and whether the WebView returns to observe/deliver the transcript.
 - [ ] **Swipe from Recents — reopen (known residual).** After the swipe, reopen NEX from the
   launcher. On the pinned `tao 0.34.8` / `tauri 2.10.3` the relaunched Activity can show a blank
   WebView until the process is killed (upstream issue 15671; fix needs `tao ≥ 0.35.3` and

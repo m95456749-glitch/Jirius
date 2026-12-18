@@ -548,13 +548,12 @@ describe("visible wake continuation", () => {
     expect(mic.starts).toBe(0);
     expect(voice.continuousVoice).toBe(false);
   });
-  it("opens the Android recognizer for a native wake handoff on a hidden WebView, with no tap", async () => {
+  it("observes native wake STT on a hidden WebView without starting a JS microphone", async () => {
     document.visibilityState = "hidden";
-    await act(async () => wake.onNativeWake());
-    expect(mic.starts).toBe(1);
-    expect(mic.native).toBe(true);
-    expect(voice.continuousVoice).toBe(true);
-    await act(async () => voice.stopContinuousVoice());
+    await act(async () => wake.onNativeWake({ seq: 8, ok: true, done: false, partial: "سلام", listening: true }));
+    expect(mic.starts).toBe(0);
+    expect(voice.continuousVoice).toBe(false);
+    expect(voice.liveTranscript).toBe("سلام");
     document.visibilityState = "visible";
   });
   it("still refuses an ordinary foreground start while the WebView is hidden", async () => {
@@ -638,18 +637,14 @@ it("uses the native recognizer without API credentials and never uploads its fin
   } finally { vi.mocked(requireCloudAudioReady).mockResolvedValue("groq"); }
 });
 
-it("hands a wake to the same selected live-call STT and displays partial words", async () => {
-  const { requireCloudAudioReady } = await import("../../brain/platform/cloudAudioConsent");
-  vi.mocked(requireCloudAudioReady).mockResolvedValueOnce("android");
-  await act(async () => wake.onNativeWake());
-  expect(mic.native).toBe(true);
-  const starts = mic.starts;
-  await act(async () => mic.nativePartial("سلام رفیق"));
+it("observes direct native wake partials and forwards the final transcript without JS recording", async () => {
+  await act(async () => wake.onNativeWake({ seq: 10, ok: true, done: false, text: "", partial: "سلام رفیق", error: "", listening: true }));
+  expect(mic.starts).toBe(0);
   expect(voice.liveTranscript).toBe("سلام رفیق");
-  await act(async () => wake.onNativeWake());
-  expect(mic.starts).toBe(starts);
+  await act(async () => wake.onNativeWake({ seq: 10, ok: true, done: true, text: "سلام رفیق", partial: "سلام رفیق", error: "", listening: false }));
+  expect(mic.starts).toBe(0);
+  expect(props.sendMessage).toHaveBeenCalledWith("سلام رفیق");
   expect(transcribe).not.toHaveBeenCalled();
-  await act(async () => voice.stopContinuousVoice());
 });
 
 it("delivers a command the service-owned recognizer already finished (zero-touch, no second mic)", async () => {
@@ -662,27 +657,25 @@ it("delivers a command the service-owned recognizer already finished (zero-touch
   await act(async () => voice.stopContinuousVoice());
 });
 
-it("attaches the native recognizer when the service-owned session is still listening", async () => {
+it("keeps the Kotlin-owned recognizer in flight and sends its final result once", async () => {
   await act(async () => wake.onNativeWake({
     seq: 10, ok: true, done: false, text: "", partial: "چراغ", error: "", listening: true,
   }));
-  expect(mic.starts).toBe(1);
-  expect(mic.native).toBe(true);
-  heard = "چراغ را روشن کن";
-  await speakerStops();
+  expect(mic.starts).toBe(0);
+  expect(mic.native).toBe(false);
+  await act(async () => wake.onNativeWake({
+    seq: 10, ok: true, done: true, text: "چراغ را روشن کن", partial: "چراغ", error: "", listening: false,
+  }));
+  expect(mic.starts).toBe(0);
   expect(props.sendMessage).toHaveBeenCalledWith("چراغ را روشن کن");
-  await act(async () => voice.stopContinuousVoice());
+  expect(transcribe).not.toHaveBeenCalled();
 });
 
-it("uses Android STT for the requested zero-touch native wake session without cloud re-upload", async () => {
-  const { requireCloudAudioReady } = await import("../../brain/platform/cloudAudioConsent");
-  vi.mocked(requireCloudAudioReady).mockResolvedValue("groq");
-  await act(async () => wake.onNativeWake());
-  expect(mic.starts).toBe(1);
-  expect(mic.native).toBe(true);
-  heard = "سلام رفیق";
-  await speakerStops();
+it("forwards native wake final text without requiring a selected JS STT recorder", async () => {
+  await act(async () => wake.onNativeWake({
+    seq: 11, ok: true, done: true, text: "سلام رفیق", partial: "سلام رفیق", error: "", listening: false,
+  }));
+  expect(mic.starts).toBe(0);
   expect(transcribe).not.toHaveBeenCalled();
   expect(props.sendMessage).toHaveBeenCalledWith("سلام رفیق");
-  await act(async () => voice.stopContinuousVoice());
 });

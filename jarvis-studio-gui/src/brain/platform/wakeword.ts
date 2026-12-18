@@ -274,9 +274,9 @@ export class WakeWordListener {
    * finishes (PhonePlugin.kt -> WakeWordService.onDetected -> announce). That channel can
    * drop during WebView startup reloads (CLAUDE.md rule 4), so it is only an accelerator:
    * the scheduled poll stays the source of truth and every handoff is still delivered
-   * through pollOnce() with its seq/pending dedupe. What it buys is that a wake on a
-   * locked screen starts the native recognizer at once instead of waiting for the poll
-   * timer (which Android may throttle while the WebView is hidden).
+   * through pollOnce() with its seq/pending dedupe. Native STT has already started in
+   * PhonePlugin from Kotlin before this observer event; it only lets JS poll the result
+   * promptly instead of waiting for a timer Android may throttle while the WebView is hidden.
    */
   private async attachWakeEntryListener(): Promise<void> {
     if (!this.on || this.wakeEntryUnlisten || this.wakeEntryAttaching) return;

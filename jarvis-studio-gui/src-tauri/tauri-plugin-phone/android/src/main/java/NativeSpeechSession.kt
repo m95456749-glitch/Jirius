@@ -192,9 +192,9 @@ internal class NativeSpeechSession(
             silenceTimer = Runnable { if (id == mine && !done) finish("") }
             handler.postDelayed(silenceTimer!!, 5_000)
         }
-        engine.startListening(intent)
-        android.util.Log.i(TAG, "STT_LISTENING language=${NativeSpeechPolicy.locale(language)} mode=standard")
         WakeDiagnostics.listening(context)
+        android.util.Log.i(TAG, "STT_LISTENING language=${NativeSpeechPolicy.locale(language)} mode=standard")
+        engine.startListening(intent)
         if (pcm != null) {
             val output = pipe!![1]
             Thread({
