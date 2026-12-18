@@ -52,6 +52,7 @@ import { useSpeech, useVoice } from "./brain/useVoice";
 import { useDevicePanels } from "./brain/useDevicePanels";
 import { useModels } from "./brain/useModels";
 import { preconnect } from "../brain/providers/preconnect";
+import { prewarmEdgeSpeech } from "../brain/platform/webspeech";
 
 export { loadPcConfigFromStore, sanitizePcConfig, sanitizeTvConfig } from "./brain/storage";
 
@@ -91,6 +92,10 @@ export function useBrain() {
   const listenStartingRef = useRef(false);
   // How a spoken request was heard (turn timings): set by voice, read by sendMessage.
   const voiceMarksRef = useRef(null);
+  // The companion cue for a spoken turn (emotion/brevity from the user's words): set by
+  // voice with the marks, consumed once by sendMessage. Kept apart from voiceMarksRef so
+  // turn-timing marks keep their exact historical shape.
+  const companionNoteRef = useRef(null);
   // One memory with the PC: set by useMemorySync, once the memory view exists.
   const syncMemoryRef = useRef(null);
   const memorySyncedRef = useRef(null);
@@ -178,6 +183,7 @@ export function useBrain() {
     userInteractedRef,
     mutedRef,
     voiceMarksRef,
+    companionNoteRef,
     phoneTaskStopRef,
     turnAbortRef,
     storedRef,
@@ -238,6 +244,14 @@ export function useBrain() {
   const warmUp = useCallback(() => {
     try {
       preconnect(toBrainConfig(storedRef.current));
+      const speech = storedRef.current || {};
+      if (speech.tts === "edge") {
+        prewarmEdgeSpeech({
+          engine: "edge",
+          language: speech.language === "en" ? "en" : "fa",
+          voice: speech.ttsVoice,
+        });
+      }
     } catch {
       /* only a head start: the request opens its own connection anyway */
     }
@@ -253,6 +267,7 @@ export function useBrain() {
     listeningRef,
     listenStartingRef,
     voiceMarksRef,
+    companionNoteRef,
     turnAbortRef,
     sendMessage,
     pushWarning,

@@ -10,7 +10,7 @@
  * The old Whisper-in-a-loop hack (record 3.5s → API → regex → repeat) is gone.
  */
 
-import { invoke } from "@tauri-apps/api/core";
+import { addPluginListener, invoke } from "@tauri-apps/api/core";
 import { transcribe, isNoiseTranscript } from "./stt";
 import { inTauri } from "../tools/httpClient";
 import { base64ToBytes } from "../tools/base64";
@@ -40,6 +40,13 @@ export function heardWakePhrase(text: string): boolean {
 const CLIP_WAIT_MS = 19000;
 const POLL_MS = 140; // how often JS asks the native engine "any new detection?" — low
 // enough that a wake is picked up almost immediately (the poll is a cheap atomic read).
+// Pillar 2: a hot Redmi 13X throttles the wake-word duty cycle. The native thermal
+// monitor exposes the tier; we stretch the (cheap, atomic) poll interval rather than
+// stopping the wake word, so a warm device stays responsive but does less work.
+const POLL_MS_HOT: Record<string, number> = { normal: POLL_MS, moderate: 280, severe: 420, emergency: 700 };
+export function pollDelayMsFor(tier: string | undefined): number {
+  return POLL_MS_HOT[tier ?? "normal"] ?? POLL_MS;
+}
 const POLL_STUCK_MS = 3000; // a poll unanswered this long is presumed dropped
 const START_RETRY_BASE_MS = 500;
 const START_RETRY_MAX_MS = 8000;
@@ -80,8 +87,20 @@ export function commandAfterWake(text: string): string | null {
   return end < 0 ? null : stripWake(text.slice(end)).replace(/^جانم[؟?!،,.\s]*/u, "");
 }
 
+/** The service-owned Android recognizer started natively right after «جانم».
+ *  `seq` is the wake it belongs to; absent when native STT was not eligible. */
+export interface NativeSpeechState {
+  seq?: number;
+  ok?: boolean;
+  done?: boolean;
+  text?: string;
+  partial?: string;
+  error?: string;
+  listening?: boolean;
+}
+
 export interface WakeWordOpts {
-  onNativeWake?: () => Promise<boolean | void>;
+  onNativeWake?: (native?: NativeSpeechState) => Promise<boolean | void>;
   groqKey?: string;
   vertexSaJson?: string; // not used to transcribe (that's in `transcribe`) — only to
   // compute the config signature so syncWakeWord() knows when to restart the engine.
@@ -147,7 +166,10 @@ export class WakeWordListener {
   private transcriptAbort: AbortController | null = null;
   private handlingSince = 0;
   private bootTimer?: ReturnType<typeof setTimeout>;
-  private pollTimer?: ReturnType<typeof setInterval>;
+  private pollTimer?: ReturnType<typeof setTimeout>;
+  /** Last thermal tier seen from the native monitor (mirrors ThermalGuard's ResourcePolicy). */
+  private thermalTier = "normal";
+  private nextThermalProbeAt = 0;
   private lastSeq = -1; // baseline set on first poll so we ignore prior detections
   private notListeningStreak = 0;
   private onVisible?: () => void;
@@ -161,6 +183,11 @@ export class WakeWordListener {
   private lastStartError = "";
   /** A pending native detection can predate this WebView's first baseline poll. */
   private pendingHandledSeq = -1;
+  /** Best-effort "janam finished" event subscription (see attachWakeEntryListener). */
+  private wakeEntryUnlisten: { unregister(): Promise<void> } | null = null;
+  private wakeEntryAttaching = false;
+  /** A wake-entry signal arrived mid-poll: poll once more as soon as the reply lands. */
+  private wakeEntryQueued = false;
 
   constructor(private opts: WakeWordOpts) {}
 
@@ -169,6 +196,8 @@ export class WakeWordListener {
   }
 
   start(): void {
+    // Android/Tauri is a bridge controller only: WakeWordService owns the sole
+    // microphone and this class only invokes/polls PhonePlugin. Never create a JS mic.
     if (this.on || !inTauri()) return;
     this.on = true;
     // Defer the native work briefly. The syncWakeWord() singleton already guarantees
@@ -191,8 +220,13 @@ export class WakeWordListener {
       this.bootTimer = undefined;
     }
     if (this.pollTimer) {
-      clearInterval(this.pollTimer);
+      clearTimeout(this.pollTimer);
       this.pollTimer = undefined;
+    }
+    this.wakeEntryQueued = false;
+    if (this.wakeEntryUnlisten) {
+      void this.wakeEntryUnlisten.unregister().catch(() => {});
+      this.wakeEntryUnlisten = null;
     }
     if (this.onVisible && typeof document !== "undefined") {
       document.removeEventListener("visibilitychange", this.onVisible);
@@ -216,7 +250,8 @@ export class WakeWordListener {
     // This is an explicit user-enabled start, so it may clear a notification Stop.
     // Automatic recovery below always passes resetUserStop: false.
     void this.requestNativeStart(true);
-    this.pollTimer = setInterval(() => void this.poll(), POLL_MS);
+    this.schedulePoll();
+    void this.attachWakeEntryListener();
 
     // Coming back to the foreground is the moment a resume is most likely to be
     // both needed and permitted (Android refuses a microphone foreground-service
@@ -232,6 +267,41 @@ export class WakeWordListener {
       };
       document.addEventListener("visibilitychange", this.onVisible);
     }
+  }
+
+  /**
+   * Native fires "wake-entry" on the plugin channel the moment the janam acknowledgement
+   * finishes (PhonePlugin.kt -> WakeWordService.onDetected -> announce). That channel can
+   * drop during WebView startup reloads (CLAUDE.md rule 4), so it is only an accelerator:
+   * the scheduled poll stays the source of truth and every handoff is still delivered
+   * through pollOnce() with its seq/pending dedupe. What it buys is that a wake on a
+   * locked screen starts the native recognizer at once instead of waiting for the poll
+   * timer (which Android may throttle while the WebView is hidden).
+   */
+  private async attachWakeEntryListener(): Promise<void> {
+    if (!this.on || this.wakeEntryUnlisten || this.wakeEntryAttaching) return;
+    this.wakeEntryAttaching = true;
+    try {
+      const listener = await addPluginListener("phone", "wake-entry", () => {
+        void this.notifyWakeEntry();
+      });
+      if (this.on) this.wakeEntryUnlisten = listener;
+      else void listener.unregister().catch(() => {});
+    } catch {
+      /* the poll still delivers every handoff */
+    } finally {
+      this.wakeEntryAttaching = false;
+    }
+  }
+
+  /** Deliver the native wake handoff immediately instead of waiting for the poll timer. */
+  notifyWakeEntry(): Promise<void> | void {
+    if (!this.on) return;
+    if (this.pollingSince && Date.now() - this.pollingSince < POLL_STUCK_MS) {
+      this.wakeEntryQueued = true;
+      return;
+    }
+    return this.poll();
   }
 
   /** Start the native service once, with bounded exponential recovery on failure. */
@@ -294,6 +364,30 @@ export class WakeWordListener {
    * and reported the wake with no audio (live 2026-09-27, 114 ms apart), so it went
    * through unchecked. Bounded, so a reply the bridge drops can't stop polling for good.
    */
+  /** Self-rescheduling timer: the delay is the thermal-tier-aware poll interval. */
+  private schedulePoll(): void {
+    if (!this.on) return;
+    this.pollTimer = setTimeout(() => {
+      this.pollTimer = undefined;
+      if (!this.on) return;
+      void this.probeThermal().finally(() => this.poll()).finally(() => this.schedulePoll());
+    }, pollDelayMsFor(this.thermalTier));
+  }
+
+  /** Cheap read of the native thermal tier (at most every 10 s); failure keeps the
+   *  current tier rather than hammering the bridge. */
+  private async probeThermal(): Promise<void> {
+    const now = Date.now();
+    if (now < this.nextThermalProbeAt) return;
+    this.nextThermalProbeAt = now + 10_000;
+    try {
+      const state = await invoke<{ tier?: string }>("plugin:phone|companion", { action: "state", text: "" });
+      if (typeof state?.tier === "string" && state.tier in POLL_MS_HOT) this.thermalTier = state.tier;
+    } catch {
+      /* bridge unavailable: stay on the current tier */
+    }
+  }
+
   private async poll(): Promise<void> {
     if (Date.now() - this.pollingSince < POLL_STUCK_MS) return;
     this.pollingSince = Date.now();
@@ -301,6 +395,12 @@ export class WakeWordListener {
       await this.pollOnce();
     } finally {
       this.pollingSince = 0;
+      // A wake-entry signal that landed while this poll was in flight must not wait for
+      // the next timer tick: run one more poll right away.
+      if (this.wakeEntryQueued && this.on) {
+        this.wakeEntryQueued = false;
+        void this.poll();
+      }
     }
   }
 
@@ -329,6 +429,7 @@ export class WakeWordListener {
       nativeHandoff?: boolean;
       preRoll?: string;
       speech?: boolean;
+      nativeSpeech?: NativeSpeechState;
     };
     let st: WakeState | null = null;
     try {
@@ -347,12 +448,20 @@ export class WakeWordListener {
       return;
     }
     if (st.nativeHandoff && st.pending && seq > 0 && this.pendingHandledSeq !== seq) {
-      if (this.nativeWakeInFlight || (typeof document !== "undefined" && document.visibilityState === "hidden")) return;
+      // A native wake handoff is delivered even while the WebView is hidden (screen off
+      // or locked): the microphone foreground service already owns the wake. The live JS
+      // path requests Activity-backed PhonePlugin.nativeSpeech; do not assume the service
+      // started recognition. The older clip path (onWake below) keeps its own foreground policy.
+      if (this.nativeWakeInFlight) return;
       this.notListeningStreak = 0;
       if (!this.opts.onNativeWake) return;
       this.nativeWakeInFlight = true;
       try {
-        const accepted = await this.opts.onNativeWake();
+        // The service publishes only the durable pending/sequence state; the callback
+        // must run the ordinary Activity-backed mic path and start recognition itself.
+        const nativeSpeech =
+          st.nativeSpeech && typeof st.nativeSpeech === "object" ? st.nativeSpeech : undefined;
+        const accepted = await this.opts.onNativeWake(nativeSpeech);
         if (accepted !== false && this.on) {
           this.lastSeq = Math.max(this.lastSeq, seq);
           this.pendingHandledSeq = seq;
@@ -399,7 +508,9 @@ export class WakeWordListener {
       void this.requestNativeStart(false);
       if (this.notListeningStreak === 20) {
         this.opts.onFatal?.(
-          "Could not start on-device wake word — check that NEX has microphone access.",
+          this.lastStartError
+            ? `Could not start on-device wake word — native service start failed: ${this.lastStartError}`
+            : "Could not start on-device wake word — native service reports that wake capture is not listening.",
         );
       }
     }

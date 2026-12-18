@@ -15,117 +15,227 @@ import app.tauri.plugin.JSObject
 
 /** All recognizer calls and state are main-thread confined. No retry loop or second
  * microphone for recorded-audio fallback. A service may still use its own network. */
-internal class NativeSpeechSession(private val context: Context, private val partial: (JSObject) -> Unit) {
+internal class NativeSpeechSession(
+    private val context: Context,
+    private val partial: (JSObject) -> Unit,
+    private val onReady: (JSObject) -> Unit = {},
+    /** Called once when the session ends, on the main thread, with its final state. */
+    private val onFinish: (JSObject) -> Unit = {},
+) {
+    private companion object {
+        const val TAG = "JarvisWW"
+    }
+
     private val handler = Handler(Looper.getMainLooper())
     private var ownership: MicrophoneOwnership.Lease? = null
     private var silenceTimer: Runnable? = null
     private var recognizer: SpeechRecognizer? = null
     private var pipe: Array<ParcelFileDescriptor>? = null
     private var id = ""
+    /** The id JS polls by. The service starts a session under its own wake id, then
+     *  rebinds it to the WebView's request id when JS attaches (see WakeWordService). */
+    private var clientId = ""
+    private var language = "fa"
     private var text = ""
     private var preview = ""
     private var error = ""
     private var heardSpeech = false
+    private var micReady = false
     private var done = true
     private var timeout: Runnable? = null
+    private var languageUnavailableRetryUsed = false
 
     fun state(requestId: String): JSObject = JSObject().apply {
-        put("ok", requestId == id && id.isNotEmpty())
+        val mine = owner(requestId)
+        put("ok", mine)
         put("done", done)
-        put("text", if (requestId == id) text else "")
-        put("partial", if (requestId == id) preview else "")
-        put("error", if (requestId == id) error else "نشست تشخیص گفتار پایان یافته است.")
+        put("text", if (mine) text else "")
+        put("partial", if (mine) preview else "")
+        put("listening", mine && micReady && !done)
+        put("error", if (mine) error else "نشست تشخیص گفتار پایان یافته است.")
+    }
+
+    private fun owner(requestId: String): Boolean =
+        requestId.isNotEmpty() && (requestId == clientId || requestId == id)
+
+    /** Rebind the session to JS's request id; callbacks keep the id it started with. */
+    fun bind(requestId: String) {
+        NativeSpeechPolicy.validateId(requestId)
+        clientId = requestId
     }
 
     fun start(requestId: String, language: String, pcm: ByteArray?) {
-        check(Looper.myLooper() == Looper.getMainLooper())
+        // SpeechRecognizer.createSpeechRecognizer/startListening silently fail off the
+        // main looper. Every caller already posts to main; hop there if one ever does not.
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            handler.post { start(requestId, language, pcm) }
+            return
+        }
         NativeSpeechPolicy.validateId(requestId)
         if (!done) throw IllegalStateException("تشخیص گفتار دیگری در حال اجراست.")
         dispose()
-        id = requestId; text = ""; preview = ""; error = ""; done = false; heardSpeech = false
+        id = requestId; clientId = requestId; text = ""; preview = ""; error = ""; done = false; heardSpeech = false; micReady = false
+        this.language = language
+        languageUnavailableRetryUsed = false
         try {
             ownership = MicrophoneOwnership.acquireNative()
                 ?: throw IllegalStateException("میکروفون هنوز آزاد نشده است؛ دوباره تلاش کنید.")
             if (!SpeechRecognizer.isRecognitionAvailable(context))
                 throw IllegalStateException("موتور تشخیص گفتار Android نصب یا فعال نیست.")
             if (pcm != null) NativeSpeechPolicy.validatePcm(pcm, Build.VERSION.SDK_INT)
-            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                putExtra(RecognizerIntent.EXTRA_LANGUAGE, NativeSpeechPolicy.locale(language))
-                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-                putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
-                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, NativeSpeechPolicy.COMPLETE_SILENCE_MS)
-                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, NativeSpeechPolicy.POSSIBLY_COMPLETE_SILENCE_MS)
-                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, NativeSpeechPolicy.MINIMUM_INPUT_MS)
-            }
-            if (pcm != null) {
-                pipe = ParcelFileDescriptor.createPipe()
-                intent.putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE, pipe!![0])
-                intent.putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_CHANNEL_COUNT, 1)
-                intent.putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_ENCODING, AudioFormat.ENCODING_PCM_16BIT)
-                intent.putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_SAMPLING_RATE, 16_000)
-            }
-            val mine = requestId
-            val engine = SpeechRecognizer.createSpeechRecognizer(context)
-            recognizer = engine
-            engine.setRecognitionListener(object : RecognitionListener {
-                private fun current() = id == mine && !done
-                override fun onReadyForSpeech(params: Bundle?) {}
-                override fun onBeginningOfSpeech() { heardSpeech = true; silenceTimer?.let(handler::removeCallbacks) }
-                override fun onRmsChanged(rmsdB: Float) {}
-                override fun onBufferReceived(buffer: ByteArray?) {}
-                override fun onEndOfSpeech() {
-                    // Vendor final results are still authoritative; do not wait another
-                    // 5 seconds after an endpoint before forwarding the final text.
-                }
-                override fun onEvent(eventType: Int, params: Bundle?) {}
-                override fun onError(code: Int) {
-                    // Some vendors report empty input early. Preserve the five-second
-                    // idle window instead of immediately rearming the wake microphone.
-                    if (current() && pcm == null && !heardSpeech &&
-                        (code == SpeechRecognizer.ERROR_NO_MATCH || code == SpeechRecognizer.ERROR_SPEECH_TIMEOUT)) return
-                    if (current()) finish(when (code) {
-                        SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> ""
-                        SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "مجوز میکروفون Android داده نشده است."
-                        SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "موتور Android به شبکه دسترسی ندارد؛ بستهٔ زبان یا اتصال را بررسی کنید."
-                        else -> "تشخیص گفتار Android ناموفق بود (کد $code). موتور یا بستهٔ فارسی را بررسی کنید."
-                    })
-                }
-                override fun onResults(results: Bundle?) {
-                    if (!current()) return
-                    text = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
-                    finish("")
-                }
-                override fun onPartialResults(results: Bundle?) {
-                    if (!current()) return
-                    preview = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
-                    if (preview.isNotBlank()) { heardSpeech = true; silenceTimer?.let(handler::removeCallbacks) }
-                    partial(state(mine))
-                }
-            })
-            timeout = Runnable { if (id == mine && !done) finish("مهلت تشخیص گفتار Android تمام شد؛ دوباره صحبت کنید.") }
-            handler.postDelayed(timeout!!, 35_000)
-            if (pcm == null) {
-                silenceTimer = Runnable { if (id == mine && !done) finish("") }
-                handler.postDelayed(silenceTimer!!, 5_000)
-            }
-            engine.startListening(intent)
-            if (pcm != null) {
-                val output = pipe!![1]
-                Thread({
-                    try { ParcelFileDescriptor.AutoCloseOutputStream(output).use { it.write(pcm) } }
-                    catch (_: Exception) { /* cancellation closes the pipe */ }
-                }, "nex-stt-pcm").start()
-            }
-        } catch (e: Exception) { finish(e.message ?: "موتور Android در دسترس نیست.") }
+            // Standard Android recognition for fa-IR: leave offline mode unspecified so
+            // devices without a downloaded Persian pack can use the online recognizer.
+            beginRecognizer(requestId, pcm)
+        } catch (e: Exception) {
+            android.util.Log.w(TAG, "STT_START_FAILED: ${e.message}")
+            WakeDiagnostics.error(context, "START")
+            finish(e.message ?: "موتور Android در دسترس نیست.")
+        }
     }
 
-    fun stop(requestId: String) { if (id == requestId && !done) recognizer?.stopListening() }
-    fun cancel(requestId: String) { if (id == requestId) { finish(""); text = ""; preview = "" } }
+    /** Build the intent, create the recognizer and start listening — main thread only. */
+    private fun beginRecognizer(requestId: String, pcm: ByteArray?) {
+        val mine = requestId
+        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, NativeSpeechPolicy.locale(language))
+            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+            putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, NativeSpeechPolicy.COMPLETE_SILENCE_MS)
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, NativeSpeechPolicy.POSSIBLY_COMPLETE_SILENCE_MS)
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, NativeSpeechPolicy.MINIMUM_INPUT_MS)
+        }
+        if (pcm != null) {
+            pipe = ParcelFileDescriptor.createPipe()
+            intent.putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE, pipe!![0])
+            intent.putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_CHANNEL_COUNT, 1)
+            intent.putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_ENCODING, AudioFormat.ENCODING_PCM_16BIT)
+            intent.putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_SAMPLING_RATE, 16_000)
+        }
+        val engine = SpeechRecognizer.createSpeechRecognizer(context)
+        recognizer = engine
+        engine.setRecognitionListener(object : RecognitionListener {
+            private fun current() = id == mine && !done
+            override fun onReadyForSpeech(params: Bundle?) {
+                if (!current()) return
+                micReady = true
+                android.util.Log.i(TAG, "STT_MIC_OPEN seq=$mine")
+                WakeDiagnostics.micOpen(context)
+                val readyState = state(if (clientId.isNotEmpty()) clientId else mine)
+                onReady(readyState)
+                partial(readyState)
+            }
+            override fun onBeginningOfSpeech() {
+                if (!current()) return
+                heardSpeech = true
+                android.util.Log.i(TAG, "STT_BEGINNING_OF_SPEECH seq=$mine")
+                WakeDiagnostics.speechBeginning(context)
+                silenceTimer?.let(handler::removeCallbacks)
+            }
+            override fun onRmsChanged(rmsdB: Float) {}
+            override fun onBufferReceived(buffer: ByteArray?) {}
+            override fun onEndOfSpeech() {
+                // Vendor final results are still authoritative; do not wait another
+                // 5 seconds after an endpoint before forwarding the final text.
+            }
+            override fun onEvent(eventType: Int, params: Bundle?) {}
+            override fun onError(code: Int) {
+                android.util.Log.w(
+                    TAG,
+                    "STT_ERROR: $code languageRetry=$languageUnavailableRetryUsed heard=$heardSpeech",
+                )
+                WakeDiagnostics.error(context, code)
+                // Some vendors report empty input early. Preserve the five-second
+                // idle window instead of immediately rearming the wake microphone.
+                if (current() && pcm == null && !heardSpeech &&
+                    (code == SpeechRecognizer.ERROR_NO_MATCH || code == SpeechRecognizer.ERROR_SPEECH_TIMEOUT)) return
+                if (current() && code == SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE && !languageUnavailableRetryUsed) {
+                    // Error 12 can be a stale/provider-cached offline configuration. Recreate
+                    // the recognizer and intent once with no offline preference at all; don't
+                    // surface a fatal UI error while the zero-touch handoff is still recoverable.
+                    languageUnavailableRetryUsed = true
+                    android.util.Log.w(TAG, "STT_LANGUAGE_UNAVAILABLE: 12; restarting cleanly without offline restriction")
+                    retryWithoutOfflinePreference(mine, pcm)
+                    return
+                }
+                if (current()) {
+                    WakeDiagnostics.error(context, code)
+                    finish(if (code == SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE) "" else when (code) {
+                        SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> ""
+                        SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "مجوز میکروفون Android داده نشده است."
+                        SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "موتور Android به شبکه دسترسی ندارد؛ اتصال را بررسی کنید."
+                        else -> "تشخیص گفتار Android ناموفق بود (کد $code). موتور تشخیص گفتار را بررسی کنید."
+                    })
+                }
+            }
+            override fun onResults(results: Bundle?) {
+                if (!current()) return
+                text = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
+                if (text.isNotBlank()) WakeDiagnostics.heard(context)
+                finish("")
+            }
+            override fun onPartialResults(results: Bundle?) {
+                if (!current()) return
+                preview = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
+                if (preview.isNotBlank()) { heardSpeech = true; silenceTimer?.let(handler::removeCallbacks) }
+                partial(state(if (clientId.isNotEmpty()) clientId else mine))
+            }
+        })
+        timeout = Runnable {
+            if (id == mine && !done) {
+                WakeDiagnostics.error(context, "TIMEOUT")
+                finish("مهلت تشخیص گفتار Android تمام شد؛ دوباره صحبت کنید.")
+            }
+        }
+        handler.postDelayed(timeout!!, 35_000)
+        if (pcm == null) {
+            silenceTimer = Runnable { if (id == mine && !done) finish("") }
+            handler.postDelayed(silenceTimer!!, 5_000)
+        }
+        engine.startListening(intent)
+        android.util.Log.i(TAG, "STT_LISTENING language=${NativeSpeechPolicy.locale(language)} mode=standard")
+        WakeDiagnostics.listening(context)
+        if (pcm != null) {
+            val output = pipe!![1]
+            Thread({
+                try { ParcelFileDescriptor.AutoCloseOutputStream(output).use { it.write(pcm) } }
+                catch (_: Exception) { /* cancellation closes the pipe */ }
+            }, "nex-stt-pcm").start()
+        }
+    }
+
+    /** Recreate the recognizer once after Error 12 using the standard online-capable intent. */
+    private fun retryWithoutOfflinePreference(mine: String, pcm: ByteArray?) {
+        timeout?.let(handler::removeCallbacks); timeout = null
+        silenceTimer?.let(handler::removeCallbacks); silenceTimer = null
+        val old = recognizer; recognizer = null
+        try { old?.cancel() } catch (_: Exception) {}
+        try { old?.destroy() } catch (_: Exception) {}
+        pipe?.forEach { try { it.close() } catch (_: Exception) {} }; pipe = null
+        text = ""; preview = ""; error = ""; heardSpeech = false; micReady = false
+        try {
+            if (ownership == null) {
+                ownership = MicrophoneOwnership.acquireNative()
+                    ?: throw IllegalStateException("میکروفون هنوز آزاد نشده است؛ دوباره تلاش کنید.")
+            }
+            beginRecognizer(mine, pcm)
+        } catch (e: Exception) {
+            android.util.Log.w(TAG, "STT_LANGUAGE_RETRY_FAILED: ${e.message}")
+            WakeDiagnostics.error(context, "LANGUAGE_RETRY")
+            finish(e.message ?: "موتور Android در دسترس نیست.")
+        }
+    }
+
+    fun stop(requestId: String) { if (owner(requestId) && !done) recognizer?.stopListening() }
+    fun cancel(requestId: String) { if (owner(requestId)) { finish(""); text = ""; preview = "" } }
     fun destroy() { finish(""); id = ""; text = ""; preview = "" }
     private fun finish(message: String) {
+        val wasDone = done
         done = true; error = message
         dispose()
+        if (!wasDone) {
+            try { onFinish(state(id)) } catch (_: Exception) {}
+        }
     }
     private fun dispose() {
         timeout?.let(handler::removeCallbacks); timeout = null

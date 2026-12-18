@@ -1,40 +1,13 @@
 # API 34 assistant pipeline hotfix
 
-- Build 3020003, version 3.2.0; application SDK 34/34/24 unchanged.
-- Wake AudioRecord is released before the bundled janam playback. MediaPlayer's
-  completion callback publishes a durable native handoff. A missing chime also
-  advances the handoff rather than silently stranding it. When Android surfaces
-  the app, the existing poll automatically starts NativeMicRecorder without a tap.
-  A wake is consumed only after start succeeds, and native start now awaits the
-  bridge acknowledgement rather than returning before Android accepts it.
-- Native wake conversations use Android SpeechRecognizer (including subsequent
-  turns), not a second PCM/cloud recorder. Separate Android recognizer consent and
-  RECORD_AUDIO permission remain mandatory; no consent bypass was introduced.
-- SpeechRecognizer gets silence hints 1800/1500 ms and minimum-input 3000 ms.
-  Partial results remain display-only and cancel the initial no-speech watchdog.
-  Vendor recognizers can ignore endpoint hints. Final results remain authoritative.
-- Explicit live Edge voice mode accepts tool-free model deltas. Groq uses SSE
-  stream=true; a sentence is queued as soon as its boundary arrives, or the first
-  ten complete whitespace-delimited words when no boundary arrives. Edge's existing
-  Dilara +6% decoder/AudioTrack PCM sink is unchanged. Ten words approximate a short
-  opening chunk; they are not provider tokenizer tokens.
-- Live routing is single-flight: hedging is disabled, and failure after emitted
-  text is terminal instead of appending another model's response. Finalization
-  does not repeat the opening sentence. Revised final text stops playback.
-  Tool-bearing rounds do not emit live deltas; action execution/review is intact.
-  Non-live speech callers retain the reviewed-final-answer gate. STOP and consent
-  revocation still cancel synthesis/playback.
-- The microphone FGS already returns START_STICKY on successful/enabled starts.
-  Recents removal preserves a healthy engine, and schedules bounded recovery when
-  one is missing; it never steals the active conversation microphone. A new LOW
-  importance channel keeps an ongoing, silent, stoppable notification. The separate
-  permission-gated wake-entry channel stays HIGH for permitted screen surfacing.
+- Target update: version 3.2.0, Android `versionCode` 3020005 (3020004 → 3020005); SDK 34/34/24 unchanged. The increment allows an in-place update over the field-tested 3020004 APK while retaining the permanent signing key.
+- Wake handoff ordering: `WakeWordManager` stops and unwinds the `AudioRecord` flow, releases its effects and `MicrophoneOwnership` lease, closes the decoder, and joins the completed manager job before it reports detection. Only then does the service play the bundled local janam clip.
+- When janam completes, the service signals the live WebView and publishes the durable wake handoff. JS enters the same foreground mic route as a manual tap: `setCaptureActive(true)` waits for wake capture to release; then `PhonePlugin.nativeSpeech` runs on the main looper and creates `NativeSpeechSession` with the live Activity context. The foreground service does not create a parallel `SpeechRecognizer`, avoiding simultaneous ownership by AudioRecord and Android STT.
+- The manual native STT authorization and `RECORD_AUDIO` checks remain in force. The native recognizer uses `fa-IR`, complete/possible silence hints of 600/600 ms and a 1200 ms minimum input hint; vendor recognizers can ignore endpoint hints and final results remain authoritative. The `[NEX: MIC_OPEN]` toast is emitted only on `onReadyForSpeech`.
+- Once final text arrives, the existing voice-turn path submits it to the configured model using SSE streaming where enabled; Edge Dilara synthesis remains consent-gated and its websocket can be prewarmed while the user is speaking. The first spoken chunk flushes at a sentence boundary or seven words. The timing breadcrumb reports the measured STT interval when available and first-audio-after-send; it does not invent a latency breakdown.
+- Live routing is single-flight: hedging is disabled, and failure after emitted text is terminal instead of appending another model's response. Finalization does not repeat the opening sentence. Tool-bearing rounds do not emit live deltas; action execution/review is intact. STOP and consent revocation still cancel synthesis/playback.
+- The microphone FGS returns START_STICKY on successful/enabled starts. Recents removal preserves a healthy engine and schedules bounded recovery when one is missing; it never steals the active conversation microphone. A LOW importance channel keeps an ongoing, silent, stoppable notification. Android 14/HyperOS may still deny background UI launches or restart microphones after process death, permission revocation, or force-stop; this patch does not bypass those OS policies.
 
 ## Verification boundaries
 
-Audio, dry-run, source contracts, full frontend/brain suite and Android Kotlin/ARM64
-build checks cover the code paths. On-device Redmi tests for recognition endpointing,
-lockscreen surfacing, first-audio latency and long background endurance remain needed.
-Android/HyperOS may deny background UI launches or microphone restarts after process
- death, permission revocation, or force-stop. No notification can guarantee immunity
-from OEM process eviction, and this patch does not bypass those OS policies.
+Source contracts, JS tests, Android Kotlin unit tests, and the official ARM64 release build are used to validate the implementation. Physical Redmi 13X tests are required to verify the reported toast sequence and end-to-end microphone transition; host tests do not substitute for that device evidence. No notification or foreground service can guarantee immunity from OEM process eviction.

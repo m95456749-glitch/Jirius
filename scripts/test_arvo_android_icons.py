@@ -48,7 +48,11 @@ class LauncherIconsTest(unittest.TestCase):
         app = manifest.find("application")
         self.assertEqual(app.get(ns + "icon"), "@mipmap/arvo_launcher")
         self.assertEqual(app.get(ns + "roundIcon"), "@mipmap/arvo_launcher_round")
-        self.assertEqual(app.find("activity").get(ns + "icon"), "@mipmap/arvo_launcher")
+        main_activity = next(
+            activity for activity in app.findall("activity")
+            if activity.get(ns + "name") == ".MainActivity"
+        )
+        self.assertEqual(main_activity.get(ns + "icon"), "@mipmap/arvo_launcher")
         self.assertFalse(list(icons.RES.rglob("ic_launcher*")))
         for name in ("arvo_launcher.xml", "arvo_launcher_round.xml"):
             root = ET.parse(icons.RES / "mipmap-anydpi-v26" / name).getroot()

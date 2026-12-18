@@ -88,4 +88,5 @@ permissions = [
     "allow-device-action",
     "allow-comm-action",
     "allow-notification-action",
+    "allow-companion",
 ]

@@ -3,7 +3,7 @@ import { act, create } from "react-test-renderer";
 import { expect, it, vi } from "vitest";
 import { useChatTurns } from "./useChatTurns";
 const tts = vi.hoisted(() => ({ beginStream: vi.fn(), speak: vi.fn() }));
-vi.mock("../../brain/platform/webspeech", () => ({ webSpeechTTS: tts }));
+vi.mock("../../brain/platform/webspeech", () => ({ webSpeechTTS: tts, prewarmEdgeSpeech: vi.fn() }));
 vi.mock("../../brain/workflow", () => ({ WorkflowJournal: class { list() { return []; } } }));
 vi.mock("../../brain/turnTiming", () => ({ timingLine: () => "timing" }));
 vi.mock("../useChatActivity", () => ({ publicChatError: () => "Error" }));

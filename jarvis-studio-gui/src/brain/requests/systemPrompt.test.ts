@@ -47,12 +47,57 @@ describe("buildSystemPrompt", () => {
     const prompt = buildSystemPrompt({ ...cfg, language: "en" }, [], false, false, true);
     expect(prompt).toMatch(/warm, natural, emotionally attentive/i);
     expect(prompt).not.toContain("اممم...");
+    expect(prompt).not.toContain("لحن فارسی");
+    // The companion persona itself is always present, in both languages.
+    expect(prompt).toContain("PERSIAN COMPANION PERSONA");
+    expect(prompt).toContain("warm, colloquial Tehrani friend");
+    expect(prompt).toContain("LANGUAGE (English)");
     expect(prompt).toContain("SAFETY AND TRUST");
+  });
+
+  it("persistently enforces the warm Tehrani companion persona and bans robotic clichés", () => {
+    const prompt = buildSystemPrompt(cfg, [], false, false, true);
+    expect(prompt).toContain("PERSIAN COMPANION PERSONA");
+    expect(prompt).toContain("فارسی محاوره‌ای و تهرانی صمیمی");
+    // Warm address terms the user asked for.
+    for (const phrase of ["رفیق", "جان دلم", "عزیز"]) expect(prompt).toContain(phrase);
+    // The explicit bans, quoted so the model can refuse to reproduce them.
+    for (const banned of [
+      "من یک مدل زبانی هستم",
+      "به عنوان یک هوش مصنوعی",
+      "می‌باشم",
+      "می‌گردد",
+    ]) {
+      expect(prompt).toContain(banned);
+    }
+    expect(prompt).toContain("ABSOLUTE BAN");
+    // Default brevity: 1–3 short sentences, spoken and warm.
+    expect(prompt).toContain("1–3 short, natural spoken sentences");
+    expect(prompt).toContain("یک تا سه جملهٔ کوتاه");
+    // The persona never overrides the safety/tool contract.
+    expect(prompt).toContain("tool results stay the source of truth");
+    expect(prompt).toContain("SAFETY AND TRUST");
+    // Persona is in the shared prefix (before TODAY), not in the per-request section.
+    expect(prompt.indexOf("PERSIAN COMPANION PERSONA")).toBeLessThan(prompt.indexOf("TODAY"));
   });
 
   it("states what is paired before anything that changes per request", () => {
     const paired = buildSystemPrompt(cfg, ["Lives in Pune"], true, true, true);
     expect(paired.indexOf("PAIRED PC")).toBeLessThan(paired.indexOf("USER CONTEXT"));
     expect(paired.indexOf("PAIRED TV")).toBeLessThan(paired.indexOf("TODAY"));
+  });
+
+  it("keeps the companion persona byte-identical between languages and requests, so it never breaks the shared prompt prefix", () => {
+    const fa = buildSystemPrompt(cfg, [], false, false, true);
+    const en = buildSystemPrompt({ ...cfg, language: "en" }, [], false, false, true);
+    const other = buildSystemPrompt({ ...cfg, language: "fa" }, ["Has a dog called Bruno"], false, false, true);
+    const start = fa.indexOf("PERSIAN COMPANION PERSONA");
+    const end = fa.indexOf("\n\n", start);
+    expect(start).toBeGreaterThan(-1);
+    const persona = fa.slice(start, end);
+    expect(persona.length).toBeGreaterThan(200);
+    // Both prompts start with the same base + persona prefix.
+    expect(en.startsWith(fa.slice(0, end))).toBe(true);
+    expect(other.startsWith(fa.slice(0, end))).toBe(true);
   });
 });

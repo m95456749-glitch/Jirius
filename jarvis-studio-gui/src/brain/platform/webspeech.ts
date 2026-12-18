@@ -17,7 +17,7 @@ import { hasGeminiTtsConsent, withGeminiTtsAuthorization } from "./geminiTtsCons
 import { hasEdgeTtsConsent, withEdgeTtsAuthorization } from "./edgeTtsConsent";
 import { splitTtsText, streamGeminiTtsAudio } from "../tts/geminiTts";
 import { stripMarkdownForSpeech } from "../formatting";
-import { SpeechSentenceBuffer } from "../tts/sentenceBuffer";
+import { FIRST_CHUNK_WORDS, SpeechSentenceBuffer } from "../tts/sentenceBuffer";
 import { getLanguage } from "../../i18n";
 import { speechLanguageTag, type AppLanguage } from "../language";
 
@@ -27,6 +27,10 @@ export interface TtsStatus {
   language: string | null;
   /** "available" | "unavailable" | "unknown" — whether the engine has the wanted voice. */
   status: string;
+}
+
+function androidTauri(): boolean {
+  return inTauri() && typeof navigator !== "undefined" && /Android/i.test(navigator.userAgent);
 }
 
 function synth(): SpeechSynthesis | null {
@@ -186,6 +190,7 @@ async function waitForNativeSpeech(
   signal?: AbortSignal,
   provider = "Gemini",
   timeoutMs = estimateMs(clean),
+  onFirstAudio?: (at: number) => void,
 ): Promise<void> {
   await new Promise<void>((resolve, reject) => {
     let settled = false;
@@ -213,11 +218,17 @@ async function waitForNativeSpeech(
       void queueNative(() => invoke("plugin:phone|stop_speaking").catch(() => {}));
       finish(new Error("Android speech playback timed out."));
     }, timeoutMs);
+    let firstAudioReported = false;
     const poller = setInterval(() => {
       void pollNativeSpeaking().then((state) => {
         if (settled || !state) return;
         if (state.error) finish(new Error(state.error));
-        else if (!state.speaking) finish();
+        else if (state.speaking) {
+          if (!firstAudioReported) {
+            firstAudioReported = true;
+            try { onFirstAudio?.(Date.now()); } catch { /* diagnostics only */ }
+          }
+        } else finish();
       });
     }, SPEAK_POLL_MS);
     stopCurrent = stop;
@@ -311,7 +322,7 @@ async function speakWithGemini(clean: string, options: SpeechOptions, mine: numb
       );
       // Keep the authorization active until playback finishes: revoking consent
       // during playback aborts the native stream as well as any network request.
-      await waitForNativeSpeech(clean, mine, authorizedSignal);
+      await waitForNativeSpeech(clean, mine, authorizedSignal, "Gemini", estimateMs(clean), options.onFirstAudio);
     });
   } catch (error) {
     if (mine !== generation) return; // STOP/replacement already owns native cleanup.
@@ -320,6 +331,16 @@ async function speakWithGemini(clean: string, options: SpeechOptions, mine: numb
   } finally {
     if (cloudSpeechAbort === controller) cloudSpeechAbort = null;
   }
+}
+
+/** Open the Edge socket while the user is still speaking. Nothing is sent: the native side
+ *  checks consent itself and the reply text only travels once synthesis starts. */
+export function prewarmEdgeSpeech(options: SpeechOptions = {}): void {
+  if (!inTauri()) return;
+  const language = options.language === "en" ? "en" : "fa";
+  void queueNative(() => invoke("plugin:phone|edge_speech_stream", {
+    action: "prewarm", text: "", language, voice: options.voice ?? "",
+  })).catch(() => {});
 }
 
 async function speakWithEdge(clean: string, options: SpeechOptions, mine: number): Promise<void> {
@@ -355,7 +376,7 @@ async function speakWithEdge(clean: string, options: SpeechOptions, mine: number
       began = true;
       assertCurrent();
       // Keep authorization through playback so consent revocation silences buffered PCM too.
-      await waitForNativeSpeech(clean, mine, authorizedSignal, "Microsoft Edge", estimateEdgeMs(clean));
+      await waitForNativeSpeech(clean, mine, authorizedSignal, "Microsoft Edge", estimateEdgeMs(clean), options.onFirstAudio);
     });
   } catch (error) {
     if (mine !== generation) return;
@@ -406,7 +427,9 @@ async function beginEdgeSpeechStream(
   let streamError: unknown;
   let writes: Promise<void> = Promise.resolve();
   let nativeCancel: Promise<void> | null = null;
-  const buffer = new SpeechSentenceBuffer(language, options.liveDeltas ? 10 : 0);
+  // Live voice answers start speaking on the first sentence or after
+  // FIRST_CHUNK_WORDS words, whichever comes first.
+  const buffer = new SpeechSentenceBuffer(language, options.liveDeltas ? FIRST_CHUNK_WORDS : 0);
   let liveText = "";
 
   const authorization = withEdgeTtsAuthorization(controller.signal, async (signal) => {
@@ -549,7 +572,7 @@ async function beginEdgeSpeechStream(
       }));
       checkedResponse(response, "Edge TTS stream could not be finished.");
       finished = true;
-      await waitForNativeSpeech(clean, mine, authorizedSignal, "Microsoft Edge", estimateEdgeMs(clean));
+      await waitForNativeSpeech(clean, mine, authorizedSignal, "Microsoft Edge", estimateEdgeMs(clean), options.onFirstAudio);
       doneResolve();
       await authorization;
       cleanup();
@@ -574,6 +597,10 @@ export const webSpeechTTS: TextToSpeech = {
     // selected and its separate secure consent is readable and granted; otherwise replies
     // stay on-device. Gemini additionally requires the user's Gemini API key.
     if (inTauri()) {
+      // Redmi 13X release contract: Persian/device speech must never silently fall
+      // back to Android System TTS (or another provider). Require Edge → AudioTrack.
+      if (androidTauri() && options?.engine !== "edge")
+        throw new Error("Android speech requires Microsoft Edge Dilara with explicit voice consent.");
       const mine = ++generation;
       if (stopCurrent) stopCurrent();
       const previousCloud = cloudSpeechAbort;
@@ -591,6 +618,8 @@ export const webSpeechTTS: TextToSpeech = {
           await speakWithEdge(clean, options, mine);
           return;
         }
+        if (androidTauri())
+          throw new Error("Microsoft Edge Dilara voice consent is required; Android System TTS fallback is disabled.");
       }
 
       if (options?.engine === "gemini" && options.apiKey?.trim()) {
@@ -607,7 +636,7 @@ export const webSpeechTTS: TextToSpeech = {
         ? nativeSpeak(clean, { language })
         : Promise.resolve());
       if (mine !== generation) return;
-      await waitForNativeSpeech(clean, mine);
+      await waitForNativeSpeech(clean, mine, undefined, "Android", estimateMs(clean), options?.onFirstAudio);
       return;
     }
 

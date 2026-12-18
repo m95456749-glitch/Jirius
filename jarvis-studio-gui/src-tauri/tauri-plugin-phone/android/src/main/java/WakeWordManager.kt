@@ -72,8 +72,10 @@ class WakeWordManager(
     private var job: Job? = null
     @Volatile private var microphoneActive = false
     /** True only after AudioRecord has entered RECORDSTATE_RECORDING. */
+    val hasActiveJob: Boolean
+        get() = job?.isActive == true
     val isListening: Boolean
-        get() = job?.isActive == true && microphoneActive
+        get() = hasActiveJob && microphoneActive
     private val ring = PreRollRing(PRE_ROLL_SAMPLES)
     private val noise = NoiseFloor()
     /** The command being recorded after a detection (null = idle-listening). */
@@ -111,8 +113,17 @@ class WakeWordManager(
     @Volatile var lastError: String? = null
         private set
 
+    @Synchronized
     fun start(): Boolean {
-        if (job != null) return true
+        val previous = job
+        if (previous?.isActive == true) return true
+        // A successful wake deliberately exits the flow and leaves its completed Job in
+        // this object. A restart must clear that stale handle or it will claim success
+        // without reopening AudioRecord.
+        if (previous != null) {
+            job = null
+            microphoneActive = false
+        }
         lastError = null
         return try {
             require(
@@ -133,6 +144,7 @@ class WakeWordManager(
                     withContext(Dispatchers.Main) { onFailure(lastError!!) }
                     return@launch
                 }
+                var wakeDetected = false
                 try {
                     var lastFire = 0L
                     var matchingFrames = 0
@@ -187,7 +199,10 @@ class WakeWordManager(
                                 }
                             }
                         } catch (_: WakeHandoff) {
-                            withContext(Dispatchers.Main) { onDetected(1f) }
+                            // Do not start janam/STT inside the collector: first unwind mic(),
+                            // which stops and releases AudioRecord, effects, and its exclusive
+                            // MicrophoneOwnership lease in finally.
+                            wakeDetected = true
                             break // DORMANT: this manager never captures commands/re-arms itself
                         } catch (e: Exception) {
                             if (!isActive) break
@@ -205,6 +220,14 @@ class WakeWordManager(
                 } finally {
                     try { persian.close() } catch (error: Exception) {
                         android.util.Log.w(TAG, "Persian wake cleanup failed", error)
+                    }
+                }
+                if (wakeDetected && isActive) {
+                    val completedWakeJob = currentCoroutineContext()[Job]
+                    android.util.Log.i(TAG, "wake mic fully released; queueing UI handoff after manager exit")
+                    reaper.launch {
+                        completedWakeJob?.join()
+                        withContext(Dispatchers.Main) { onDetected(1f) }
                     }
                 }
             }

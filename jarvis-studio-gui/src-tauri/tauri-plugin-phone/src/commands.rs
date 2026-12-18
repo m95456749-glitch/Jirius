@@ -181,3 +181,4 @@ phone_command!(identity_verify_host_challenge(public_key: String, expected_finge
 phone_command!(identity_verify_host_envelope(public_key: String, expected_fingerprint: String, host_id: String, connection_nonce: String, counter: i64, message_type: String, task_id: String, payload_digest: String, signature: String) -> IdentityVerifyResponse, IdentityVerifyHostEnvelopeRequest);
 
 phone_command!(native_speech(action: String, id: String, language: String, audio: String) -> serde_json::Value, NativeSpeechRequest);
+phone_command!(companion(action: String, text: String, kind: String) -> serde_json::Value, CompanionRequest);

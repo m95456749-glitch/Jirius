@@ -11,4 +11,6 @@ export default defineConfig({ esbuild: { jsx: 'automatic' }, test: { include: [
   'src/brain/platform/bargeIn.test.ts',
   'src/brain/platform/webspeech.test.ts',
   'src/brain/platform/wakeword.test.ts',
+  'src/brain/conversation/companion.test.ts',
+  'src/brain/platform/nativeBarge.test.ts',
 ] } });

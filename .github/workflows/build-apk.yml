@@ -2,7 +2,7 @@ name: Build APK
 on:
   workflow_dispatch:
   push:
-    branches: ["arena/758b37b1-jirius"]
+    branches: ["arena/a463bbe1-jirius"]
     paths:
       - ".github/workflows/build-apk.yml"
       - "jarvis-studio-gui/src/**"
@@ -30,7 +30,7 @@ permissions:
 jobs:
   build:
     # Do not build another branch or the old hard-coded source revision.
-    if: github.ref == 'refs/heads/arena/758b37b1-jirius'
+    if: github.ref == 'refs/heads/arena/a463bbe1-jirius'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
@@ -130,8 +130,9 @@ jobs:
           }
           if ! build_android; then
             echo '::error::Android release build failed; final build log lines follow.'
-            # Surface R8 missing-class diagnostics even when buried before the tail.
-            grep -E 'Missing class|ERROR:|Error:' "$RUNNER_TEMP/arvo-build-report/build.log" | tail -n 30 | while IFS= read -r line; do
+            # Surface Kotlin (e: file:line:col ...) and R8 missing-class diagnostics even when
+            # buried before the tail.
+            grep -E '^e: |^w: .*error|Missing class|ERROR:|Error:|FAILED|Unresolved reference' "$RUNNER_TEMP/arvo-build-report/build.log" | tail -n 40 | while IFS= read -r line; do
               printf '::error::%s\n' "${line//%/%25}"
             done || true
             tail -n 80 "$RUNNER_TEMP/arvo-build-report/build.log"
@@ -279,13 +280,30 @@ jobs:
           delivery="$RUNNER_TEMP/nex-delivery"
           version=$(node -p "require('./jarvis-studio-gui/src-tauri/tauri.conf.json').version")
           code=$(node -p "require('./jarvis-studio-gui/src-tauri/tauri.conf.json').bundle.android.versionCode")
-          named_apk="NEX-${version}-stable-arm64.apk"
+          named_apk="NEX-${version}-${code}-stable-arm64.apk"
           cp "$delivery/NEX-arm64-release.apk" "$delivery/$named_apk"
           cmp "$delivery/NEX-arm64-release.apk" "$delivery/$named_apk"
           (cd "$delivery" && sha256sum "$named_apk" >> SHA256SUMS.txt)
+          apk="$delivery/$named_apk"
+          report="$RUNNER_TEMP/arvo-build-report"
+          {
+            printf 'NEX %s, Android versionCode %s. APK is arm64-v8a only; package com.arvo.app.\n\n' "$version" "$code"
+            printf 'Source commit: %s\n\n' "$GITHUB_SHA"
+            printf '### CI verification (inline, from this build)\n\n'
+            printf '```text\nstat -c%%s: '; stat -c%s "$apk"
+            printf 'sha256sum: '; sha256sum "$apk"
+            printf '\naapt dump badging (package / sdk / target / native-code):\n'
+            grep -E "^(package:|sdkVersion:|targetSdkVersion:|native-code:)" "$report/aapt-badging.txt"
+            printf '\nMerged manifest: '; cat "$report/manifest-check.txt"
+            printf 'zipalign -c -P 16 -v 4: PASS (verified final signed APK; %s)\n' "$(grep -F 'Verification successful' "$report/zipalign.txt" | tail -n 1)"
+            printf '\napksigner verify --verbose --print-certs (v1 + v2):\n'
+            cat "$report/signature-v1-v2.txt"
+            printf '\n'
+            printf 'The versioned APK is byte-identical to NEX-arm64-release.apk; ZIP32 contains that APK only.\n'
+          } > "$report/release-notes.md"
           gh release create "$tag" --target "$GITHUB_SHA" --prerelease --latest=false \
             --title "NEX ${version} (${code}) ARM64 — ${GITHUB_SHA:0:12}" \
-            --notes "NEX ${version}, Android versionCode ${code}. Signed with the unchanged permanent certificate; v1 and v2 cryptographically verified. Versioned APK is byte-identical to NEX-arm64-release.apk. ZIP32 contains only NEX-arm64-release.apk at its root. CRC, unzip -t and zipalign verified. Source: $GITHUB_SHA" \
+            --notes-file "$report/release-notes.md" \
             "$delivery/$named_apk" "$delivery/NEX-arm64-release.apk" "$delivery/NEX-arm64-release.zip" "$delivery/SHA256SUMS.txt" \
             "$RUNNER_TEMP/arvo-build-report/final-signature.txt" "$RUNNER_TEMP/arvo-build-report/manifest-check.txt" \
             "$RUNNER_TEMP/arvo-build-report/reported-apk-signature.txt" "$RUNNER_TEMP/arvo-build-report/signature-v1-v2.txt" "$RUNNER_TEMP/arvo-build-report/native-optimization.json" "$RUNNER_TEMP/arvo-build-report/aapt-badging.txt"

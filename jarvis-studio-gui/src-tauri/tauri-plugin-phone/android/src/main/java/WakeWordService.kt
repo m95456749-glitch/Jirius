@@ -11,6 +11,7 @@ import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
+import app.tauri.plugin.JSObject
 
 /**
  * Foreground service that owns the "Hey Nex" listener. Its whole reason to exist:
@@ -53,8 +54,9 @@ class WakeWordService : Service() {
         private const val WAKE_CHANNEL_ID = "nex_wake_entry_v1"
         private const val LIFECYCLE_PREFS = "nex_wake_lifecycle_v1"
         private const val ENABLED = "enabled"
+        private const val EDGE_TTS_CONSENT = "edgeTtsConsent"
+        private const val EDGE_TTS_CONSENT_VERSION = "edge-tts-transcript-v1"
         const val ACTION_STOP = "com.jarvis.phone.WAKEWORD_STOP"
-
         /** Set by PhonePlugin BEFORE calling [launch] — a companion (not instance)
          *  property so it can be set before the service exists at all:
          *  startForegroundService() returns immediately, while onCreate()/
@@ -120,7 +122,14 @@ class WakeWordService : Service() {
             }
         }
         val nativeHandoff: Boolean get() = instance?.handoffPending == true
-        fun consumeHandoff() { instance?.handoffPending = false; clearPendingWake() }
+        fun consumeHandoff() {
+            instance?.let {
+                it.handoffPending = false
+                clearPendingWake()
+                // The UI-nativeSpeech bridge accepted the tap-equivalent handoff.
+                it.releaseNativeSpeechPower()
+            } ?: clearPendingWake()
+        }
 
         fun pauseForSpeech() {
             instance?.let { it.speechActive = true; it.pauseForSpeechInternal() }
@@ -222,6 +231,21 @@ class WakeWordService : Service() {
         catch (_: RuntimeException) { }
     }
 
+    // Bounded (≤10 s, never renewed) CPU lease for the native wake→STT window only.
+    private val nativeSpeechWakeLock by lazy {
+        (getSystemService(Context.POWER_SERVICE) as android.os.PowerManager)
+            .newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "$packageName:wake-native-stt")
+            .apply { setReferenceCounted(false) }
+    }
+    private fun acquireNativeSpeechPower() {
+        try { if (!nativeSpeechWakeLock.isHeld) nativeSpeechWakeLock.acquire(10_000L) }
+        catch (error: RuntimeException) { android.util.Log.w(TAG, "Native STT CPU lease unavailable", error) }
+    }
+    private fun releaseNativeSpeechPower() {
+        try { if (nativeSpeechWakeLock.isHeld) nativeSpeechWakeLock.release() }
+        catch (_: RuntimeException) { }
+    }
+
     private var captureRevision = 0L
     private var captureActive = false
     private var speechActive = false
@@ -231,6 +255,7 @@ class WakeWordService : Service() {
         // Expiry is crash recovery, not permission to steal an active ASR mic.
         if (handoffPending && !MicrophoneOwnership.busy() && !speechActive) {
             captureActive = false; handoffPending = false; clearPendingWake()
+            releaseNativeSpeechPower()
             MicrophoneOwnership.endConversation(); resumeAfterSpeechInternal()
         }
         // Once accepted, only an explicit conversation close releases DORMANT.
@@ -246,6 +271,7 @@ class WakeWordService : Service() {
         } else {
             handoffPending = false
             clearPendingWake()
+            releaseNativeSpeechPower()
             resumeAfterSpeechInternal()
             released()
         }
@@ -269,7 +295,13 @@ class WakeWordService : Service() {
     }
 
     private fun recoverMicrophone() {
-        if (manager != null || pausedForSpeech || isStoppedByUser || !enabled(this)) return
+        val current = manager
+        if (current?.hasActiveJob == true || pausedForSpeech || isStoppedByUser || !enabled(this)) return
+        if (current != null) {
+            android.util.Log.w(TAG, "RECOVERY: replacing stale completed manager job")
+            current.release()
+            manager = null
+        }
         val candidate = newManager()
         if (candidate.start()) {
             manager = candidate
@@ -310,12 +342,35 @@ class WakeWordService : Service() {
     }
 
     private var acknowledgement: WakeAcknowledgement? = null
+    // Wake-word detection never starts a second recognizer from the Service. The live
+    // WebView routes the handoff through PhonePlugin.nativeSpeech after this mic is idle.
 
     override fun onCreate() {
         super.onCreate()
         instance = this
         createChannel()
         acknowledgement = WakeAcknowledgement(applicationContext, R.raw.janam)
+    }
+
+    /** Start a consent-gated, text-free Edge websocket handshake while the user speaks. */
+    private fun prewarmEdgeTtsForWake() {
+        Thread({
+            val granted = try {
+                SecureSecretStore(applicationContext).get(EDGE_TTS_CONSENT) == EDGE_TTS_CONSENT_VERSION
+            } catch (error: Exception) {
+                android.util.Log.i(TAG, "EDGE_PREWARM_SKIPPED: consent unavailable (${error.javaClass.simpleName})")
+                false
+            }
+            if (!granted) {
+                android.util.Log.i(TAG, "EDGE_PREWARM_SKIPPED: consent not granted")
+                return@Thread
+            }
+            EdgeTtsWebSocket.prewarm("fa-IR-DilaraNeural") {
+                instance === this && !isStoppedByUser && try {
+                    SecureSecretStore(applicationContext).get(EDGE_TTS_CONSENT) == EDGE_TTS_CONSENT_VERSION
+                } catch (_: Exception) { false }
+            }
+        }, "nex-edge-prewarm").apply { isDaemon = true }.start()
     }
 
     private var engineGeneration = 0
@@ -351,19 +406,30 @@ class WakeWordService : Service() {
                 // pauseForSpeechInternal releases old event locks; acquire this wake's
                 // bounded CPU lease AFTER that pause so screen-off janam can run.
                 acquireDetectionPower()
-                val announce: (Boolean) -> Unit = {
+                // Keep the CPU up briefly while JS receives wake-entry and invokes the same
+                // PhonePlugin.nativeSpeech command used by the manual mic button. That path
+                // waits for this manager's AudioRecord release before opening Activity-backed STT.
+                acquireNativeSpeechPower()
+                val announce: (Boolean) -> Unit = { janamPlayed ->
                     if (instance === this && captureActive && !isStoppedByUser) {
                         handoffPending = true
                         val seq = wakeSeq.incrementAndGet()
                         pendingWakeSeq.set(seq)
                         publishWakeEntry()
                         AssistInbox.surfaceForWake(applicationContext)
+                        // TEMPORARY FIELD DIAGNOSTICS — remove after Redmi 13X verification.
+                        if (janamPlayed) WakeDiagnostics.janamDone(applicationContext)
+                        // Janam is complete and WakeWordManager has fully unwound its mic
+                        // flow. Notify the live WebView; it takes the exact manual-mic route:
+                        // setCaptureActive waits for recorder release, then PhonePlugin.nativeSpeech
+                        // creates SpeechRecognizer from the current Activity on the main looper.
                         onDetected?.invoke()
                         releaseDetectionPower()
                     }
                 }
                 recycleHandler.postAtFrontOfQueue {
                     if (instance === this && captureActive && !isStoppedByUser) {
+                        WakeDiagnostics.wake(applicationContext)
                         val chime = acknowledgement
                         if (chime == null) announce(false)
                         else if (!chime.play(announce))
@@ -606,7 +672,12 @@ class WakeWordService : Service() {
                 super.onTaskRemoved(rootIntent)
                 return
             }
-            if (manager == null) { recoveryAttempt = 0; scheduleRecovery() }
+            if (manager?.hasActiveJob != true) {
+                manager?.release()
+                manager = null
+                recoveryAttempt = 0
+                scheduleRecovery()
+            }
         }
         super.onTaskRemoved(rootIntent)
     }
@@ -620,6 +691,7 @@ class WakeWordService : Service() {
         recycleHandler.removeCallbacks(rearmRunnable)
         try { (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).cancel(WAKE_NOTIF_ID) } catch (_: RuntimeException) { }
         releaseDetectionPower()
+        releaseNativeSpeechPower()
         acknowledgement?.release()
         acknowledgement = null
         manager?.release()

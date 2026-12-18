@@ -6,7 +6,7 @@ import { act, create } from "react-test-renderer";
 import { afterEach, expect, it, vi } from "vitest";
 const io = vi.hoisted(() => ({ starts: 0, endpoint: null, wake: null, calls: [], speak: vi.fn(), beginStream: vi.fn(async () => null) }));
 vi.mock("../../brain/platform", () => ({ ensureMicrophonePermission: async () => ({ ok: true }), closeAssist: async () => false, pollAssist: async () => ({ pressed: false }) }));
-vi.mock("../../brain/platform/webspeech", () => ({ stopTtsForCapture: async () => true, webSpeechTTS: { speak: io.speak, beginStream: io.beginStream, stop: vi.fn() } }));
+vi.mock("../../brain/platform/webspeech", () => ({ stopTtsForCapture: async () => true, prewarmEdgeSpeech: vi.fn(), webSpeechTTS: { speak: io.speak, beginStream: io.beginStream, stop: vi.fn() } }));
 vi.mock("../../brain/platform/cloudAudioConsent", () => ({
   CLOUD_AUDIO_SETTINGS_CHANGED: "consent-changed", requireCloudAudioReady: async () => "groq", requireCloudAudioConsent: async () => {},
   withCloudAudioRequest: (signal, work) => work(signal || new AbortController().signal),
