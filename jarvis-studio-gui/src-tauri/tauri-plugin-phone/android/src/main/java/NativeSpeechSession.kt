@@ -69,6 +69,7 @@ internal class NativeSpeechSession(
 
     fun state(requestId: String): JSObject = JSObject().apply {
         val mine = owner(requestId)
+        put("id", requestId)
         put("ok", mine)
         put("done", done)
         put("text", if (mine) text else "")
@@ -222,13 +223,23 @@ internal class NativeSpeechSession(
         })
         timeout = Runnable {
             if (id == mine && !done) {
-                safeToast(WakeDiagnostics.errorLabel("TIMEOUT"))
-                finish("مهلت تشخیص گفتار Android تمام شد؛ دوباره صحبت کنید.")
+                if (lastPartialText.isNotBlank()) {
+                    text = lastPartialText
+                    finish("")
+                } else {
+                    safeToast(WakeDiagnostics.errorLabel("TIMEOUT"))
+                    finish("مهلت تشخیص گفتار Android تمام شد؛ دوباره صحبت کنید.")
+                }
             }
         }
         handler.postDelayed(timeout!!, 35_000)
         if (pcm == null) {
-            silenceTimer = Runnable { if (id == mine && !done) finish("") }
+            silenceTimer = Runnable {
+                if (id == mine && !done) {
+                    if (lastPartialText.isNotBlank()) text = lastPartialText
+                    finish("")
+                }
+            }
             handler.postDelayed(silenceTimer!!, 5_000)
         }
         safeToast(WakeDiagnostics.LISTENING_LABEL)

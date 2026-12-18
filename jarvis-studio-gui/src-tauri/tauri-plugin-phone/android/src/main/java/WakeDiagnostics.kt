@@ -28,10 +28,11 @@ internal object WakeDiagnostics {
     private val main: Handler by lazy { Handler(Looper.getMainLooper()) }
     private fun show(context: Context, text: String) {
         val app = context.applicationContext ?: context
-        main.post {
+        val showToast = Runnable {
             try { Toast.makeText(app, text, Toast.LENGTH_SHORT).show() }
             catch (_: RuntimeException) { }
         }
+        if (Looper.myLooper() == Looper.getMainLooper()) showToast.run() else main.post(showToast)
     }
     fun wake(context: Context) { show(context, WAKE_LABEL) }
     fun janamDone(context: Context) { show(context, JANAM_DONE_LABEL) }

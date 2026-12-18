@@ -20,6 +20,9 @@ internal class WakeAcknowledgement(private val context: Context, resourceId: Int
         handler.removeCallbacks(watchdog)
         val callback = onFinished
         onFinished = null
+        // Completion is the sequencing barrier: silence/reset the player before the
+        // caller is allowed to create SpeechRecognizer and open the microphone.
+        silence()
         callback?.invoke(ok)
     }
     private val player: MediaPlayer? = try {

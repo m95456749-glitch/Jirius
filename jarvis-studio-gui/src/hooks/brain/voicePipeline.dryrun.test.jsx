@@ -12,7 +12,7 @@ vi.mock("../../brain/platform/cloudAudioConsent", () => ({
   withCloudAudioRequest: (signal, work) => work(signal || new AbortController().signal),
   withCloudAudioAuthorization: (_provider, signal, work) => work(signal || new AbortController().signal),
 }));
-vi.mock("../../brain/tools/httpClient", () => ({ singleAttemptFetch: async (url, init) => {
+vi.mock("../../brain/tools/httpClient", () => ({ inTauri: () => false, singleAttemptFetch: async (url, init) => {
   const body = new FormData();
   for (const [key, value] of init.body.entries()) body.append(key, value);
   io.calls.push({ url, init: { ...init, body } });

@@ -726,8 +726,30 @@ export function useVoice({
   // Set inside the wake sync effect: delivers one wake command through the same
   // sendHeard/continuation path the clip flow uses. onNativeWake reaches it by ref.
   const deliverWakeRef = useRef(null);
+  const nativeWakeResultRef = useRef(null);
   const processedWakeSeqRef = useRef(new Set());
   const nativeWakeSeqRef = useRef(0);
+
+  // Native STT completion is pushed immediately as well as retained for polling. The
+  // sequence de-duplication below makes either delivery order safe if both arrive.
+  useEffect(() => {
+    if (!inTauri()) return undefined;
+    let disposed = false;
+    let unlisten = () => {};
+    void import("@tauri-apps/api/core")
+      .then(({ addPluginListener }) => addPluginListener("phone", "native-speech-finished", (state) => {
+        if (!disposed && state?.done === true) void nativeWakeResultRef.current?.(state);
+      }))
+      .then((stop) => {
+        if (disposed) stop();
+        else unlisten = stop;
+      })
+      .catch(() => {}); // Polling remains the durable fallback if event setup fails.
+    return () => {
+      disposed = true;
+      unlisten();
+    };
+  }, []);
   useEffect(() => {
     const handleWakeAutoCommand = (event) => {
       const detail = event?.detail;
@@ -860,8 +882,8 @@ export function useVoice({
             onNativeWake: async (native) => {
               const nativeText = typeof native?.text === "string" ? native.text.trim() : "";
               const completedWithText = native?.done === true && nativeText.length > 0;
-              // A native final result owns the just-finished microphone session. A stale
-              // JS listening flag must not discard that result before it reaches chat.
+              // The completed Android recognizer owns the last microphone session. Clear
+              // stale JS flags before dispatch so neither push nor polling loses its final.
               if (completedWithText) {
                 listeningRef.current = false;
                 listenStartingRef.current = false;
@@ -880,14 +902,21 @@ export function useVoice({
                 return false; // Keep polling; native recording is already underway.
               }
               if (seq > 0 && processedWakeSeqRef.current.has(seq)) return true;
-              const raw = typeof native.text === "string" ? native.text.trim() : "";
-              const recognized = (stored.language || "fa") === "fa" ? normalizePersianTranscript(raw) : raw;
-              void import("@tauri-apps/api/core")
-                .then(({ invoke }) => invoke("plugin:phone|native_speech", {
-                  action: "cancel", id: `wake-${seq}`, language: stored.language || "fa", audio: "",
-                }))
-                .catch(() => {}); // Best-effort observer acknowledgement; never gate recognition or delivery.
+              const recognized = (stored.language || "fa") === "fa"
+                ? normalizePersianTranscript(nativeText)
+                : nativeText;
               if (seq > 0) processedWakeSeqRef.current.add(seq);
+              // Acknowledge the completed wake on Android before delivering the turn. This
+              // clears pendingNativeSpeechId/handoffPending and releases the native STT lease;
+              // if this IPC fails, retained polling remains available and can retry delivery.
+              try {
+                const { invoke } = await import("@tauri-apps/api/core");
+                await invoke("plugin:phone|native_speech", {
+                  action: "cancel", id: `wake-${seq}`, language: stored.language || "fa", audio: "",
+                });
+              } catch {
+                if (seq > 0) processedWakeSeqRef.current.delete(seq);
+              }
               if (native.error && !recognized) throw new Error(native.error);
               if (!recognized || isNoiseTranscript(recognized)) return true;
               setStatus("thinking");
@@ -916,6 +945,7 @@ export function useVoice({
             onFatal: (msg) => pushWarning(`“Hey Nex” stopped: ${msg}`),
           }
         : null;
+    nativeWakeResultRef.current = wanted?.onNativeWake || null;
     let current = true;
     if (!wanted) {
       syncWakeWord(null);

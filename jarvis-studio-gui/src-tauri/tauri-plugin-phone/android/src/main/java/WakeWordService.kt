@@ -423,6 +423,9 @@ class WakeWordService : Service() {
                         // JS/Tauri events below are observers only and are never prerequisites.
                         android.os.Handler(android.os.Looper.getMainLooper()).post {
                             if (instance === this && captureActive && !isStoppedByUser) {
+                                // Defensive barrier even for watchdog/error completion: silence
+                                // and reset the MediaPlayer before SpeechRecognizer is created.
+                                acknowledgement?.silence()
                                 // TEMPORARY FIELD DIAGNOSTICS — remove after Redmi 13X verification.
                                 if (janamPlayed) WakeDiagnostics.janamDone(applicationContext)
                                 WakeDiagnostics.activityRequest(applicationContext)

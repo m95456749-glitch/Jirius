@@ -163,8 +163,13 @@ test('janam completion starts native STT directly on main before any JS observer
   assert.match(micCleanup, /rec\.release\(\)[\s\S]*MicrophoneOwnership\.release\(ownership\)/);
   assert.ok(handoff.indexOf('completedWakeJob?.join()') > handoff.indexOf('persian.close()'));
   assert.ok(handoff.indexOf('onDetected(1f)') > handoff.indexOf('completedWakeJob?.join()'));
+  assert.ok(announce.indexOf('acknowledgement?.silence()') < announce.indexOf('WakeDiagnostics.janamDone(applicationContext)'));
   assert.ok(announce.indexOf('WakeDiagnostics.janamDone(applicationContext)') < announce.indexOf('PhonePlugin.startNativeSpeechDirect(currentActivity)'));
   assert.ok(announce.indexOf('WakeDiagnostics.activityRequest(applicationContext)') < announce.indexOf('val currentActivity'));
+  const acknowledgement = readFileSync(java + 'WakeAcknowledgement.kt', 'utf8');
+  assert.match(acknowledgement, /silence\(\)[\s\S]*callback\?\.invoke\(ok\)/);
+  const diagnostics = readFileSync(java + 'WakeDiagnostics.kt', 'utf8');
+  assert.match(diagnostics, /Looper\.myLooper\(\) == Looper\.getMainLooper\(\)\) showToast\.run\(\) else main\.post\(showToast\)/);
   assert.match(announce, /PhonePlugin\.currentActivity/);
   const directIndex = announce.indexOf('PhonePlugin.startNativeSpeechDirect(currentActivity)');
   assert.ok(directIndex >= 0 && directIndex < announce.indexOf('onDetected?.invoke()'));
@@ -178,8 +183,9 @@ test('janam completion starts native STT directly on main before any JS observer
   assert.match(initializer, /cloudAudioConsentAndroid/);
   assert.match(initializer, /RECORD_AUDIO/);
   assert.match(initializer, /nativeSpeech\.start\(requestId, language, pcm\)/);
-  assert.match(starter, /startNativeSpeechSession\(id, "fa", null\)/);
+  assert.match(starter, /check\(wakeSpeechAudioFocus\.acquire\s*\{[\s\S]*?startNativeSpeechSession\(id, "fa", null\)/);
   assert.match(phone, /startNativeSpeechSession\(args\.id, args\.language, pcm\)/);
+  assert.match(phone, /wakeSpeechAudioFocus\.release\(\)[\s\S]*trigger\("native-speech-finished", state\)/);
   assert.match(starter, /pendingNativeSpeechId = id/);
 
   const poll = phone.slice(phone.indexOf('fun pollWakeWord(invoke: Invoke)'), phone.indexOf('// ── Cross-app floating STOP'));
@@ -196,6 +202,10 @@ test('janam completion starts native STT directly on main before any JS observer
   const observer = voice.slice(voice.indexOf('onNativeWake: async'), voice.indexOf('vertexSaJson: saJson', voice.indexOf('onNativeWake: async')));
   assert.match(observer, /native\.done !== true/);
   assert.match(observer, /deliverWakeRef\.current\?/);
+  assert.match(voice, /addPluginListener\("phone", "native-speech-finished"/);
+  assert.match(voice, /nativeWakeResultRef\.current\?\.\(state\)/);
+  assert.match(phone, /trigger\("native-speech-finished", state\)/);
+  assert.match(speech, /put\("id", requestId\)/);
   assert.doesNotMatch(observer, /startContinuousVoice|nativeSpeech.*action:\s*"start"/);
   assert.doesNotMatch(service, /SpeechRecognizer\.(?:createSpeechRecognizer|isRecognitionAvailable)/);
 });
