@@ -21,6 +21,8 @@ internal object WakeDiagnostics {
     const val LISTENING_LABEL = "[NEX: LISTENING]"
     const val HEARD_LABEL = "[NEX: HEARD]"
     const val SPEECH_BEGINNING_LABEL = "[NEX: SPEECH_BEGINNING]"
+    const val END_SPEECH_LABEL = "[NEX: END_SPEECH]"
+    const val CANCEL_LABEL = "[NEX: CANCEL]"
     fun errorLabel(code: Int): String = "[NEX: ERR_$code]"
     fun errorLabel(reason: String): String = "[NEX: ERR_$reason]"
     private val main: Handler by lazy { Handler(Looper.getMainLooper()) }
@@ -39,6 +41,8 @@ internal object WakeDiagnostics {
     fun listening(context: Context) { show(context, LISTENING_LABEL) }
     fun micOpen(context: Context) { show(context, MIC_OPEN_LABEL) }
     fun speechBeginning(context: Context) { show(context, SPEECH_BEGINNING_LABEL) }
+    fun endSpeech(context: Context) { show(context, END_SPEECH_LABEL) }
+    fun cancel(context: Context) { show(context, CANCEL_LABEL) }
     fun error(context: Context, code: Int) { show(context, errorLabel(code)) }
     fun error(context: Context, reason: String) { show(context, errorLabel(reason)) }
 }

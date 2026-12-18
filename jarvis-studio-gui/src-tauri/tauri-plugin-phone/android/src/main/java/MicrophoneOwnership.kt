@@ -6,13 +6,27 @@ internal object MicrophoneOwnership {
     class Lease internal constructor(val owner: String)
     private var lease: Lease? = null
     private var conversation = false
+    @Volatile private var nativeSttActive = false
     @Synchronized fun beginConversation() { conversation = true }
     @Synchronized fun endConversation() { conversation = false }
     @Synchronized fun acquireWake(): Lease? =
-        if (conversation || lease != null) null else Lease("wake").also { lease = it }
+        if (conversation || nativeSttActive || lease != null) null else Lease("wake").also { lease = it }
     @Synchronized fun acquireNative(): Lease? =
-        if (lease != null) null else Lease("native").also { lease = it }
-    @Synchronized fun release(token: Lease?) { if (token != null && lease === token) lease = null }
+        if (nativeSttActive || lease != null) null else Lease("native").also {
+            lease = it
+            nativeSttActive = true
+        }
+    /** Only NativeSpeechSession clears this lockout when its recognizer turn terminates. */
+    @Synchronized fun finishNativeStt(token: Lease?) {
+        if (token != null && token.owner == "native" && lease === token) {
+            nativeSttActive = false
+            lease = null
+        }
+    }
+    @Synchronized fun isNativeSttActive() = nativeSttActive
+    @Synchronized fun release(token: Lease?) {
+        if (token != null && token.owner != "native" && lease === token) lease = null
+    }
     @Synchronized fun busy() = lease != null
     @Synchronized fun dormant() = conversation
 }

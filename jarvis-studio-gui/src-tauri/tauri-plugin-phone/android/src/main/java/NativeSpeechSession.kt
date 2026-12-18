@@ -135,6 +135,8 @@ internal class NativeSpeechSession(
             override fun onRmsChanged(rmsdB: Float) {}
             override fun onBufferReceived(buffer: ByteArray?) {}
             override fun onEndOfSpeech() {
+                android.util.Log.i(TAG, "NEX: END_SPEECH")
+                WakeDiagnostics.endSpeech(context)
                 // Vendor final results are still authoritative; do not wait another
                 // 5 seconds after an endpoint before forwarding the final text.
             }
@@ -209,6 +211,7 @@ internal class NativeSpeechSession(
         timeout?.let(handler::removeCallbacks); timeout = null
         silenceTimer?.let(handler::removeCallbacks); silenceTimer = null
         val old = recognizer; recognizer = null
+        if (old != null) WakeDiagnostics.cancel(context)
         try { old?.cancel() } catch (_: Exception) {}
         try { old?.destroy() } catch (_: Exception) {}
         pipe?.forEach { try { it.close() } catch (_: Exception) {} }; pipe = null
@@ -227,7 +230,7 @@ internal class NativeSpeechSession(
     }
 
     fun stop(requestId: String) { if (owner(requestId) && !done) recognizer?.stopListening() }
-    fun cancel(requestId: String) { if (owner(requestId)) { finish(""); text = ""; preview = "" } }
+    fun cancel(requestId: String) { if (owner(requestId)) { if (recognizer == null) WakeDiagnostics.cancel(context); finish(""); text = ""; preview = "" } }
     fun destroy() { finish(""); id = ""; text = ""; preview = "" }
     private fun finish(message: String) {
         val wasDone = done
@@ -241,9 +244,10 @@ internal class NativeSpeechSession(
         timeout?.let(handler::removeCallbacks); timeout = null
         silenceTimer?.let(handler::removeCallbacks); silenceTimer = null
         val old = recognizer; recognizer = null
+        if (old != null) WakeDiagnostics.cancel(context)
         try { old?.cancel() } catch (_: Exception) {}
         try { old?.destroy() } catch (_: Exception) {}
         pipe?.forEach { try { it.close() } catch (_: Exception) {} }; pipe = null
-        MicrophoneOwnership.release(ownership); ownership = null
+        MicrophoneOwnership.finishNativeStt(ownership); ownership = null
     }
 }

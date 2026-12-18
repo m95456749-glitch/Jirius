@@ -2,9 +2,9 @@ package com.jarvis.phone
 
 /** Shared hard bounds independent of vendor recognizer behavior. */
 internal object NativeSpeechPolicy {
-    const val COMPLETE_SILENCE_MS = 600L
-    const val POSSIBLY_COMPLETE_SILENCE_MS = 600L
-    const val MINIMUM_INPUT_MS = 1200L
+    const val COMPLETE_SILENCE_MS = 1200L
+    const val POSSIBLY_COMPLETE_SILENCE_MS = 1200L
+    const val MINIMUM_INPUT_MS = 1500L
     fun locale(language: String) = if (language == "en") "en-US" else "fa-IR"
     fun validateId(id: String) { require(id.isNotBlank() && id.length <= 100) }
     fun validatePcm(pcm: ByteArray, sdk: Int) {

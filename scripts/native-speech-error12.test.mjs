@@ -53,6 +53,6 @@ test('janam starts the native Activity recognizer directly, with JS limited to p
   assert.doesNotMatch(service, /SpeechRecognizer\.(?:createSpeechRecognizer|isRecognitionAvailable)/);
   assert.match(session, /WakeDiagnostics\.listening\(context\)[\s\S]*engine\.startListening\(intent\)/);
   assert.match(session, /EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, NativeSpeechPolicy\.COMPLETE_SILENCE_MS/);
-  assert.match(readFileSync(`${java}NativeSpeechPolicy.kt`, 'utf8'), /COMPLETE_SILENCE_MS = 600L/);
+  assert.match(readFileSync(`${java}NativeSpeechPolicy.kt`, 'utf8'), /COMPLETE_SILENCE_MS = 1200L/);
   assert.match(service, /WakeDiagnostics\.janamDone\(applicationContext\)/);
 });

@@ -17,13 +17,13 @@ class MicrophoneOwnershipTest {
             MicrophoneOwnership.release(wake)
             val native = MicrophoneOwnership.acquireNative()!!
             try { assertNull(MicrophoneOwnership.acquireWake()) }
-            finally { MicrophoneOwnership.release(native) }
+            finally { MicrophoneOwnership.finishNativeStt(native) }
         } finally { MicrophoneOwnership.release(wake); MicrophoneOwnership.endConversation() }
     }
     @Test fun nativeCompletionDoesNotRearmDuringModelOrDilara() {
         MicrophoneOwnership.beginConversation()
         val native = MicrophoneOwnership.acquireNative()!!
-        MicrophoneOwnership.release(native)
+        MicrophoneOwnership.finishNativeStt(native)
         try { repeat(1000) { assertNull(MicrophoneOwnership.acquireWake()) } }
         finally { MicrophoneOwnership.endConversation() }
         val wake = MicrophoneOwnership.acquireWake()!!
@@ -31,20 +31,20 @@ class MicrophoneOwnershipTest {
     }
     @Test fun staleCallbackCannotUnlockNewOwner() {
         val old = MicrophoneOwnership.acquireNative()!!
-        MicrophoneOwnership.release(old)
+        MicrophoneOwnership.finishNativeStt(old)
         val current = MicrophoneOwnership.acquireNative()!!
         try {
-            MicrophoneOwnership.release(old)
+            MicrophoneOwnership.finishNativeStt(old)
             assertTrue(MicrophoneOwnership.busy())
             assertNull(MicrophoneOwnership.acquireNative())
-        } finally { MicrophoneOwnership.release(current) }
+        } finally { MicrophoneOwnership.finishNativeStt(current) }
     }
     @Test fun closingConversationDoesNotStealActiveNativeMic() {
         MicrophoneOwnership.beginConversation()
         val native = MicrophoneOwnership.acquireNative()!!
         MicrophoneOwnership.endConversation()
         try { assertNull(MicrophoneOwnership.acquireWake()) }
-        finally { MicrophoneOwnership.release(native) }
+        finally { MicrophoneOwnership.finishNativeStt(native) }
     }
     @Test fun simultaneousClaimersNeverOverlapOrDeadlock() {
         val executor = Executors.newFixedThreadPool(8)
@@ -62,7 +62,7 @@ class MicrophoneOwnershipTest {
                                 max.updateAndGet { previous -> maxOf(previous, count) }
                                 Thread.yield()
                                 owners.decrementAndGet()
-                                MicrophoneOwnership.release(token)
+                                MicrophoneOwnership.finishNativeStt(token)
                             }
                         }
                     } finally { latch.countDown() }
