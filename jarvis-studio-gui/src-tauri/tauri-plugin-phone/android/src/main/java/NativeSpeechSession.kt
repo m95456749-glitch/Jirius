@@ -30,6 +30,8 @@ internal class NativeSpeechSession(
     private val handler = Handler(Looper.getMainLooper())
     private var ownership: MicrophoneOwnership.Lease? = null
     private var silenceTimer: Runnable? = null
+    private var postSpeechWatchdog: Runnable? = null
+    private var lastPartialText = ""
     private var recognizer: SpeechRecognizer? = null
     private var pipe: Array<ParcelFileDescriptor>? = null
     private var id = ""
@@ -94,7 +96,7 @@ internal class NativeSpeechSession(
         NativeSpeechPolicy.validateId(requestId)
         if (!done) throw IllegalStateException("تشخیص گفتار دیگری در حال اجراست.")
         dispose()
-        id = requestId; clientId = requestId; text = ""; preview = ""; error = ""; done = false; heardSpeech = false; micReady = false
+        id = requestId; clientId = requestId; text = ""; preview = ""; lastPartialText = ""; error = ""; done = false; heardSpeech = false; micReady = false
         this.language = language
         languageUnavailableRetryUsed = false
         try {
@@ -151,6 +153,15 @@ internal class NativeSpeechSession(
                 android.util.Log.i(TAG, "STT_BEGINNING_OF_SPEECH seq=$mine")
                 safeToast(WakeDiagnostics.SPEECH_BEGINNING_LABEL)
                 silenceTimer?.let(handler::removeCallbacks)
+                postSpeechWatchdog?.let(handler::removeCallbacks)
+                postSpeechWatchdog = Runnable {
+                    if (current()) {
+                        android.util.Log.w(TAG, "STT_POST_SPEECH_WATCHDOG: requesting final results seq=$mine")
+                        try { recognizer?.stopListening() }
+                        catch (e: RuntimeException) { android.util.Log.w(TAG, "STT watchdog stopListening failed: ${e.message}") }
+                    }
+                }
+                handler.postDelayed(postSpeechWatchdog!!, 3_500)
             }
             override fun onRmsChanged(rmsdB: Float) {}
             override fun onBufferReceived(buffer: ByteArray?) {}
@@ -162,44 +173,50 @@ internal class NativeSpeechSession(
             }
             override fun onEvent(eventType: Int, params: Bundle?) {}
             override fun onError(code: Int) {
-                android.util.Log.w(
-                    TAG,
-                    "STT_ERROR: $code languageRetry=$languageUnavailableRetryUsed heard=$heardSpeech",
-                )
-                safeToast(WakeDiagnostics.errorLabel(code))
-                // Some vendors report empty input early. Preserve the five-second
-                // idle window instead of immediately rearming the wake microphone.
-                if (current() && pcm == null && !heardSpeech &&
-                    (code == SpeechRecognizer.ERROR_NO_MATCH || code == SpeechRecognizer.ERROR_SPEECH_TIMEOUT)) return
-                if (current() && code == SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE && !languageUnavailableRetryUsed) {
-                    // Error 12 can be a stale/provider-cached offline configuration. Recreate
-                    // the recognizer and intent once with no offline preference at all; don't
-                    // surface a fatal UI error while the zero-touch handoff is still recoverable.
+                postSpeechWatchdog?.let(handler::removeCallbacks); postSpeechWatchdog = null
+                val errorName = when (code) {
+                    SpeechRecognizer.ERROR_NO_MATCH -> "NO_MATCH"
+                    SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "SPEECH_TIMEOUT"
+                    SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "NETWORK"
+                    SpeechRecognizer.ERROR_AUDIO -> "AUDIO"
+                    SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE -> "LANG_UNAVAILABLE"
+                    SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "PERMISSION"
+                    else -> "STT_ERROR"
+                }
+                android.util.Log.w(TAG, "STT_ERROR: $code ($errorName) languageRetry=$languageUnavailableRetryUsed heard=$heardSpeech")
+                if (!current()) return
+                if (code == SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE && !languageUnavailableRetryUsed) {
                     languageUnavailableRetryUsed = true
                     android.util.Log.w(TAG, "STT_LANGUAGE_UNAVAILABLE: 12; restarting cleanly without offline restriction")
                     retryWithoutOfflinePreference(mine, pcm)
                     return
                 }
-                if (current()) {
-                    safeToast(WakeDiagnostics.errorLabel(code))
-                    finish(if (code == SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE) "" else when (code) {
-                        SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> ""
-                        SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "مجوز میکروفون Android داده نشده است."
-                        SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "موتور Android به شبکه دسترسی ندارد؛ اتصال را بررسی کنید."
-                        else -> "تشخیص گفتار Android ناموفق بود (کد $code). موتور تشخیص گفتار را بررسی کنید."
-                    })
+                if (lastPartialText.isNotBlank()) {
+                    text = lastPartialText
+                    safeToast("[NEX: HEARD] $text")
+                    finish("")
+                    return
                 }
+                safeToast("[NEX: ERR_$code ($errorName)]")
+                finish(errorName)
             }
             override fun onResults(results: Bundle?) {
                 if (!current()) return
+                postSpeechWatchdog?.let(handler::removeCallbacks); postSpeechWatchdog = null
                 text = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
-                if (text.isNotBlank()) safeToast(WakeDiagnostics.HEARD_LABEL)
+                    .ifBlank { lastPartialText }
+                if (text.isNotBlank()) safeToast("[NEX: HEARD] $text")
                 finish("")
             }
             override fun onPartialResults(results: Bundle?) {
                 if (!current()) return
                 preview = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
-                if (preview.isNotBlank()) { heardSpeech = true; silenceTimer?.let(handler::removeCallbacks) }
+                if (preview.isNotBlank()) {
+                    lastPartialText = preview
+                    heardSpeech = true
+                    silenceTimer?.let(handler::removeCallbacks)
+                    safeToast("[NEX: PARTIAL] $lastPartialText")
+                }
                 partial(state(if (clientId.isNotEmpty()) clientId else mine))
             }
         })
@@ -230,12 +247,13 @@ internal class NativeSpeechSession(
     private fun retryWithoutOfflinePreference(mine: String, pcm: ByteArray?) {
         timeout?.let(handler::removeCallbacks); timeout = null
         silenceTimer?.let(handler::removeCallbacks); silenceTimer = null
+        postSpeechWatchdog?.let(handler::removeCallbacks); postSpeechWatchdog = null
         val old = recognizer; recognizer = null
         if (old != null) safeToast(WakeDiagnostics.CANCEL_LABEL)
         try { old?.cancel() } catch (_: Exception) {}
         try { old?.destroy() } catch (_: Exception) {}
         pipe?.forEach { try { it.close() } catch (_: Exception) {} }; pipe = null
-        text = ""; preview = ""; error = ""; heardSpeech = false; micReady = false
+        text = ""; preview = ""; lastPartialText = ""; error = ""; heardSpeech = false; micReady = false
         try {
             if (ownership == null) {
                 ownership = MicrophoneOwnership.acquireNative()
@@ -263,6 +281,7 @@ internal class NativeSpeechSession(
     private fun dispose() {
         timeout?.let(handler::removeCallbacks); timeout = null
         silenceTimer?.let(handler::removeCallbacks); silenceTimer = null
+        postSpeechWatchdog?.let(handler::removeCallbacks); postSpeechWatchdog = null
         val old = recognizer; recognizer = null
         if (old != null) safeToast(WakeDiagnostics.CANCEL_LABEL)
         try { old?.cancel() } catch (_: Exception) {}
