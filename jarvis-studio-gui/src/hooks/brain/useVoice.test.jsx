@@ -37,6 +37,9 @@ vi.mock("../../brain/platform/wakeword", () => ({
     wake = opts;
   },
 }));
+vi.mock("../../brain/platform/voiceCaptureLease", () => ({
+  setVoiceCaptureLease: vi.fn(async () => {}),
+}));
 vi.mock("./storage", () => ({ saveStored: vi.fn() }));
 vi.mock("../../brain/platform/voskOffline", () => ({
   transcribeVoskOffline: vi.fn(async () => "سلام"),
@@ -76,6 +79,7 @@ vi.mock("../../brain/platform/nativeSpeech", () => ({
 
 const { ensureMicrophonePermission } = await import("../../brain/platform");
 const { transcribe } = await import("../../brain/platform/stt");
+const { setVoiceCaptureLease } = await import("../../brain/platform/voiceCaptureLease");
 const { transcribeVoskOffline, releaseVoskOffline } = await import("../../brain/platform/voskOffline");
 const { webSpeechTTS, stopTtsForCapture, prewarmEdgeSpeech } = await import("../../brain/platform/webspeech");
 const { useVoice } = await import("./useVoice");
@@ -93,6 +97,7 @@ function App(input) {
 }
 
 beforeEach(async () => {
+  vi.mocked(setVoiceCaptureLease).mockReset().mockResolvedValue(undefined);
   vi.stubGlobal("window", new EventTarget());
   vi.stubGlobal("document", new EventTarget()); // never "visible": no assistant polling
   Object.assign(mic, { done: null, noSpeechMs: undefined, starts: 0, stops: 0, native: false, cancelled: false, onInterrupted: null });
@@ -678,4 +683,24 @@ it("forwards native wake final text without requiring a selected JS STT recorder
   expect(mic.starts).toBe(0);
   expect(transcribe).not.toHaveBeenCalled();
   expect(props.sendMessage).toHaveBeenCalledWith("سلام رفیق");
+});
+
+it("dispatches a completed native transcript before awaiting the follow-up capture lease", async () => {
+  Object.defineProperty(document, "visibilityState", { configurable: true, value: "visible" });
+  let resolveLease;
+  vi.mocked(setVoiceCaptureLease).mockImplementationOnce(() => new Promise((resolve) => { resolveLease = resolve; }));
+  let delivery;
+  await act(async () => {
+    delivery = wake.onNativeWake({
+      seq: 12, ok: true, done: true, text: "سلام نکس", partial: "سلام نکس", error: "", listening: false,
+    });
+    await Promise.resolve();
+  });
+  expect(props.sendMessage).toHaveBeenCalledWith("سلام نکس");
+  expect(mic.starts).toBe(0);
+  await act(async () => {
+    resolveLease();
+    await delivery;
+  });
+  expect(mic.starts).toBe(1);
 });

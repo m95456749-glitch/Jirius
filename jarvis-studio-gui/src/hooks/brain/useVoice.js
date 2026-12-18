@@ -801,13 +801,34 @@ export function useVoice({
         bargeAvailableRef.current = true;
         setContinuousVoice(true);
       }
+      // Taking the foreground capture lease is needed for the NEXT listening window,
+      // not for delivering the transcript we already have. Start it in parallel so a
+      // delayed native-service acknowledgement can never hold up the AI/TTS turn.
+      const captureLease = foreground
+        ? setVoiceCaptureLease(true).then(() => true, (error) => {
+            pushWarning("میکروفون مکالمه آماده نشد؛ پاسخ همین فرمان ادامه پیدا می‌کند: " + (error?.message || error));
+            return false;
+          })
+        : Promise.resolve(false);
       try {
-        if (foreground) await setVoiceCaptureLease(true);
-        if (generation !== listenGenerationRef.current) return;
+        if (generation !== listenGenerationRef.current) {
+          if (foreground) void captureLease.then((ready) => ready && setVoiceCaptureLease(false)).catch(() => {});
+          return;
+        }
         try {
           await wakeHandlersRef.current?.sendHeard(text, heard, true);
         } catch (error) {
           if (!bargePendingRef.current) throw error;
+        }
+        const captureReady = await captureLease;
+        if (foreground && !captureReady) {
+          continuousRef.current = false;
+          setContinuousVoice(false);
+          return;
+        }
+        if (!continuousRef.current || generation !== listenGenerationRef.current) {
+          if (foreground && captureReady) void setVoiceCaptureLease(false).catch(() => {});
+          return;
         }
         const pending = bargePendingRef.current;
         if (pending) {
@@ -824,6 +845,7 @@ export function useVoice({
       } catch (error) {
         continuousRef.current = false;
         setContinuousVoice(false);
+        if (foreground) void captureLease.then((ready) => ready && setVoiceCaptureLease(false)).catch(() => {});
         pushWarning("مکالمهٔ بیدارباش متوقف شد: " + (error?.message || error));
       }
     };
