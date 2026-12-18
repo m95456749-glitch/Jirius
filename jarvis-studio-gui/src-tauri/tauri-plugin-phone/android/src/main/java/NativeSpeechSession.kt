@@ -8,6 +8,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.ParcelFileDescriptor
+import android.widget.Toast
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
@@ -44,6 +45,25 @@ internal class NativeSpeechSession(
     private var done = true
     private var timeout: Runnable? = null
     private var languageUnavailableRetryUsed = false
+
+    /** Best-effort diagnostic toast: harmless with Android's throwing JVM stubs, but
+     * always dispatched to the UI thread on-device. Toast APIs may fail at any stage. */
+    private fun safeToast(message: String) {
+        try {
+            val appContext = try { context.applicationContext ?: context }
+            catch (_: Throwable) { context }
+            val showToast = Runnable {
+                try {
+                    try { Toast.makeText(appContext, message, Toast.LENGTH_SHORT).show() }
+                    catch (_: Throwable) { /* Android widget stubs can throw or return null. */ }
+                } catch (_: Throwable) { /* Diagnostics must never break recognition. */ }
+            }
+            try {
+                if (Looper.myLooper() == Looper.getMainLooper()) showToast.run()
+                else handler.post { try { showToast.run() } catch (_: Throwable) {} }
+            } catch (_: Throwable) { /* Headless JVM may not provide a usable Looper. */ }
+        } catch (_: Throwable) { /* Toasts are strictly non-critical. */ }
+    }
 
     fun state(requestId: String): JSObject = JSObject().apply {
         val mine = owner(requestId)
@@ -88,7 +108,7 @@ internal class NativeSpeechSession(
             beginRecognizer(requestId, pcm)
         } catch (e: Exception) {
             android.util.Log.w(TAG, "STT_START_FAILED: ${e.message}")
-            WakeDiagnostics.error(context, "START")
+            safeToast(WakeDiagnostics.errorLabel("START"))
             finish(e.message ?: "موتور Android در دسترس نیست.")
         }
     }
@@ -120,7 +140,7 @@ internal class NativeSpeechSession(
                 if (!current()) return
                 micReady = true
                 android.util.Log.i(TAG, "STT_MIC_OPEN seq=$mine")
-                WakeDiagnostics.micOpen(context)
+                safeToast(WakeDiagnostics.MIC_OPEN_LABEL)
                 val readyState = state(if (clientId.isNotEmpty()) clientId else mine)
                 onReady(readyState)
                 partial(readyState)
@@ -129,14 +149,14 @@ internal class NativeSpeechSession(
                 if (!current()) return
                 heardSpeech = true
                 android.util.Log.i(TAG, "STT_BEGINNING_OF_SPEECH seq=$mine")
-                WakeDiagnostics.speechBeginning(context)
+                safeToast(WakeDiagnostics.SPEECH_BEGINNING_LABEL)
                 silenceTimer?.let(handler::removeCallbacks)
             }
             override fun onRmsChanged(rmsdB: Float) {}
             override fun onBufferReceived(buffer: ByteArray?) {}
             override fun onEndOfSpeech() {
                 android.util.Log.i(TAG, "NEX: END_SPEECH")
-                WakeDiagnostics.endSpeech(context)
+                safeToast(WakeDiagnostics.END_SPEECH_LABEL)
                 // Vendor final results are still authoritative; do not wait another
                 // 5 seconds after an endpoint before forwarding the final text.
             }
@@ -146,7 +166,7 @@ internal class NativeSpeechSession(
                     TAG,
                     "STT_ERROR: $code languageRetry=$languageUnavailableRetryUsed heard=$heardSpeech",
                 )
-                WakeDiagnostics.error(context, code)
+                safeToast(WakeDiagnostics.errorLabel(code))
                 // Some vendors report empty input early. Preserve the five-second
                 // idle window instead of immediately rearming the wake microphone.
                 if (current() && pcm == null && !heardSpeech &&
@@ -161,7 +181,7 @@ internal class NativeSpeechSession(
                     return
                 }
                 if (current()) {
-                    WakeDiagnostics.error(context, code)
+                    safeToast(WakeDiagnostics.errorLabel(code))
                     finish(if (code == SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE) "" else when (code) {
                         SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> ""
                         SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "مجوز میکروفون Android داده نشده است."
@@ -173,7 +193,7 @@ internal class NativeSpeechSession(
             override fun onResults(results: Bundle?) {
                 if (!current()) return
                 text = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
-                if (text.isNotBlank()) WakeDiagnostics.heard(context)
+                if (text.isNotBlank()) safeToast(WakeDiagnostics.HEARD_LABEL)
                 finish("")
             }
             override fun onPartialResults(results: Bundle?) {
@@ -185,7 +205,7 @@ internal class NativeSpeechSession(
         })
         timeout = Runnable {
             if (id == mine && !done) {
-                WakeDiagnostics.error(context, "TIMEOUT")
+                safeToast(WakeDiagnostics.errorLabel("TIMEOUT"))
                 finish("مهلت تشخیص گفتار Android تمام شد؛ دوباره صحبت کنید.")
             }
         }
@@ -194,7 +214,7 @@ internal class NativeSpeechSession(
             silenceTimer = Runnable { if (id == mine && !done) finish("") }
             handler.postDelayed(silenceTimer!!, 5_000)
         }
-        WakeDiagnostics.listening(context)
+        safeToast(WakeDiagnostics.LISTENING_LABEL)
         android.util.Log.i(TAG, "STT_LISTENING language=${NativeSpeechPolicy.locale(language)} mode=standard")
         engine.startListening(intent)
         if (pcm != null) {
@@ -211,7 +231,7 @@ internal class NativeSpeechSession(
         timeout?.let(handler::removeCallbacks); timeout = null
         silenceTimer?.let(handler::removeCallbacks); silenceTimer = null
         val old = recognizer; recognizer = null
-        if (old != null) WakeDiagnostics.cancel(context)
+        if (old != null) safeToast(WakeDiagnostics.CANCEL_LABEL)
         try { old?.cancel() } catch (_: Exception) {}
         try { old?.destroy() } catch (_: Exception) {}
         pipe?.forEach { try { it.close() } catch (_: Exception) {} }; pipe = null
@@ -224,13 +244,13 @@ internal class NativeSpeechSession(
             beginRecognizer(mine, pcm)
         } catch (e: Exception) {
             android.util.Log.w(TAG, "STT_LANGUAGE_RETRY_FAILED: ${e.message}")
-            WakeDiagnostics.error(context, "LANGUAGE_RETRY")
+            safeToast(WakeDiagnostics.errorLabel("LANGUAGE_RETRY"))
             finish(e.message ?: "موتور Android در دسترس نیست.")
         }
     }
 
     fun stop(requestId: String) { if (owner(requestId) && !done) recognizer?.stopListening() }
-    fun cancel(requestId: String) { if (owner(requestId)) { if (recognizer == null) WakeDiagnostics.cancel(context); finish(""); text = ""; preview = "" } }
+    fun cancel(requestId: String) { if (owner(requestId)) { if (recognizer == null) safeToast(WakeDiagnostics.CANCEL_LABEL); finish(""); text = ""; preview = "" } }
     fun destroy() { finish(""); id = ""; text = ""; preview = "" }
     private fun finish(message: String) {
         val wasDone = done
@@ -244,7 +264,7 @@ internal class NativeSpeechSession(
         timeout?.let(handler::removeCallbacks); timeout = null
         silenceTimer?.let(handler::removeCallbacks); silenceTimer = null
         val old = recognizer; recognizer = null
-        if (old != null) WakeDiagnostics.cancel(context)
+        if (old != null) safeToast(WakeDiagnostics.CANCEL_LABEL)
         try { old?.cancel() } catch (_: Exception) {}
         try { old?.destroy() } catch (_: Exception) {}
         pipe?.forEach { try { it.close() } catch (_: Exception) {} }; pipe = null

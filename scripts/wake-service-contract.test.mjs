@@ -186,8 +186,8 @@ test('janam completion starts native STT directly on main before any JS observer
   assert.match(poll, /res\.put\("nativeSpeech"/);
   assert.match(poll, /put\("seq", seq\)/);
   const speech = readFileSync(java + 'NativeSpeechSession.kt', 'utf8');
-  assert.match(speech, /WakeDiagnostics\.listening\(context\)[\s\S]*engine\.startListening\(intent\)/);
-  assert.match(speech, /WakeDiagnostics\.micOpen\(context\)/);
+  assert.match(speech, /safeToast\(WakeDiagnostics\.LISTENING_LABEL\)[\s\S]*engine\.startListening\(intent\)/);
+  assert.match(speech, /safeToast\(WakeDiagnostics\.MIC_OPEN_LABEL\)/);
   assert.match(speech, /if \(Looper\.myLooper\(\) != Looper\.getMainLooper\(\)\)/);
   assert.match(speech, /MicrophoneOwnership\.acquireNative\(\)/);
   assert.match(service, /fun nativeSpeechStarted\(\)[\s\S]*?releaseNativeSpeechPower\(\)/);
@@ -219,10 +219,10 @@ test('manual-path STT starts on main, reports mic-open and retains native endpoi
   assert.doesNotMatch(speech, /EXTRA_PREFER_OFFLINE/);
   assert.match(speech, /beginRecognizer\(requestId, pcm\)/);
   assert.match(speech, /LANGUAGE_MODEL_FREE_FORM/);
-  assert.match(speech, /WakeDiagnostics\.micOpen\(context\)/);
+  assert.match(speech, /safeToast\(WakeDiagnostics\.MIC_OPEN_LABEL\)/);
   assert.match(speech, /ERROR_LANGUAGE_UNAVAILABLE/);
   assert.match(speech, /retryWithoutOfflinePreference\(mine, pcm\)/);
-  assert.match(speech, /WakeDiagnostics\.error\(context, code\)/);
+  assert.match(speech, /safeToast\(WakeDiagnostics\.errorLabel\(code\)\)/);
   const policy = readFileSync(java + 'NativeSpeechPolicy.kt', 'utf8');
   assert.match(policy, /COMPLETE_SILENCE_MS = 1200L/);
   assert.match(speech, /EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, NativeSpeechPolicy\.COMPLETE_SILENCE_MS/);

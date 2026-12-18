@@ -9,8 +9,10 @@ internal object MicrophoneOwnership {
     @Volatile private var nativeSttActive = false
     @Synchronized fun beginConversation() { conversation = true }
     @Synchronized fun endConversation() { conversation = false }
+    @Synchronized fun canAcquireForWakeWord(): Boolean =
+        !conversation && !nativeSttActive && lease == null
     @Synchronized fun acquireWake(): Lease? =
-        if (conversation || nativeSttActive || lease != null) null else Lease("wake").also { lease = it }
+        if (!canAcquireForWakeWord()) null else Lease("wake").also { lease = it }
     @Synchronized fun acquireNative(): Lease? =
         if (nativeSttActive || lease != null) null else Lease("native").also {
             lease = it
@@ -29,4 +31,13 @@ internal object MicrophoneOwnership {
     }
     @Synchronized fun busy() = lease != null
     @Synchronized fun dormant() = conversation
+
+    /** Unit-test cleanup: production sessions must release through their lease token. */
+    @Synchronized fun reset() = releaseAll()
+    @Synchronized fun resetForTesting() = releaseAll()
+    @Synchronized fun releaseAll() {
+        lease = null
+        conversation = false
+        nativeSttActive = false
+    }
 }

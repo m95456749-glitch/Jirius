@@ -1,6 +1,7 @@
 package com.jarvis.phone
 
 import org.junit.Assert.*
+import org.junit.Before
 import org.junit.Test
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
@@ -8,6 +9,25 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 
 class MicrophoneOwnershipTest {
+    @Before fun resetOwnership() { MicrophoneOwnership.resetForTesting() }
+
+    @Test fun resetPathsClearNativeLockoutAndWakeClaim() {
+        val resetters = listOf<() -> Unit>(
+            { MicrophoneOwnership.reset() },
+            { MicrophoneOwnership.resetForTesting() },
+            { MicrophoneOwnership.releaseAll() },
+        )
+        resetters.forEach { resetter ->
+            MicrophoneOwnership.acquireNative()!!
+            assertTrue(MicrophoneOwnership.isNativeSttActive())
+            resetter()
+            assertFalse(MicrophoneOwnership.isNativeSttActive())
+            assertTrue(MicrophoneOwnership.canAcquireForWakeWord())
+            val wake = MicrophoneOwnership.acquireWake()!!
+            MicrophoneOwnership.release(wake)
+        }
+    }
+
     @Test fun wakeMustReleaseBeforeNativeCanAcquire() {
         MicrophoneOwnership.endConversation()
         val wake = MicrophoneOwnership.acquireWake()!!
@@ -23,7 +43,10 @@ class MicrophoneOwnershipTest {
     @Test fun nativeCompletionDoesNotRearmDuringModelOrDilara() {
         MicrophoneOwnership.beginConversation()
         val native = MicrophoneOwnership.acquireNative()!!
+        assertTrue(MicrophoneOwnership.isNativeSttActive())
+        assertFalse(MicrophoneOwnership.canAcquireForWakeWord())
         MicrophoneOwnership.finishNativeStt(native)
+        assertFalse(MicrophoneOwnership.isNativeSttActive())
         try { repeat(1000) { assertNull(MicrophoneOwnership.acquireWake()) } }
         finally { MicrophoneOwnership.endConversation() }
         val wake = MicrophoneOwnership.acquireWake()!!
