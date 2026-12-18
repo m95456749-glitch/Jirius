@@ -829,44 +829,16 @@ export function useVoice({
       alwaysOn
         ? {
             groqKey,
-            // `native` is the service-owned Android recognizer started natively right after
-            // «جانم» (poll_wake_word → nativeSpeech). Absent when native STT was not eligible.
-            onNativeWake: async (native) => {
+            // The service publishes a durable wake handoff only. This callback enters the
+            // same Activity-backed NativeMicRecorder route as a manual mic tap.
+            onNativeWake: async (_native) => {
               if (busyRef.current || listeningRef.current || listenStartingRef.current) return false;
               // Deliberately no visibility guard: a lock-screen (hidden WebView) wake must
               // proceed without a touch.
               setWakeTriggered(n => n + 1);
-              // Zero-touch native chain: Kotlin already ran SpeechRecognizer with exclusive
-              // transient focus. If it finished before this poll, deliver its text here
-              // instead of opening a second microphone for an utterance already heard.
-              const nativeSeq = typeof native?.seq === "number" ? native.seq : 0;
-              if (nativeSeq > 0 && processedWakeSeqRef.current.has(nativeSeq)) return true;
-              if (nativeSeq > 0 && native?.done === true && typeof native?.text === "string") {
-                const recognized = (stored.language || "fa") === "fa"
-                  ? normalizePersianTranscript(native.text)
-                  : native.text.trim();
-                if (recognized && !isNoiseTranscript(recognized)) {
-                  if (nativeSeq > 0) processedWakeSeqRef.current.add(nativeSeq);
-                  const now = Date.now();
-                  await deliverWakeRef.current?.(recognized, { heardAt: now, transcribedAt: now });
-                  // Release the finished service-owned session and its wake handoff natively
-                  // (best-effort; poll_wake_word already carried the text).
-                  if (inTauri()) {
-                    void import("@tauri-apps/api/core")
-                      .then(({ invoke }) => invoke("plugin:phone|native_speech", {
-                        action: "cancel",
-                        id: `wake-${nativeSeq}`,
-                        language: stored.language || "fa",
-                        audio: "",
-                      }))
-                      .catch(() => {});
-                  }
-                  return true;
-                }
-              }
-              // Still listening (or silent): attach to the service's recognizer through the
-              // normal native STT start — Kotlin adopts it, never a second microphone —
-              // and consume the durable native handoff only after a microphone really opened.
+              // Start the exact UI mic path automatically. `startListen` awaits the service
+              // capture lease/release, then NativeMicRecorder invokes PhonePlugin.nativeSpeech
+              // on the foreground Activity. The handoff is consumed only after start succeeds.
               return await wakeHandlersRef.current?.startContinuousVoice(true) === true;
             },
             vertexSaJson: saJson,
