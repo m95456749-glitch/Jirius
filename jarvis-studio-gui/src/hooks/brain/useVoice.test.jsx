@@ -685,6 +685,18 @@ it("forwards native wake final text without requiring a selected JS STT recorder
   expect(props.sendMessage).toHaveBeenCalledWith("سلام رفیق");
 });
 
+it("clears stale JS listening flags and forwards a completed native result", async () => {
+  props.listeningRef.current = true;
+  props.listenStartingRef.current = true;
+  await act(async () => wake.onNativeWake({
+    seq: 13, ok: true, done: true, text: "حالت چطوره", partial: "حالت چطوره", error: "", listening: false,
+  }));
+  expect(props.listeningRef.current).toBe(false);
+  expect(props.listenStartingRef.current).toBe(false);
+  expect(props.sendMessage).toHaveBeenCalledWith("حالت چطوره");
+  expect(transcribe).not.toHaveBeenCalled();
+});
+
 it("dispatches a completed native transcript before awaiting the follow-up capture lease", async () => {
   Object.defineProperty(document, "visibilityState", { configurable: true, value: "visible" });
   let resolveLease;

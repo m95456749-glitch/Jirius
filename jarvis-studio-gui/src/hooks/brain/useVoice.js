@@ -858,7 +858,17 @@ export function useVoice({
             // This JS callback only observes polled native state and forwards final text;
             // its delivery/event loop cannot delay or prevent microphone startup.
             onNativeWake: async (native) => {
-              if (busyRef.current || listeningRef.current || listenStartingRef.current) return false;
+              const nativeText = typeof native?.text === "string" ? native.text.trim() : "";
+              const completedWithText = native?.done === true && nativeText.length > 0;
+              // A native final result owns the just-finished microphone session. A stale
+              // JS listening flag must not discard that result before it reaches chat.
+              if (completedWithText) {
+                listeningRef.current = false;
+                listenStartingRef.current = false;
+              } else if (busyRef.current || listeningRef.current || listenStartingRef.current) {
+                return false;
+              }
+              if (busyRef.current) return false;
               const seq = Number(native?.seq) || 0;
               if (seq > 0 && nativeWakeSeqRef.current !== seq) {
                 nativeWakeSeqRef.current = seq;

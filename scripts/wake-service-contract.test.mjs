@@ -200,11 +200,11 @@ test('janam completion starts native STT directly on main before any JS observer
   assert.doesNotMatch(service, /SpeechRecognizer\.(?:createSpeechRecognizer|isRecognitionAvailable)/);
 });
 
-test('voice endpointing uses 1200 ms silence thresholds and 1500 ms minimum speech', () => {
+test('voice endpointing uses 2200 ms silence thresholds and 2000 ms minimum speech', () => {
   const policy = readFileSync(java + 'NativeSpeechPolicy.kt', 'utf8');
-  assert.match(policy, /COMPLETE_SILENCE_MS = 1200L/);
-  assert.match(policy, /POSSIBLY_COMPLETE_SILENCE_MS = 1200L/);
-  assert.match(policy, /MINIMUM_INPUT_MS = 1500L/);
+  assert.match(policy, /COMPLETE_SILENCE_MS = 2200L/);
+  assert.match(policy, /POSSIBLY_COMPLETE_SILENCE_MS = 2200L/);
+  assert.match(policy, /MINIMUM_INPUT_MS = 2000L/);
   const speech = readFileSync(java + 'NativeSpeechSession.kt', 'utf8');
   assert.match(speech, /EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, NativeSpeechPolicy\.COMPLETE_SILENCE_MS/);
   assert.match(speech, /EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, NativeSpeechPolicy\.POSSIBLY_COMPLETE_SILENCE_MS/);
@@ -224,7 +224,7 @@ test('manual-path STT starts on main, reports mic-open and retains native endpoi
   assert.match(speech, /retryWithoutOfflinePreference\(mine, pcm\)/);
   assert.match(speech, /safeToast\("\[NEX: ERR_\$code \(\$errorName\)\]"\)/);
   const policy = readFileSync(java + 'NativeSpeechPolicy.kt', 'utf8');
-  assert.match(policy, /COMPLETE_SILENCE_MS = 1200L/);
+  assert.match(policy, /COMPLETE_SILENCE_MS = 2200L/);
   assert.match(speech, /EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, NativeSpeechPolicy\.COMPLETE_SILENCE_MS/);
   const diag = readFileSync(java + 'WakeDiagnostics.kt', 'utf8');
   for (const label of ['WAKE', 'JANAM_DONE', 'ACT_REQ', 'SVC_REQ', 'MIC_OPEN', 'HEARD'])
