@@ -155,6 +155,11 @@ jobs:
             exit 1
           fi
           tail -n 40 "$RUNNER_TEMP/arvo-build-report/kotlin-tests.log"
+      - name: Dump test failures on error
+        if: failure()
+        run: |
+          echo "=== DUMPING FAILED TEST XML REPORTS ==="
+          find . -type f -name "*.xml" -path "*/test-results/*" -exec cat {} + || true
       - name: Recheck reported APK and explicitly align before final signing
         env:
           GH_TOKEN: ${{ github.token }}
