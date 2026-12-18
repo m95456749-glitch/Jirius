@@ -222,7 +222,7 @@ test('manual-path STT starts on main, reports mic-open and retains native endpoi
   assert.match(speech, /safeToast\(WakeDiagnostics\.MIC_OPEN_LABEL\)/);
   assert.match(speech, /ERROR_LANGUAGE_UNAVAILABLE/);
   assert.match(speech, /retryWithoutOfflinePreference\(mine, pcm\)/);
-  assert.match(speech, /safeToast\(WakeDiagnostics\.errorLabel\(code\)\)/);
+  assert.match(speech, /safeToast\("\[NEX: ERR_\$code \(\$errorName\)\]"\)/);
   const policy = readFileSync(java + 'NativeSpeechPolicy.kt', 'utf8');
   assert.match(policy, /COMPLETE_SILENCE_MS = 1200L/);
   assert.match(speech, /EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, NativeSpeechPolicy\.COMPLETE_SILENCE_MS/);

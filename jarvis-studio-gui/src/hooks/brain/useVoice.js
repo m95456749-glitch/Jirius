@@ -231,8 +231,7 @@ export function useVoice({
     },
     [
       secretsReady,
-      stored.groqKey,
-      stored.vertexSaJson,
+      stored,
       pushWarning,
       busyRef,
       listeningRef,
@@ -637,6 +636,9 @@ export function useVoice({
 
   // Never continue recording when the app is backgrounded or the hook unmounts.
   useEffect(() => {
+    const turnAbortController = turnAbortRef?.current;
+    const generationAtSetup = listenGenerationRef.current;
+    const generationRef = listenGenerationRef;
     const visibility = () => {
       if (document.visibilityState !== "hidden") return;
       if (continuousRef.current) stopContinuousVoice();
@@ -657,8 +659,8 @@ export function useVoice({
       bargePendingRef.current = null;
       voskReleaseRef.current?.();
       voskReleaseRef.current = null;
-      if (voiceTurnRef.current) turnAbortRef?.current?.abort();
-      listenGenerationRef.current++;
+      if (voiceTurnRef.current) turnAbortController?.abort();
+      generationRef.current = Math.max(generationRef.current, generationAtSetup) + 1;
       clearTimeout(listenTimerRef.current);
       if (listeningRef.current || listenStartingRef.current) {
         listeningRef.current = false;

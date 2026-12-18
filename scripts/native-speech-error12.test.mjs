@@ -25,7 +25,12 @@ test('ERROR_LANGUAGE_UNAVAILABLE is logged and cleanly retried once without a fa
   assert.match(session, /val old = recognizer; recognizer = null[\s\S]*old\?\.cancel\(\)[\s\S]*old\?\.destroy\(\)/);
   assert.match(session, /pipe\?\.forEach \{ try \{ it\.close\(\) \} catch \(_\: Exception\) \{\} \}; pipe = null/);
   assert.match(session, /beginRecognizer\(mine, pcm\)/);
-  assert.match(session, /finish\(if \(code == SpeechRecognizer\.ERROR_LANGUAGE_UNAVAILABLE\) ""/);
+  assert.match(session, /SpeechRecognizer\.ERROR_LANGUAGE_UNAVAILABLE -> "LANG_UNAVAILABLE"/);
+  assert.match(session, /if \(lastPartialText\.isNotBlank\(\)\)[\s\S]*text = lastPartialText[\s\S]*finish\(""\)/);
+  assert.match(session, /safeToast\("\[NEX: ERR_\$code \(\$errorName\)\]"\)[\s\S]*finish\(errorName\)/);
+  assert.match(session, /handler\.postDelayed\(postSpeechWatchdog!!, 3_500\)/);
+  assert.match(session, /stopListening\(\)/);
+  assert.match(session, /EXTRA_PARTIAL_RESULTS, true/);
 });
 
 test('janam starts the native Activity recognizer directly, with JS limited to polling the result', () => {
