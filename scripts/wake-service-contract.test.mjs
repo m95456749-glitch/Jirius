@@ -32,6 +32,11 @@ test('screen-off detection has only a ten-second event CPU lease with cleanup', 
 test('native microphone blocks on microbuffers and fails honestly on OS silence', () => {
   const manager = readFileSync(java + 'WakeWordManager.kt', 'utf8');
   assert.match(manager, /AudioRecord.READ_BLOCKING/);
+  assert.match(manager, /Process.THREAD_PRIORITY_AUDIO/);
+  assert.match(manager, /maxOf\(min, CHUNK \* 4\)/);
+  assert.match(service, /postDelayed\(rearmRunnable, 350L\)/);
+  assert.match(service, /safeToast\("\[NEX: WAKE_ARMED\]"\)/);
+  assert.match(manager, /recordingState == AudioRecord.RECORDSTATE_RECORDING/);
   assert.match(manager, /isClientSilenced == true/);
   assert.match(manager, /throw MicrophoneSilenced\(\)/);
   assert.match(manager, /WakeRecoveryBudget\(\)/);

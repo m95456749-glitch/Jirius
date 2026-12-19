@@ -260,7 +260,7 @@ class WakeWordManager(
             SAMPLE_RATE,
             AudioFormat.CHANNEL_IN_MONO,
             AudioFormat.ENCODING_PCM_16BIT,
-            maxOf(min, CHUNK * 2),
+            maxOf(min, CHUNK * 4),
         )
         recorder = rec
         // Optional hardware effects: unsupported devices still record; never synthesize gain
@@ -295,6 +295,7 @@ class WakeWordManager(
             }
             val buf = ShortArray(CHUNK)
             val progress = WakeReadProgress()
+            android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_AUDIO)
             rec.startRecording()
             check(rec.recordingState == AudioRecord.RECORDSTATE_RECORDING) {
                 "AudioRecord did not enter the recording state"
@@ -318,6 +319,8 @@ class WakeWordManager(
             effects.release()
             rec.release()
             recorder = null
+            // Dispatchers.IO reuses workers; do not leak audio priority into unrelated IO.
+            android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_DEFAULT)
         }
         } finally { MicrophoneOwnership.release(ownership) }
     }.flowOn(Dispatchers.IO)

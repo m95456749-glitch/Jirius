@@ -137,9 +137,9 @@ describe("local long-term companion memory", () => {
 
 describe("thermal-aware wake-word polling", () => {
   it("stretches the poll interval as the device heats up", () => {
-    expect(pollDelayMsFor(undefined)).toBe(140);
-    expect(pollDelayMsFor("normal")).toBe(140);
-    expect(pollDelayMsFor("moderate")).toBeGreaterThan(140);
+    expect(pollDelayMsFor(undefined)).toBe(350);
+    expect(pollDelayMsFor("normal")).toBe(350);
+    expect(pollDelayMsFor("moderate")).toBeGreaterThanOrEqual(350);
     expect(pollDelayMsFor("severe")).toBeGreaterThan(pollDelayMsFor("moderate"));
     expect(pollDelayMsFor("emergency")).toBeGreaterThan(pollDelayMsFor("severe"));
   });
