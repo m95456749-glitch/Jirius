@@ -31,7 +31,7 @@ class StableSigningTest(unittest.TestCase):
             module.verify(Path('synthetic.apk'), '/apksigner')
 
     def test_accepts_matching_apk_certificate(self):
-        self.run_verifier('Signer #1 certificate SHA-256 digest: ' + self.digest.upper() + '\nVerified using v1 scheme (JAR signing): true\nVerified using v2 scheme (APK Signature Scheme v2): true\n')
+        self.run_verifier('Signer #1 certificate SHA-256 digest: ' + self.digest.upper() + '\nVerified using v1 scheme (JAR signing): true\nVerified using v2 scheme (APK Signature Scheme v2): true\nVerified using v3 scheme (APK Signature Scheme v3): true\n')
 
     def test_rejects_unrelated_debug_certificate(self):
         with self.assertRaisesRegex(ValueError, 'not signed exclusively'):
@@ -55,24 +55,25 @@ class StableSigningTest(unittest.TestCase):
         self.assertIn('create("release")', gradle)
         self.assertEqual(gradle.count('enableV1Signing = true'), 2)
         self.assertEqual(gradle.count('enableV2Signing = true'), 2)
+        self.assertEqual(gradle.count('enableV3Signing = true'), 2)
         self.assertNotIn('releaseKeystoreProperties', gradle)
         self.assertTrue((module.ROOT / 'jarvis-studio-gui/src-tauri/gen/android/signing/nex-stable-debug.keystore').is_file())
 
     def test_rejects_missing_or_disabled_signature_schemes(self):
         cert = 'Signer #1 certificate SHA-256 digest: ' + self.digest + '\n'
-        for missing in ['v1', 'v2']:
+        for missing in ['v1', 'v2', 'v3']:
             for value in ['', 'false']:
                 lines = ''.join('Verified using ' + scheme + ' scheme (test): ' +
                                 (value if scheme == missing else 'true') + '\n'
-                                for scheme in ['v1', 'v2'])
+                                for scheme in ['v1', 'v2', 'v3'])
                 with self.subTest(missing=missing, value=value), self.assertRaisesRegex(ValueError, missing):
                     self.run_verifier(cert + lines)
 
     def test_android_version_bump_and_gradle_fallback_are_consistent(self):
         config = json.loads((module.ROOT / 'jarvis-studio-gui/src-tauri/tauri.conf.json').read_text())
         self.assertEqual(config['version'], '3.2.0')
-        self.assertEqual(config['bundle']['android']['versionCode'], 3020018)
+        self.assertEqual(config['bundle']['android']['versionCode'], 3020019)
         gradle = (module.ROOT / 'jarvis-studio-gui/src-tauri/gen/android/app/build.gradle.kts').read_text()
-        self.assertIn('getProperty("tauri.android.versionCode", "3020018")', gradle)
+        self.assertIn('getProperty("tauri.android.versionCode", "3020019")', gradle)
         self.assertIn('getProperty("tauri.android.versionName", "3.2.0")', gradle)
-        self.assertIn('require(versionCode == 3020018 && versionName == "3.2.0")', gradle)
+        self.assertIn('require(versionCode == 3020019 && versionName == "3.2.0")', gradle)
