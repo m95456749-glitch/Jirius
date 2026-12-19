@@ -34,6 +34,15 @@ test('ERROR_LANGUAGE_UNAVAILABLE is logged and cleanly retried once without a fa
   assert.match(session, /EXTRA_PARTIAL_RESULTS, true/);
 });
 
+test('partial STT text auto-finalizes after a quiet debounce and wins over empty/error callbacks', () => {
+  assert.match(session, /private val partialFinalizeRunnable = Runnable \{[\s\S]*lastPartialText\.isNotBlank\(\) && !done[\s\S]*STT_PARTIAL_DEBOUNCE_AUTO_FINISH[\s\S]*stopListening\(\)[\s\S]*finish\(""\)/);
+  assert.match(session, /handler\.postDelayed\(partialFinalizeRunnable, 1_200L\)/);
+  assert.match(session, /onPartialResults\(results: Bundle\?\)[\s\S]*firstOrNull\(\)\?\.trim\(\)\.orEmpty\(\)[\s\S]*removeCallbacks\(partialFinalizeRunnable\)/);
+  assert.match(session, /onResults\(results: Bundle\?\)[\s\S]*removeCallbacks\(partialFinalizeRunnable\)[\s\S]*ifBlank \{ lastPartialText \}[\s\S]*finish\(""\)/);
+  assert.match(session, /onError\(code: Int\)[\s\S]*removeCallbacks\(partialFinalizeRunnable\)[\s\S]*if \(lastPartialText\.isNotBlank\(\)\)[\s\S]*finish\(""\)/);
+  assert.match(session, /private fun dispose\(\)[\s\S]*removeCallbacks\(partialFinalizeRunnable\)/);
+});
+
 test('janam starts the native Activity recognizer directly, with JS limited to polling the result', () => {
   const manager = readFileSync(`${java}WakeWordManager.kt`, 'utf8');
   const phone = readFileSync(`${java}PhonePlugin.kt`, 'utf8');

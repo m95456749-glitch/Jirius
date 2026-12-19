@@ -32,6 +32,15 @@ internal class NativeSpeechSession(
     private var silenceTimer: Runnable? = null
     private var postSpeechWatchdog: Runnable? = null
     private var lastPartialText = ""
+    private val partialFinalizeRunnable = Runnable {
+        if (lastPartialText.isNotBlank() && !done) {
+            text = lastPartialText
+            android.util.Log.i(TAG, "STT_PARTIAL_DEBOUNCE_AUTO_FINISH")
+            safeToast("[NEX: HEARD] $lastPartialText")
+            try { recognizer?.stopListening() } catch (_: Throwable) {}
+            finish("")
+        }
+    }
     private var recognizer: SpeechRecognizer? = null
     private var pipe: Array<ParcelFileDescriptor>? = null
     private var id = ""
@@ -174,6 +183,8 @@ internal class NativeSpeechSession(
             }
             override fun onEvent(eventType: Int, params: Bundle?) {}
             override fun onError(code: Int) {
+                if (!current()) return
+                handler.removeCallbacks(partialFinalizeRunnable)
                 postSpeechWatchdog?.let(handler::removeCallbacks); postSpeechWatchdog = null
                 val errorName = when (code) {
                     SpeechRecognizer.ERROR_NO_MATCH -> "NO_MATCH"
@@ -185,17 +196,16 @@ internal class NativeSpeechSession(
                     else -> "STT_ERROR"
                 }
                 android.util.Log.w(TAG, "STT_ERROR: $code ($errorName) languageRetry=$languageUnavailableRetryUsed heard=$heardSpeech")
-                if (!current()) return
-                if (code == SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE && !languageUnavailableRetryUsed) {
-                    languageUnavailableRetryUsed = true
-                    android.util.Log.w(TAG, "STT_LANGUAGE_UNAVAILABLE: 12; restarting cleanly without offline restriction")
-                    retryWithoutOfflinePreference(mine, pcm)
-                    return
-                }
                 if (lastPartialText.isNotBlank()) {
                     text = lastPartialText
                     safeToast("[NEX: HEARD] $text")
                     finish("")
+                    return
+                }
+                if (code == SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE && !languageUnavailableRetryUsed) {
+                    languageUnavailableRetryUsed = true
+                    android.util.Log.w(TAG, "STT_LANGUAGE_UNAVAILABLE: 12; restarting cleanly without offline restriction")
+                    retryWithoutOfflinePreference(mine, pcm)
                     return
                 }
                 safeToast("[NEX: ERR_$code ($errorName)]")
@@ -203,6 +213,7 @@ internal class NativeSpeechSession(
             }
             override fun onResults(results: Bundle?) {
                 if (!current()) return
+                handler.removeCallbacks(partialFinalizeRunnable)
                 postSpeechWatchdog?.let(handler::removeCallbacks); postSpeechWatchdog = null
                 text = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
                     .ifBlank { lastPartialText }
@@ -211,12 +222,16 @@ internal class NativeSpeechSession(
             }
             override fun onPartialResults(results: Bundle?) {
                 if (!current()) return
-                preview = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
-                if (preview.isNotBlank()) {
-                    lastPartialText = preview
+                val partialText = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                    ?.firstOrNull()?.trim().orEmpty()
+                preview = partialText
+                if (partialText.isNotEmpty()) {
+                    lastPartialText = partialText
                     heardSpeech = true
                     silenceTimer?.let(handler::removeCallbacks)
-                    safeToast("[NEX: PARTIAL] $lastPartialText")
+                    safeToast("[NEX: PARTIAL] $partialText")
+                    handler.removeCallbacks(partialFinalizeRunnable)
+                    handler.postDelayed(partialFinalizeRunnable, 1_200L)
                 }
                 partial(state(if (clientId.isNotEmpty()) clientId else mine))
             }
@@ -256,6 +271,7 @@ internal class NativeSpeechSession(
 
     /** Recreate the recognizer once after Error 12 using the standard online-capable intent. */
     private fun retryWithoutOfflinePreference(mine: String, pcm: ByteArray?) {
+        handler.removeCallbacks(partialFinalizeRunnable)
         timeout?.let(handler::removeCallbacks); timeout = null
         silenceTimer?.let(handler::removeCallbacks); silenceTimer = null
         postSpeechWatchdog?.let(handler::removeCallbacks); postSpeechWatchdog = null
@@ -290,6 +306,7 @@ internal class NativeSpeechSession(
         }
     }
     private fun dispose() {
+        handler.removeCallbacks(partialFinalizeRunnable)
         timeout?.let(handler::removeCallbacks); timeout = null
         silenceTimer?.let(handler::removeCallbacks); silenceTimer = null
         postSpeechWatchdog?.let(handler::removeCallbacks); postSpeechWatchdog = null
