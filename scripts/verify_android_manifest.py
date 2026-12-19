@@ -19,6 +19,8 @@ def verify(text):
     app = root.find('application')
     if app is None:
         raise ValueError('Missing application')
+    if any(element.get(ANDROID + 'testOnly', 'false').lower() == 'true' for element in root.iter()):
+        raise ValueError('Release manifest must not set android:testOnly=true')
     if app.get(ANDROID + 'extractNativeLibs') != 'true':
         raise ValueError('Release requires explicit extractNativeLibs=true')
     components = []

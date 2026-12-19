@@ -32,3 +32,9 @@ class ManifestTests(unittest.TestCase):
     def test_requires_native_extraction(self):
         with self.assertRaises(ValueError):
             verify(self.manifest().replace('android:extractNativeLibs="true"', ''))
+
+    def test_rejects_test_only_application(self):
+        with self.assertRaisesRegex(ValueError, 'testOnly'):
+            verify(self.manifest().replace(
+                '<application ', '<application android:testOnly="true" ',
+            ))
