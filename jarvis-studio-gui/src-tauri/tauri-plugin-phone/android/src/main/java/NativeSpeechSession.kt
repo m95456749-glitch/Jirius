@@ -162,7 +162,7 @@ internal class NativeSpeechSession(
                         catch (e: RuntimeException) { android.util.Log.w(TAG, "STT watchdog stopListening failed: ${e.message}") }
                     }
                 }
-                handler.postDelayed(postSpeechWatchdog!!, 6_000)
+                handler.postDelayed(postSpeechWatchdog!!, 5_000)
             }
             override fun onRmsChanged(rmsdB: Float) {}
             override fun onBufferReceived(buffer: ByteArray?) {}

@@ -28,7 +28,7 @@ test('ERROR_LANGUAGE_UNAVAILABLE is logged and cleanly retried once without a fa
   assert.match(session, /SpeechRecognizer\.ERROR_LANGUAGE_UNAVAILABLE -> "LANG_UNAVAILABLE"/);
   assert.match(session, /if \(lastPartialText\.isNotBlank\(\)\)[\s\S]*text = lastPartialText[\s\S]*finish\(""\)/);
   assert.match(session, /safeToast\("\[NEX: ERR_\$code \(\$errorName\)\]"\)[\s\S]*finish\(errorName\)/);
-  assert.match(session, /handler\.postDelayed\(postSpeechWatchdog!!, 6_000\)/);
+  assert.match(session, /handler\.postDelayed\(postSpeechWatchdog!!, 5_000\)/);
   assert.match(session, /stopListening\(\)/);
   assert.match(session, /EXTRA_PARTIAL_RESULTS, true/);
 });
@@ -58,6 +58,6 @@ test('janam starts the native Activity recognizer directly, with JS limited to p
   assert.doesNotMatch(service, /SpeechRecognizer\.(?:createSpeechRecognizer|isRecognitionAvailable)/);
   assert.match(session, /safeToast\(WakeDiagnostics\.LISTENING_LABEL\)[\s\S]*engine\.startListening\(intent\)/);
   assert.match(session, /EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, NativeSpeechPolicy\.COMPLETE_SILENCE_MS/);
-  assert.match(readFileSync(`${java}NativeSpeechPolicy.kt`, 'utf8'), /COMPLETE_SILENCE_MS = 2200L/);
+  assert.match(readFileSync(`${java}NativeSpeechPolicy.kt`, 'utf8'), /COMPLETE_SILENCE_MS = 1500L/);
   assert.match(service, /WakeDiagnostics\.janamDone\(applicationContext\)/);
 });

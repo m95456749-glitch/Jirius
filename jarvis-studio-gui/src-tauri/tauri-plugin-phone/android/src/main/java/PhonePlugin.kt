@@ -1964,7 +1964,6 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
     private var pendingNativeSpeechId: String? = null
     @Volatile private var completedNativeWakeState: JSObject? = null
     private var directWakeSpeechError: String? = null
-    private val wakeSpeechAudioFocus by lazy { WakeAudioFocus(activity) }
     private val nativeSpeech by lazy {
         NativeSpeechSession(
             activity,
@@ -1988,8 +1987,6 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
                         put("listening", false); put("error", state.optString("error"))
                     }
                     // The STT ownership lease is already released by dispose() before onFinish.
-                    // Release the temporary focus and the service handoff now, not after a JS ack.
-                    wakeSpeechAudioFocus.release()
                 }
                 pendingNativeSpeechId = null
                 directWakeSpeechError = null
@@ -2108,19 +2105,12 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
             val id = "wake-${WakeWordService.wakeSeq.get()}"
             directWakeSpeechError = null
             // Janam's MediaPlayer completion callback is the only caller of this path.
-            // The player is silenced/reset there; acquire exclusive transient focus before
-            // constructing SpeechRecognizer so no output can overlap its listening window.
-            check(wakeSpeechAudioFocus.acquire {
-                activity.runOnUiThread {
-                    pendingNativeSpeechId?.takeIf { it.startsWith("wake-") }?.let { nativeSpeech.stop(it) }
-                }
-            }) { "Android audio focus is unavailable for speech recognition." }
-            // Manager job joined and released AudioRecord before this callback. The shared
+            // Let Android's external SpeechRecognizer service manage audio focus itself.
+            // The manager job joined and released AudioRecord before this callback; the shared
             // initializer acquires NativeSpeechSession's arbiter lease before startListening.
             startNativeSpeechSession(id, "fa", null)
             pendingNativeSpeechId = id
         } catch (error: Exception) {
-            wakeSpeechAudioFocus.release()
             val message = error.message ?: "Android STT unavailable"
             val failedId = "wake-${WakeWordService.wakeSeq.get()}"
             val seq = failedId.removePrefix("wake-").toIntOrNull() ?: WakeWordService.wakeSeq.get()
