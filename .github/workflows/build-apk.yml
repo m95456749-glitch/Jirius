@@ -246,11 +246,15 @@ jobs:
           grep -F 'com.jarvis.phone.EmbeddedTts' "$RUNNER_TEMP/arvo-build-report/dex-packages.txt"
           build_tools="$ANDROID_HOME/build-tools/35.0.0"
           "$build_tools/aapt" dump badging "$apk" > "$RUNNER_TEMP/arvo-build-report/aapt-badging.txt"
+          grep -Eq "^package: name='com\.arvo\.app' .*compileSdkVersion='34'" "$RUNNER_TEMP/arvo-build-report/aapt-badging.txt"
           grep -Fx "targetSdkVersion:'34'" "$RUNNER_TEMP/arvo-build-report/aapt-badging.txt"
           grep -Fx "sdkVersion:'24'" "$RUNNER_TEMP/arvo-build-report/aapt-badging.txt"
-          echo "::notice::aapt dump badging: sdkVersion=24 targetSdkVersion=34"
-          # Verify only: NEVER realign/repack an already signed APK.
-          "$build_tools/zipalign" -c -P 16 -v 4 "$apk" > "$RUNNER_TEMP/arvo-build-report/zipalign.txt"
+          echo "::notice::aapt dump badging: package=com.arvo.app compileSdk=34 minSdk=24 targetSdk=34"
+          # Verify only: NEVER realign/repack an already signed APK. Check both
+          # standard four-byte ZIP alignment and 16 KiB native-library alignment.
+          "$build_tools/zipalign" -c -v 4 "$apk" > "$RUNNER_TEMP/arvo-build-report/zipalign-4.txt"
+          "$build_tools/zipalign" -c -P 16 -v 4 "$apk" > "$RUNNER_TEMP/arvo-build-report/zipalign-16k.txt"
+          printf 'PASS: zipalign -c -v 4\nPASS: zipalign -c -P 16 -v 4\n' > "$RUNNER_TEMP/arvo-build-report/zipalign.txt"
           unzip -t "$apk" > "$RUNNER_TEMP/arvo-build-report/apk-unzip-test.txt"
           python3 scripts/verify-stable-signing.py --apk "$apk" --apksigner "$build_tools/apksigner"
           "$build_tools/apksigner" verify --verbose --print-certs "$apk" > "$RUNNER_TEMP/arvo-build-report/signature.txt"
@@ -301,8 +305,10 @@ jobs:
             printf '\naapt dump badging (package / sdk / target / native-code):\n'
             grep -E "^(package:|sdkVersion:|targetSdkVersion:|native-code:)" "$report/aapt-badging.txt"
             printf '\nMerged manifest: '; cat "$report/manifest-check.txt"
-            printf 'zipalign -c -P 16 -v 4: PASS (verified final signed APK; %s)\n' "$(grep -F 'Verification successful' "$report/zipalign.txt" | tail -n 1)"
-            printf '\napksigner verify --verbose --print-certs (v1 + v2 + v3):\n'
+            printf 'zipalign checks (final signed APK):\n'; cat "$report/zipalign.txt"
+            printf '\napksigner verify API 23 compatibility (v1 + v2):\n'
+            cat "$report/signature-v1-v2.txt"
+            printf '\napksigner verify API 24 compatibility (v2 + v3):\n'
             cat "$report/signature-v1-v2-v3.txt"
             printf '\n'
             printf 'The versioned APK is byte-identical to NEX-arm64-release.apk; ZIP32 contains that APK only.\n'
