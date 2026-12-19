@@ -185,6 +185,7 @@ test('janam completion starts native STT directly on main before any JS observer
   assert.match(initializer, /nativeSpeech\.start\(requestId, language, pcm\)/);
   assert.match(starter, /startNativeSpeechSession\(id, "fa", null\)/);
   assert.doesNotMatch(starter, /AudioFocus|requestAudioFocus|wakeSpeechAudioFocus/);
+  assert.doesNotMatch(phone, /AudioManager\.requestAudioFocus|WakeAudioFocus|wakeSpeechAudioFocus/);
   assert.match(phone, /startNativeSpeechSession\(args\.id, args\.language, pcm\)/);
   assert.match(phone, /pendingNativeSpeechId = null[\s\S]*WakeWordService\.consumeHandoff\(\)[\s\S]*trigger\("native-speech-finished", state\)/);
   assert.match(starter, /pendingNativeSpeechId = id/);
