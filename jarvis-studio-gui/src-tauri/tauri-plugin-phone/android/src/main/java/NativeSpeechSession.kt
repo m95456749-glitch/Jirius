@@ -31,6 +31,7 @@ internal class NativeSpeechSession(
     private var ownership: MicrophoneOwnership.Lease? = null
     private var silenceTimer: Runnable? = null
     private var postSpeechWatchdog: Runnable? = null
+    private var speechEndGraceRunnable: Runnable? = null
     private var lastPartialText = ""
     private val partialFinalizeRunnable = Runnable {
         if (lastPartialText.isNotBlank() && !done) {
@@ -178,22 +179,25 @@ internal class NativeSpeechSession(
             override fun onEndOfSpeech() {
                 android.util.Log.i(TAG, "NEX: END_SPEECH")
                 safeToast(WakeDiagnostics.END_SPEECH_LABEL)
-                // Some vendor recognizers never deliver onResults after the endpoint.
-                // Finalize the latest partial immediately; the 1.2s debounce remains a
-                // fallback for recognizers that omit onEndOfSpeech.
-                if (lastPartialText.isNotBlank()) {
-                    handler.removeCallbacks(partialFinalizeRunnable)
-                    timeout?.let(handler::removeCallbacks); timeout = null
-                    postSpeechWatchdog?.let(handler::removeCallbacks); postSpeechWatchdog = null
-                    text = lastPartialText
-                    safeToast("[NEX: HEARD] $text")
-                    finish("")
+                // Keep a short tail window for server-side recognition results that are
+                // still in flight when the endpoint callback arrives. Any newer partial
+                // updates lastPartialText; onResults wins immediately if it arrives first.
+                handler.removeCallbacks(partialFinalizeRunnable)
+                speechEndGraceRunnable?.let(handler::removeCallbacks)
+                speechEndGraceRunnable = Runnable {
+                    if (current() && lastPartialText.isNotBlank()) {
+                        text = lastPartialText
+                        safeToast("[NEX: HEARD] $text")
+                        finish("")
+                    }
                 }
+                handler.postDelayed(speechEndGraceRunnable!!, 500L)
             }
             override fun onEvent(eventType: Int, params: Bundle?) {}
             override fun onError(code: Int) {
                 if (!current()) return
                 handler.removeCallbacks(partialFinalizeRunnable)
+                speechEndGraceRunnable?.let(handler::removeCallbacks); speechEndGraceRunnable = null
                 postSpeechWatchdog?.let(handler::removeCallbacks); postSpeechWatchdog = null
                 val errorName = when (code) {
                     SpeechRecognizer.ERROR_NO_MATCH -> "NO_MATCH"
@@ -223,6 +227,7 @@ internal class NativeSpeechSession(
             override fun onResults(results: Bundle?) {
                 if (!current()) return
                 handler.removeCallbacks(partialFinalizeRunnable)
+                speechEndGraceRunnable?.let(handler::removeCallbacks); speechEndGraceRunnable = null
                 postSpeechWatchdog?.let(handler::removeCallbacks); postSpeechWatchdog = null
                 text = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
                     .ifBlank { lastPartialText }
@@ -316,6 +321,7 @@ internal class NativeSpeechSession(
     }
     private fun dispose() {
         handler.removeCallbacks(partialFinalizeRunnable)
+        speechEndGraceRunnable?.let(handler::removeCallbacks); speechEndGraceRunnable = null
         timeout?.let(handler::removeCallbacks); timeout = null
         silenceTimer?.let(handler::removeCallbacks); silenceTimer = null
         postSpeechWatchdog?.let(handler::removeCallbacks); postSpeechWatchdog = null

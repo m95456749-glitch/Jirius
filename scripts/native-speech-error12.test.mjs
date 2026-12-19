@@ -34,9 +34,19 @@ test('ERROR_LANGUAGE_UNAVAILABLE is logged and cleanly retried once without a fa
   assert.match(session, /EXTRA_PARTIAL_RESULTS, true/);
 });
 
-test('onEndOfSpeech immediately finalizes its last partial while retaining the debounce fallback', () => {
-  assert.match(session, /onEndOfSpeech\(\)[\s\S]*lastPartialText\.isNotBlank\(\)[\s\S]*removeCallbacks\(partialFinalizeRunnable\)[\s\S]*text = lastPartialText[\s\S]*finish\(""\)/);
+test('onEndOfSpeech keeps a 500ms tail window and finalizes the newest partial at expiry', () => {
+  assert.match(session, /private var speechEndGraceRunnable: Runnable\? = null/);
+  assert.match(session, /onEndOfSpeech\(\)[\s\S]*removeCallbacks\(partialFinalizeRunnable\)[\s\S]*speechEndGraceRunnable = Runnable[\s\S]*current\(\) && lastPartialText\.isNotBlank\(\)[\s\S]*text = lastPartialText[\s\S]*finish\(""\)[\s\S]*postDelayed\(speechEndGraceRunnable!!, 500L\)/);
+  assert.match(session, /onPartialResults\(results: Bundle\?\)[\s\S]*lastPartialText = partialText/);
+  assert.match(session, /onResults\(results: Bundle\?\)[\s\S]*speechEndGraceRunnable\?\.let\(handler::removeCallbacks\)[\s\S]*RESULTS_RECOGNITION/);
   assert.match(session, /handler\.postDelayed\(partialFinalizeRunnable, 1_200L\)/);
+});
+
+test('TTS completion resumes the native wake service, and ending silent foreground capture releases its lease', () => {
+  const phone = readFileSync(`${java}PhonePlugin.kt`, 'utf8');
+  const voice = readFileSync('jarvis-studio-gui/src/hooks/brain/useVoice.js', 'utf8');
+  assert.match(phone, /speechAudioSession\?\.end\(\)[\s\S]*WakeWordService\.resumeAfterSpeech\(\)/);
+  assert.match(voice, /continuousRef\.current && silent && !chain[\s\S]*setVoiceCaptureLease\(false\)/);
 });
 
 test('native final transcript is pushed directly to chat and also emitted at app level', () => {

@@ -393,6 +393,9 @@ export function useVoice({
       if (continuousRef.current && silent && !chain) {
         continuousRef.current = false;
         setContinuousVoice(false);
+        // Release the foreground capture lease so the native wake service can re-arm.
+        // Its TTS-finished resume is intentionally blocked while this lease is active.
+        void setVoiceCaptureLease(false).catch(() => {});
         setStatus("idle");
         return;
       }
@@ -401,6 +404,7 @@ export function useVoice({
       if (continuousRef.current && /^(?:(?:فعلا\s+)?(?:خداحافظ|خدا حافظ|خسته نباشی)|فعلا)$/.test(farewell)) {
         continuousRef.current = false;
         setContinuousVoice(false);
+        void setVoiceCaptureLease(false).catch(() => {});
         setStatus("idle");
         return;
       }
@@ -858,11 +862,10 @@ export function useVoice({
     // mid-flight, so start_wake_word never dispatched). syncWakeWord() is idempotent
     // by config signature — calling it every render is fine — and turns the engine
     // off itself when the toggle/keys go away (opts=null below).
-    // The wake capture always ends by itself (a pause, nothing said, its ceiling),
-    // so a command that stops on a joiner listens on for the rest (sendHeard).
+    // A wake-originated turn returns microphone ownership to the native wake service
+    // after reply playback; only a cut-off joiner keeps the foreground mic for its tail.
     const deliverWakeCommand = async (text, heard) => {
       setLiveTranscript(text);
-      // A visible wake entry becomes a bounded live call, not a one-shot.
       // Hidden WebViews never open a foreground conversation microphone.
       const foreground = typeof document !== "undefined" && document.visibilityState === "visible";
       const generation = listenGenerationRef.current;
@@ -871,9 +874,8 @@ export function useVoice({
         bargeAvailableRef.current = true;
         setContinuousVoice(true);
       }
-      // Taking the foreground capture lease is needed for the NEXT listening window,
-      // not for delivering the transcript we already have. Start it in parallel so a
-      // delayed native-service acknowledgement can never hold up the AI/TTS turn.
+      // Reserve the app mic while this reply is prepared. TTS completion asks the
+      // service to resume; releasing this lease below completes that handoff.
       const captureLease = foreground
         ? setVoiceCaptureLease(true).then(() => true, (error) => {
             pushWarning("میکروفون مکالمه آماده نشد؛ پاسخ همین فرمان ادامه پیدا می‌کند: " + (error?.message || error));
@@ -910,8 +912,14 @@ export function useVoice({
             return;
           }
         }
-        if (foreground && continuousRef.current && generation === listenGenerationRef.current && !listeningRef.current && !busyRef.current)
-          if (!(await startListen({ autoSend: true }))) { continuousRef.current = false; setContinuousVoice(false); }
+        // sendHeard opens a continuation recorder itself for a cut-off joiner. For
+        // a complete wake command, do not leave that foreground lease dormant: return
+        // it to the native wake FGS so the next utterance can wake NEX again.
+        if (foreground && continuousRef.current && generation === listenGenerationRef.current && !listeningRef.current) {
+          continuousRef.current = false;
+          setContinuousVoice(false);
+          await setVoiceCaptureLease(false);
+        }
       } catch (error) {
         continuousRef.current = false;
         setContinuousVoice(false);

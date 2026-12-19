@@ -415,6 +415,7 @@ describe("explicit foreground voice conversation (mocked engines)", () => {
     expect(voice.continuousVoice).toBe(false);
     expect(transcribe).not.toHaveBeenCalled();
     expect(props.sendMessage).not.toHaveBeenCalled();
+    expect(setVoiceCaptureLease).toHaveBeenLastCalledWith(false);
   });
   it.each(["فعلاً خداحافظ", "خسته نباشی"])("ends the call for %s", async (phrase) => {
     heard = phrase;
@@ -536,16 +537,13 @@ describe("secure credential startup diagnostics", () => {
 
 
 describe("visible wake continuation", () => {
-  it("opens the next turn without another wake and exits on five seconds silence", async () => {
+  it("returns the mic lease to native wake after a completed wake-originated reply", async () => {
     document.visibilityState = "visible";
     await wakeSays("سلام");
     expect(props.sendMessage).toHaveBeenCalledWith("سلام");
-    expect(voice.continuousVoice).toBe(true);
-    expect(mic.starts).toBe(1);
-    expect(mic.noSpeechMs).toBe(5000);
-    await speakerStops({ heard: false, silenceMs: 5000 });
     expect(voice.continuousVoice).toBe(false);
-    expect(transcribe).not.toHaveBeenCalled();
+    expect(mic.starts).toBe(0);
+    expect(setVoiceCaptureLease).toHaveBeenLastCalledWith(false);
   });
   it("does not start a live microphone from a hidden wake delivery", async () => {
     document.visibilityState = "hidden";
@@ -697,7 +695,7 @@ it("clears stale JS listening flags and forwards a completed native result", asy
   expect(transcribe).not.toHaveBeenCalled();
 });
 
-it("dispatches a completed native transcript before awaiting the follow-up capture lease", async () => {
+it("dispatches a native transcript and returns capture to the wake service after the reply", async () => {
   Object.defineProperty(document, "visibilityState", { configurable: true, value: "visible" });
   let resolveLease;
   vi.mocked(setVoiceCaptureLease).mockImplementationOnce(() => new Promise((resolve) => { resolveLease = resolve; }));
@@ -714,5 +712,6 @@ it("dispatches a completed native transcript before awaiting the follow-up captu
     resolveLease();
     await delivery;
   });
-  expect(mic.starts).toBe(1);
+  expect(mic.starts).toBe(0);
+  expect(setVoiceCaptureLease).toHaveBeenLastCalledWith(false);
 });
