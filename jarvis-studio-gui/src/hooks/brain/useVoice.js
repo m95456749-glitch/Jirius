@@ -750,6 +750,51 @@ export function useVoice({
       unlisten();
     };
   }, []);
+  // Final native STT text is also emitted as a dedicated push event. Deliver straight
+  // to the same sendMessage function as typed chat; seq de-dup keeps durable polling
+  // from submitting the same recognizer result a second time.
+  useEffect(() => {
+    if (!inTauri()) return undefined;
+    let disposed = false;
+    let unlisten = () => {};
+    const seen = new Set();
+    const handleResult = async (payload) => {
+      const text = typeof payload?.text === "string" ? payload.text.trim() : "";
+      if (disposed || !text) return;
+      const seq = Number(payload?.seq) || 0;
+      const key = seq > 0 ? `seq:${seq}` : `text:${text}`;
+      if (seen.has(key) || (seq > 0 && processedWakeSeqRef.current.has(seq))) return;
+      seen.add(key);
+      setTimeout(() => seen.delete(key), 10_000);
+      if (seq > 0) {
+        processedWakeSeqRef.current.add(seq);
+        nativeWakeSeqRef.current = seq;
+        setWakeTriggered((n) => n + 1);
+      }
+      busyRef.current = false;
+      listeningRef.current = false;
+      listenStartingRef.current = false;
+      setLiveTranscript(text);
+      try {
+        pushWarning(`[NEX: CHAT_SENT] ${text}`);
+        await sendMessage(text);
+      } catch (error) {
+        if (seq > 0) processedWakeSeqRef.current.delete(seq);
+        pushWarning("ارسال متن تشخیص‌داده‌شده به چت ناموفق بود: " + (error?.message || error));
+      }
+    };
+    const onWindowResult = (event) => { void handleResult(event.detail); };
+    window.addEventListener("native-speech-result", onWindowResult);
+    void import("@tauri-apps/api/core")
+      .then(({ addPluginListener }) => addPluginListener("phone", "native-speech-result", handleResult))
+      .then((stop) => { if (disposed) stop(); else unlisten = stop; })
+      .catch(() => {});
+    return () => {
+      disposed = true;
+      unlisten();
+      window.removeEventListener("native-speech-result", onWindowResult);
+    };
+  }, [busyRef, listeningRef, listenStartingRef, pushWarning, sendMessage]);
   useEffect(() => {
     const handleWakeAutoCommand = (event) => {
       const detail = event?.detail;

@@ -634,6 +634,7 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
 
     override fun load(webView: WebView) {
         super.load(webView)
+        nativeSpeechWebView = webView
         currentActivity = activity
         currentPlugin = this
         AppUpdates.initialize(activity)
@@ -1962,6 +1963,17 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
      * the panel still updates.
      */
     private var pendingNativeSpeechId: String? = null
+    @Volatile private var nativeSpeechWebView: WebView? = null
+    private fun safeNativeSpeechResult(text: String, seq: Int) {
+        try {
+            val quoted = JSONObject.quote(text)
+            nativeSpeechWebView?.post {
+                try { nativeSpeechWebView?.evaluateJavascript("window.dispatchEvent(new CustomEvent('native-speech-result',{detail:{text:$quoted,seq:$seq}}))", null) }
+                catch (_: RuntimeException) { }
+            }
+            android.widget.Toast.makeText(activity.applicationContext, "[NEX: EMIT_TO_JS] $text", android.widget.Toast.LENGTH_SHORT).show()
+        } catch (_: RuntimeException) { }
+    }
     @Volatile private var completedNativeWakeState: JSObject? = null
     private var directWakeSpeechError: String? = null
     private val nativeSpeech by lazy {
@@ -1992,6 +2004,12 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
                 directWakeSpeechError = null
                 WakeWordService.consumeHandoff()
                 try { trigger("native-speech-finished", state) } catch (_: RuntimeException) { }
+                val finalText = state.optString("text").trim()
+                if (finalText.isNotEmpty()) {
+                    val payload = JSObject().apply { put("text", finalText); put("seq", state.optInt("seq")) }
+                    try { trigger("native-speech-result", payload) } catch (_: RuntimeException) { }
+                    safeNativeSpeechResult(finalText, state.optInt("seq"))
+                }
             },
         )
     }

@@ -34,6 +34,23 @@ test('ERROR_LANGUAGE_UNAVAILABLE is logged and cleanly retried once without a fa
   assert.match(session, /EXTRA_PARTIAL_RESULTS, true/);
 });
 
+test('onEndOfSpeech immediately finalizes its last partial while retaining the debounce fallback', () => {
+  assert.match(session, /onEndOfSpeech\(\)[\s\S]*lastPartialText\.isNotBlank\(\)[\s\S]*removeCallbacks\(partialFinalizeRunnable\)[\s\S]*text = lastPartialText[\s\S]*finish\(""\)/);
+  assert.match(session, /handler\.postDelayed\(partialFinalizeRunnable, 1_200L\)/);
+});
+
+test('native final transcript is pushed directly to chat and also emitted at app level', () => {
+  const phone = readFileSync(`${java}PhonePlugin.kt`, 'utf8');
+  const voice = readFileSync('jarvis-studio-gui/src/hooks/brain/useVoice.js', 'utf8');
+  assert.match(phone, /trigger\("native-speech-result", payload\)/);
+  assert.match(phone, /CustomEvent\('native-speech-result'/);
+  assert.match(phone, /\[NEX: EMIT_TO_JS\]/);
+  assert.match(voice, /addPluginListener\("phone", "native-speech-result"/);
+  assert.match(voice, /window\.addEventListener\("native-speech-result"/);
+  assert.match(voice, /busyRef\.current = false[\s\S]*listeningRef\.current = false[\s\S]*listenStartingRef\.current = false[\s\S]*await sendMessage\(text\)/);
+  assert.match(voice, /\[NEX: CHAT_SENT\]/);
+});
+
 test('partial STT text auto-finalizes after a quiet debounce and wins over empty/error callbacks', () => {
   assert.match(session, /private val partialFinalizeRunnable = Runnable \{[\s\S]*lastPartialText\.isNotBlank\(\) && !done[\s\S]*STT_PARTIAL_DEBOUNCE_AUTO_FINISH[\s\S]*stopListening\(\)[\s\S]*finish\(""\)/);
   assert.match(session, /handler\.postDelayed\(partialFinalizeRunnable, 1_200L\)/);

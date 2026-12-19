@@ -178,8 +178,17 @@ internal class NativeSpeechSession(
             override fun onEndOfSpeech() {
                 android.util.Log.i(TAG, "NEX: END_SPEECH")
                 safeToast(WakeDiagnostics.END_SPEECH_LABEL)
-                // Vendor final results are still authoritative; do not wait another
-                // 5 seconds after an endpoint before forwarding the final text.
+                // Some vendor recognizers never deliver onResults after the endpoint.
+                // Finalize the latest partial immediately; the 1.2s debounce remains a
+                // fallback for recognizers that omit onEndOfSpeech.
+                if (lastPartialText.isNotBlank()) {
+                    handler.removeCallbacks(partialFinalizeRunnable)
+                    timeout?.let(handler::removeCallbacks); timeout = null
+                    postSpeechWatchdog?.let(handler::removeCallbacks); postSpeechWatchdog = null
+                    text = lastPartialText
+                    safeToast("[NEX: HEARD] $text")
+                    finish("")
+                }
             }
             override fun onEvent(eventType: Int, params: Bundle?) {}
             override fun onError(code: Int) {
