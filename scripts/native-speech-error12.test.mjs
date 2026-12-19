@@ -43,7 +43,9 @@ test('native final transcript is pushed directly to chat and also emitted at app
   const phone = readFileSync(`${java}PhonePlugin.kt`, 'utf8');
   const voice = readFileSync('jarvis-studio-gui/src/hooks/brain/useVoice.js', 'utf8');
   assert.match(phone, /trigger\("native-speech-result", payload\)/);
+  assert.match(phone, /put\("id", sessionId\)/);
   assert.match(phone, /CustomEvent\('native-speech-result'/);
+  assert.match(phone, /id:\$quotedId/);
   assert.match(phone, /\[NEX: EMIT_TO_JS\]/);
   assert.match(voice, /addPluginListener\("phone", "native-speech-result"/);
   assert.match(voice, /window\.addEventListener\("native-speech-result"/);

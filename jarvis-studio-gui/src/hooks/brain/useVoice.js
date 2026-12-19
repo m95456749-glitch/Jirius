@@ -762,10 +762,13 @@ export function useVoice({
       const text = typeof payload?.text === "string" ? payload.text.trim() : "";
       if (disposed || !text) return;
       const seq = Number(payload?.seq) || 0;
-      const key = seq > 0 ? `seq:${seq}` : `text:${text}`;
+      // Native session id distinguishes repeated, identical utterances. Text-only
+      // fallback is retained for older plugin builds that lack the id field.
+      const id = typeof payload?.id === "string" ? payload.id : "";
+      const key = id ? `id:${id}` : seq > 0 ? `seq:${seq}` : `text:${text}`;
       if (seen.has(key) || (seq > 0 && processedWakeSeqRef.current.has(seq))) return;
       seen.add(key);
-      setTimeout(() => seen.delete(key), 10_000);
+      if (seen.size > 256) seen.delete(seen.values().next().value);
       if (seq > 0) {
         processedWakeSeqRef.current.add(seq);
         nativeWakeSeqRef.current = seq;

@@ -1964,11 +1964,12 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
      */
     private var pendingNativeSpeechId: String? = null
     @Volatile private var nativeSpeechWebView: WebView? = null
-    private fun safeNativeSpeechResult(text: String, seq: Int) {
+    private fun safeNativeSpeechResult(text: String, seq: Int, sessionId: String) {
         try {
             val quoted = JSONObject.quote(text)
+            val quotedId = JSONObject.quote(sessionId)
             nativeSpeechWebView?.post {
-                try { nativeSpeechWebView?.evaluateJavascript("window.dispatchEvent(new CustomEvent('native-speech-result',{detail:{text:$quoted,seq:$seq}}))", null) }
+                try { nativeSpeechWebView?.evaluateJavascript("window.dispatchEvent(new CustomEvent('native-speech-result',{detail:{text:$quoted,seq:$seq,id:$quotedId}}))", null) }
                 catch (_: RuntimeException) { }
             }
             android.widget.Toast.makeText(activity.applicationContext, "[NEX: EMIT_TO_JS] $text", android.widget.Toast.LENGTH_SHORT).show()
@@ -2006,9 +2007,12 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
                 try { trigger("native-speech-finished", state) } catch (_: RuntimeException) { }
                 val finalText = state.optString("text").trim()
                 if (finalText.isNotEmpty()) {
-                    val payload = JSObject().apply { put("text", finalText); put("seq", state.optInt("seq")) }
+                    val sessionId = state.optString("id")
+                    val payload = JSObject().apply {
+                        put("text", finalText); put("seq", state.optInt("seq")); put("id", sessionId)
+                    }
                     try { trigger("native-speech-result", payload) } catch (_: RuntimeException) { }
-                    safeNativeSpeechResult(finalText, state.optInt("seq"))
+                    safeNativeSpeechResult(finalText, state.optInt("seq"), sessionId)
                 }
             },
         )
