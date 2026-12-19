@@ -1705,11 +1705,19 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
         res.put("stoppedByUser", WakeWordService.isStoppedByUser)
         res.put("pausedForSpeech", WakeWordService.isPausedForSpeech)
         res.put("nativeHandoff", WakeWordService.nativeHandoff)
-        pendingNativeSpeechId?.takeIf { it.startsWith("wake-") }?.let { wakeId ->
-            val startError = directWakeSpeechError
-            res.put("nativeSpeech", (if (startError == null) nativeSpeech.state(wakeId) else JSObject().apply {
-                put("ok", false); put("done", true); put("text", ""); put("partial", ""); put("error", startError)
-            }).apply { put("seq", seq) })
+        // Native teardown clears pendingNativeSpeechId immediately. Preserve one completed
+        // wake result for this poll so a dropped Tauri event still has a durable JS fallback.
+        val completedWake = completedNativeWakeState
+        if (completedWake != null) {
+            res.put("nativeSpeech", completedWake)
+            completedNativeWakeState = null
+        } else {
+            pendingNativeSpeechId?.takeIf { it.startsWith("wake-") }?.let { wakeId ->
+                val startError = directWakeSpeechError
+                res.put("nativeSpeech", (if (startError == null) nativeSpeech.state(wakeId) else JSObject().apply {
+                    put("id", wakeId); put("ok", false); put("done", true); put("text", ""); put("partial", ""); put("error", startError)
+                }).apply { put("seq", seq) })
+            }
         }
         // JS observes the native-owned recognizer result here; JS events never start or gate recording.
         // Once the command after the wake has ended, a poll also carries the clip (wake +
@@ -1954,6 +1962,7 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
      * the panel still updates.
      */
     private var pendingNativeSpeechId: String? = null
+    @Volatile private var completedNativeWakeState: JSObject? = null
     private var directWakeSpeechError: String? = null
     private val wakeSpeechAudioFocus by lazy { WakeAudioFocus(activity) }
     private val nativeSpeech by lazy {
@@ -1969,12 +1978,22 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
             onFinish = { state ->
                 val sessionId = state.optString("id")
                 if (sessionId.startsWith("wake-")) {
-                    sessionId.removePrefix("wake-").toIntOrNull()?.let { state.put("seq", it) }
-                    // Audio focus is held only across the wake STT session, never through
-                    // Groq/Edge reply playback. NativeSpeechSession.dispose already releases
-                    // the exclusive microphone ownership lease before this callback.
+                    val seq = sessionId.removePrefix("wake-").toIntOrNull() ?: WakeWordService.wakeSeq.get()
+                    state.put("seq", seq)
+                    // Keep a detached final snapshot before clearing the live session id:
+                    // event delivery is immediate; pollWakeWord can still recover a dropped event.
+                    completedNativeWakeState = JSObject().apply {
+                        put("id", sessionId); put("seq", seq); put("ok", state.optBoolean("ok"))
+                        put("done", true); put("text", state.optString("text")); put("partial", state.optString("partial"))
+                        put("listening", false); put("error", state.optString("error"))
+                    }
+                    // The STT ownership lease is already released by dispose() before onFinish.
+                    // Release the temporary focus and the service handoff now, not after a JS ack.
                     wakeSpeechAudioFocus.release()
                 }
+                pendingNativeSpeechId = null
+                directWakeSpeechError = null
+                WakeWordService.consumeHandoff()
                 try { trigger("native-speech-finished", state) } catch (_: RuntimeException) { }
             },
         )
@@ -2102,10 +2121,20 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
             pendingNativeSpeechId = id
         } catch (error: Exception) {
             wakeSpeechAudioFocus.release()
-            directWakeSpeechError = error.message ?: "Android STT unavailable"
-            pendingNativeSpeechId = "wake-${WakeWordService.wakeSeq.get()}"
+            val message = error.message ?: "Android STT unavailable"
+            val failedId = "wake-${WakeWordService.wakeSeq.get()}"
+            val seq = failedId.removePrefix("wake-").toIntOrNull() ?: WakeWordService.wakeSeq.get()
+            val failedState = JSObject().apply {
+                put("id", failedId); put("seq", seq); put("ok", false); put("done", true)
+                put("text", ""); put("partial", ""); put("listening", false); put("error", message)
+            }
+            completedNativeWakeState = failedState
+            pendingNativeSpeechId = null
+            directWakeSpeechError = null
+            WakeWordService.consumeHandoff()
+            try { trigger("native-speech-finished", failedState) } catch (_: RuntimeException) { }
             WakeDiagnostics.error(liveActivity, "START")
-            android.util.Log.e("PhonePlugin", "DIRECT_WAKE_STT_START_FAILED: ${error.message}", error)
+            android.util.Log.e("PhonePlugin", "DIRECT_WAKE_STT_START_FAILED: $message", error)
         }
     }
 

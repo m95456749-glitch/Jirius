@@ -885,12 +885,15 @@ export function useVoice({
               // The completed Android recognizer owns the last microphone session. Clear
               // stale JS flags before dispatch so neither push nor polling loses its final.
               if (completedWithText) {
+                // The native wake STT result is the active turn's authoritative input.
+                // Clear stale capture/turn flags before sendHeard -> sendMessage, whose
+                // ordinary busy guard would otherwise silently discard this transcript.
+                busyRef.current = false;
                 listeningRef.current = false;
                 listenStartingRef.current = false;
               } else if (busyRef.current || listeningRef.current || listenStartingRef.current) {
                 return false;
               }
-              if (busyRef.current) return false;
               const seq = Number(native?.seq) || 0;
               if (seq > 0 && nativeWakeSeqRef.current !== seq) {
                 nativeWakeSeqRef.current = seq;
