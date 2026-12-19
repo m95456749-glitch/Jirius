@@ -294,7 +294,7 @@ jobs:
           cp "$delivery/NEX-arm64-release.apk" "$delivery/$named_apk"
           cmp "$delivery/NEX-arm64-release.apk" "$delivery/$named_apk"
           (cd "$delivery" && sha256sum "$named_apk" > "$named_apk.sha256")
-          sha256sum --check "$delivery/$named_apk.sha256"
+          (cd "$delivery" && sha256sum --check "$named_apk.sha256")
           (cd "$delivery" && sha256sum "$named_apk" >> SHA256SUMS.txt)
           apk="$delivery/$named_apk"
           echo "Final APK size: $(stat -c%s "$apk") bytes"

@@ -61,7 +61,7 @@ class GoldenStableTests(unittest.TestCase):
         self.assertLess(workflow.index('python3 scripts/optimize_android_apk.py'), align)
         self.assertLess(align, sign)
         self.assertLess(sign, verify)
-        self.assertIn('sha256sum --check "$delivery/$named_apk.sha256"', workflow)
+        self.assertIn('(cd "$delivery" && sha256sum --check "$named_apk.sha256")', workflow)
         self.assertIn('"$delivery/$named_apk.sha256"', workflow)
 
     def test_strict_api34_build_and_native_extraction(self):
