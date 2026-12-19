@@ -15,6 +15,7 @@ class NativeSpeechPolicyTest {
         assertEquals(1500L, NativeSpeechPolicy.COMPLETE_SILENCE_MS)
         assertEquals(1500L, NativeSpeechPolicy.POSSIBLY_COMPLETE_SILENCE_MS)
         assertEquals(1500L, NativeSpeechPolicy.MINIMUM_INPUT_MS)
+        assertEquals(5000L, NativeSpeechPolicy.POST_SPEECH_WATCHDOG_MS)
     }
     @Test fun persianUsesTheOfficialIranLocale() {
         assertEquals("fa-IR", NativeSpeechPolicy.locale("fa"))

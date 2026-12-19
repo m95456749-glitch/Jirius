@@ -28,7 +28,8 @@ test('ERROR_LANGUAGE_UNAVAILABLE is logged and cleanly retried once without a fa
   assert.match(session, /SpeechRecognizer\.ERROR_LANGUAGE_UNAVAILABLE -> "LANG_UNAVAILABLE"/);
   assert.match(session, /if \(lastPartialText\.isNotBlank\(\)\)[\s\S]*text = lastPartialText[\s\S]*finish\(""\)/);
   assert.match(session, /safeToast\("\[NEX: ERR_\$code \(\$errorName\)\]"\)[\s\S]*finish\(errorName\)/);
-  assert.match(session, /handler\.postDelayed\(postSpeechWatchdog!!, 5_000\)/);
+  assert.match(session, /handler\.postDelayed\(postSpeechWatchdog!!, NativeSpeechPolicy\.POST_SPEECH_WATCHDOG_MS\)/);
+  assert.match(readFileSync(`${java}NativeSpeechPolicy.kt`, 'utf8'), /POST_SPEECH_WATCHDOG_MS = 5000L/);
   assert.match(session, /stopListening\(\)/);
   assert.match(session, /EXTRA_PARTIAL_RESULTS, true/);
 });
