@@ -47,15 +47,22 @@ class GoldenStableTests(unittest.TestCase):
         self.assertIn('DURATION_MS = 45L', (PLUGIN / 'src/main/java/WakeHaptics.kt').read_text())
         gradle = (ROOT / 'jarvis-studio-gui/src-tauri/gen/android/app/build.gradle.kts').read_text()
         self.assertIn('useLegacyPackaging = true', gradle)
+        self.assertIn('excludes += "/META-INF/{AL2.0,LGPL2.1}"', gradle)
         self.assertIn('strip = true', (ROOT / 'jarvis-studio-gui/src-tauri/Cargo.toml').read_text())
 
     def test_exact_release_designation_and_order(self):
         config = json.loads((ROOT / 'jarvis-studio-gui/src-tauri/tauri.conf.json').read_text())
-        self.assertEqual((config['version'], config['bundle']['android']['versionCode']), ('3.2.0', 3020026))
+        self.assertEqual((config['version'], config['bundle']['android']['versionCode']), ('3.2.0', 3020027))
         workflow = (ROOT / '.github/workflows/build-apk.yml').read_text()
         self.assertIn('named_apk="NEX-${version}-${code}-stable-arm64.apk"', workflow)
-        self.assertLess(workflow.index('python3 scripts/optimize_android_apk.py'), workflow.index('"$tools/zipalign" -f'))
-        self.assertLess(workflow.index('"$tools/zipalign" -f'), workflow.index('"$tools/apksigner" sign'))
+        align = workflow.index('"$tools/zipalign" -f -P 16 -v 4')
+        sign = workflow.index('"$tools/apksigner" sign')
+        verify = workflow.index('"$tools/apksigner" verify --verbose --print-certs "$apk" | tee "$report/final-signature.txt"')
+        self.assertLess(workflow.index('python3 scripts/optimize_android_apk.py'), align)
+        self.assertLess(align, sign)
+        self.assertLess(sign, verify)
+        self.assertIn('sha256sum --check "$delivery/$named_apk.sha256"', workflow)
+        self.assertIn('"$delivery/$named_apk.sha256"', workflow)
 
     def test_strict_api34_build_and_native_extraction(self):
         import xml.etree.ElementTree as ET

@@ -21,11 +21,11 @@ android {
         applicationId = "com.arvo.app"
         minSdk = 24
         targetSdk = 34
-        versionCode = tauriProperties.getProperty("tauri.android.versionCode", "3020026").toInt()
+        versionCode = tauriProperties.getProperty("tauri.android.versionCode", "3020027").toInt()
         versionName = tauriProperties.getProperty("tauri.android.versionName", "3.2.0")
         // Fail closed on stale generated properties instead of silently shipping a downgrade.
-        require(versionCode == 3020026 && versionName == "3.2.0") {
-            "Android version differs from release 3.2.0 (3020026); regenerate Tauri properties"
+        require(versionCode == 3020027 && versionName == "3.2.0") {
+            "Android version differs from release 3.2.0 (3020027); regenerate Tauri properties"
         }
     }
     // Intentionally PUBLIC community-build key, versioned so clean CI runners and
@@ -98,6 +98,9 @@ android {
     packaging {
         jniLibs {
             useLegacyPackaging = true
+        }
+        resources {
+            excludes += "/META-INF/{AL2.0,LGPL2.1}"
         }
     }
     buildFeatures {

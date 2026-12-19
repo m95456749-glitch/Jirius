@@ -293,8 +293,12 @@ jobs:
           named_apk="NEX-${version}-${code}-stable-arm64.apk"
           cp "$delivery/NEX-arm64-release.apk" "$delivery/$named_apk"
           cmp "$delivery/NEX-arm64-release.apk" "$delivery/$named_apk"
+          (cd "$delivery" && sha256sum "$named_apk" > "$named_apk.sha256")
+          sha256sum --check "$delivery/$named_apk.sha256"
           (cd "$delivery" && sha256sum "$named_apk" >> SHA256SUMS.txt)
           apk="$delivery/$named_apk"
+          echo "Final APK size: $(stat -c%s "$apk") bytes"
+          sha256sum "$apk"
           report="$RUNNER_TEMP/arvo-build-report"
           {
             printf 'NEX %s, Android versionCode %s. APK is arm64-v8a only; package com.arvo.app.\n\n' "$version" "$code"
@@ -316,7 +320,7 @@ jobs:
           gh release create "$tag" --target "$GITHUB_SHA" --prerelease --latest=false \
             --title "NEX ${version} (${code}) ARM64 — ${GITHUB_SHA:0:12}" \
             --notes-file "$report/release-notes.md" \
-            "$delivery/$named_apk" "$delivery/NEX-arm64-release.apk" "$delivery/NEX-arm64-release.zip" "$delivery/SHA256SUMS.txt" \
+            "$delivery/$named_apk" "$delivery/$named_apk.sha256" "$delivery/NEX-arm64-release.apk" "$delivery/NEX-arm64-release.zip" "$delivery/SHA256SUMS.txt" \
             "$RUNNER_TEMP/arvo-build-report/final-signature.txt" "$RUNNER_TEMP/arvo-build-report/manifest-check.txt" \
             "$RUNNER_TEMP/arvo-build-report/reported-apk-signature.txt" "$RUNNER_TEMP/arvo-build-report/signature-v1-v2.txt" "$RUNNER_TEMP/arvo-build-report/signature-v1-v2-v3.txt" "$RUNNER_TEMP/arvo-build-report/native-optimization.json" "$RUNNER_TEMP/arvo-build-report/aapt-badging.txt"
           echo "### Android-compatible direct downloads" >> "$GITHUB_STEP_SUMMARY"

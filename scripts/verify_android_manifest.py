@@ -24,10 +24,15 @@ def verify(text):
     if app.get(ANDROID + 'extractNativeLibs') != 'true':
         raise ValueError('Release requires explicit extractNativeLibs=true')
     components = []
-    for tag in ('activity', 'activity-alias', 'service', 'receiver'):
+    seen_components = set()
+    for tag in ('activity', 'activity-alias', 'service', 'receiver', 'provider'):
         for element in app.findall(tag):
             name = element.get(ANDROID + 'name', '')
-            if element.get(ANDROID + 'exported') not in ('true', 'false'):
+            key = (tag, name)
+            if key in seen_components:
+                raise ValueError(f'Duplicate merged {tag} component: {name}')
+            seen_components.add(key)
+            if tag != 'provider' and element.get(ANDROID + 'exported') not in ('true', 'false'):
                 raise ValueError(f'{tag} {name} lacks explicit android:exported')
             components.append(name)
     if 'com.jarvis.phone.WakeWordService' not in components:

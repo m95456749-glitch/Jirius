@@ -38,3 +38,9 @@ class ManifestTests(unittest.TestCase):
             verify(self.manifest().replace(
                 '<application ', '<application android:testOnly="true" ',
             ))
+
+    def test_rejects_duplicate_merged_components(self):
+        manifest = self.manifest()
+        duplicate = '<service android:name="com.jarvis.phone.WakeWordService" android:exported="false"/>'
+        with self.assertRaisesRegex(ValueError, 'Duplicate merged service'):
+            verify(manifest.replace('</application>', duplicate + '</application>'))
