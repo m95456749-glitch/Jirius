@@ -139,7 +139,10 @@ class WakeWordService : Service() {
 
         /** Resume only an existing service; user-disabled wake word is never restarted here. */
         fun resumeAfterSpeech() {
-            instance?.let { it.speechActive = false; it.resumeAfterSpeechInternal() }
+            instance?.let { service ->
+                service.speechActive = false
+                service.scheduleSpeechRearm()
+            }
         }
 
         /** The reason the LAST start attempt failed, if any — read after the service
@@ -284,6 +287,15 @@ class WakeWordService : Service() {
     private val recycleHandler = android.os.Handler(android.os.Looper.getMainLooper())
     private val recycleRunnable = Runnable { recycleEngine() }
     private val rearmRunnable = Runnable { resumeAfterSpeechInternal() }
+    private fun scheduleSpeechRearm() {
+        recycleHandler.removeCallbacks(rearmRunnable)
+        recycleHandler.postDelayed(rearmRunnable, 350L)
+    }
+    private fun safeToast(message: String) {
+        try {
+            android.widget.Toast.makeText(applicationContext, message, android.widget.Toast.LENGTH_SHORT).show()
+        } catch (_: RuntimeException) { }
+    }
     private var recoveryAttempt = 0
     private val recoveryRunnable = Runnable { recoverMicrophone() }
 
@@ -383,6 +395,7 @@ class WakeWordService : Service() {
             onReady = {
                 if (instance === this && generation == engineGeneration && !pausedForSpeech && !isStoppedByUser) {
                     lastError = null
+                    safeToast("[NEX: WAKE_ARMED]")
                     onStartResult?.also { callback -> onStartResult = null; callback(true, null) }
                 }
             },

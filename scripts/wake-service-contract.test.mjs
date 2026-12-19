@@ -32,6 +32,10 @@ test('screen-off detection has only a ten-second event CPU lease with cleanup', 
 test('native microphone blocks on microbuffers and fails honestly on OS silence', () => {
   const manager = readFileSync(java + 'WakeWordManager.kt', 'utf8');
   assert.match(manager, /AudioRecord.READ_BLOCKING/);
+  assert.match(manager, /Process.THREAD_PRIORITY_AUDIO/);
+  assert.match(manager, /recordingState == AudioRecord.RECORDSTATE_RECORDING/);
+  assert.match(service, /postDelayed\(rearmRunnable, 350L\)/);
+  assert.match(service, /safeToast\("\[NEX: WAKE_ARMED\]"\)/);
   assert.match(manager, /isClientSilenced == true/);
   assert.match(manager, /throw MicrophoneSilenced\(\)/);
   assert.match(manager, /WakeRecoveryBudget\(\)/);
@@ -126,6 +130,7 @@ test('Android wake uses only the native mic owner while JS polls the bridge', ()
   assert.match(wakeword, /start\(\): void \{[\s\S]{0,350}if \(this\.on \|\| !inTauri\(\)\) return/);
   assert.match(wakeword, /invoke<\{ ok: boolean; summary: string \}>\("plugin:phone\\|start_wake_word"/);
   assert.match(wakeword, /invoke\("plugin:phone\\|poll_wake_word"\)/);
+  assert.match(wakeword, /const POLL_MS = 350/);
   assert.doesNotMatch(wakeword, /navigator\.mediaDevices|getUserMedia\s*\(|new AudioContext|new MediaRecorder|onnxruntime/i);
   assert.match(voice, /syncWakeWord\(wanted\)/);
   assert.doesNotMatch(service, /SpeechRecognizer\.(?:createSpeechRecognizer|isRecognitionAvailable)|speechRecognizerContext/);

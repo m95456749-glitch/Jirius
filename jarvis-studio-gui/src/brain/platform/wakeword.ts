@@ -38,12 +38,9 @@ export function heardWakePhrase(text: string): boolean {
 
 // How long to wait for the clip: the native capture's 15 s ceiling plus slack.
 const CLIP_WAIT_MS = 19000;
-const POLL_MS = 140; // how often JS asks the native engine "any new detection?" — low
-// enough that a wake is picked up almost immediately (the poll is a cheap atomic read).
-// Pillar 2: a hot Redmi 13X throttles the wake-word duty cycle. The native thermal
-// monitor exposes the tier; we stretch the (cheap, atomic) poll interval rather than
-// stopping the wake word, so a warm device stays responsive but does less work.
-const POLL_MS_HOT: Record<string, number> = { normal: POLL_MS, moderate: 280, severe: 420, emergency: 700 };
+const POLL_MS = 350; // Keep native bridge polling below three requests per second.
+// Polling exists only while the wake listener is active; non-wake idle UI is stopped.
+const POLL_MS_HOT: Record<string, number> = { normal: POLL_MS, moderate: 500, severe: 700, emergency: 1000 };
 export function pollDelayMsFor(tier: string | undefined): number {
   return POLL_MS_HOT[tier ?? "normal"] ?? POLL_MS;
 }

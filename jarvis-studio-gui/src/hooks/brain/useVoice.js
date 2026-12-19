@@ -75,6 +75,9 @@ export function useSpeech({ setStatus, busyRef, listeningRef, listenStartingRef,
       } catch (error) {
         pushWarning?.("Speech playback failed: " + (error?.message || error));
       } finally {
+        busyRef.current = false;
+        listeningRef.current = false;
+        listenStartingRef.current = false;
         if (!busyRef.current && !listeningRef.current) setStatus("idle");
       }
     },
