@@ -32,15 +32,18 @@ def verify(apk=None, apksigner=None):
         tool = str(apksigner) if apksigner else shutil.which('apksigner')
         if not tool:
             raise ValueError('Supply --apksigner or put Android apksigner on PATH')
-        result = subprocess.run([tool, 'verify', '--verbose', '--print-certs', '--min-sdk-version', '24', str(apk)],
+        legacy = subprocess.run([tool, 'verify', '--verbose', '--print-certs', '--min-sdk-version', '23', str(apk)],
                                 check=True, capture_output=True, text=True)
         digests = re.findall(r'^Signer #\d+ certificate SHA-256 digest:\s*([a-fA-F0-9:]+)\s*$',
-                             result.stdout, re.MULTILINE)
+                             legacy.stdout, re.MULTILINE)
         if len(digests) != 1 or digests[0].replace(':', '').lower() != expected:
-            raise ValueError(f'APK is not signed exclusively with the pinned NEX certificate: expected={expected}, found={digests}, output={result.stdout}')
-        # Verify the APK using its actual minimum supported API.
-        for scheme in ('v1', 'v2', 'v3'):
-            if not re.search(r'^Verified using ' + scheme + r' scheme[^\r\n]*:\s*true\s*$', result.stdout, re.MULTILINE):
+            raise ValueError(f'APK is not signed exclusively with the pinned NEX certificate: expected={expected}, found={digests}, output={legacy.stdout}')
+        # API 23 exercises v1 compatibility; API 24 is the APK's actual minimum and
+        # confirms v2/v3 verification on the supported platform range.
+        modern = subprocess.run([tool, 'verify', '--verbose', '--print-certs', '--min-sdk-version', '24', str(apk)],
+                                check=True, capture_output=True, text=True)
+        for scheme, output in (('v1', legacy.stdout), ('v2', legacy.stdout), ('v2', modern.stdout), ('v3', modern.stdout)):
+            if not re.search(r'^Verified using ' + scheme + r' scheme[^\r\n]*:\s*true\s*$', output, re.MULTILINE):
                 raise ValueError('APK signature scheme ' + scheme + ' is missing or not verified')
     print('PASS: persistent NEX certificate SHA-256 ' + expected)
 
