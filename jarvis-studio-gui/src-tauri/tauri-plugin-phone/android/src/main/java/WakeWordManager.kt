@@ -8,6 +8,7 @@ import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
 import androidx.core.content.ContextCompat
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -67,7 +68,19 @@ class WakeWordManager(
         private val reaper = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     }
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val scope = CoroutineScope(
+        SupervisorJob() + Dispatchers.Default + CoroutineExceptionHandler { _, failure ->
+            microphoneActive = false
+            lastError = "${failure.javaClass.simpleName}: ${failure.message ?: "wake coroutine failed"}"
+            android.util.Log.e(TAG, "uncaught wake-manager failure", failure)
+            android.os.Handler(android.os.Looper.getMainLooper()).post {
+                try { onFailure("REARM_EX:${failure.javaClass.simpleName}") }
+                catch (callbackFailure: Throwable) {
+                    android.util.Log.e(TAG, "wake-manager failure callback threw", callbackFailure)
+                }
+            }
+        },
+    )
     /** Recording + inference. Ours, so [stop] can wait for it before closing the models. */
     private var job: Job? = null
     @Volatile private var microphoneActive = false
@@ -263,24 +276,29 @@ class WakeWordManager(
             maxOf(min, CHUNK * 4),
         )
         recorder = rec
-        // Optional hardware effects: unsupported devices still record; never synthesize gain
-        // by clipping PCM. Release effects together with their one AudioRecord session.
-        val effects = MicrophoneEffectRack { name ->
-            android.util.Log.w(TAG, "Optional microphone effect unavailable or refused: $name")
-        }
-        fun optionalEffect(name: String, create: () -> android.media.audiofx.AudioEffect?) {
-            effects.attach(name) {
-                create()?.let { effect ->
-                    object : MicrophoneEffect {
-                        override fun enable(): Boolean =
-                            effect.setEnabled(true) == android.media.audiofx.AudioEffect.SUCCESS && effect.enabled
-                        override fun release() = effect.release()
+        var effects: MicrophoneEffectRack? = null
+        try {
+            // Everything after AudioRecord construction is covered by this finally,
+            // including vendor Errors from effects/start/read, so no dead handle remains.
+            check(rec.state == AudioRecord.STATE_INITIALIZED) {
+                "AudioRecord is not initialized (state=${rec.state}); replacing recorder"
+            }
+            // Optional hardware effects: unsupported devices still record; never synthesize gain
+            // by clipping PCM. Release effects together with their one AudioRecord session.
+            effects = MicrophoneEffectRack { name ->
+                android.util.Log.w(TAG, "Optional microphone effect unavailable or refused: $name")
+            }
+            fun optionalEffect(name: String, create: () -> android.media.audiofx.AudioEffect?) {
+                effects?.attach(name) {
+                    create()?.let { effect ->
+                        object : MicrophoneEffect {
+                            override fun enable(): Boolean =
+                                effect.setEnabled(true) == android.media.audiofx.AudioEffect.SUCCESS && effect.enabled
+                            override fun release() = effect.release()
+                        }
                     }
                 }
             }
-        }
-        try {
-            check(rec.state == AudioRecord.STATE_INITIALIZED) { "Failed to initialize AudioRecord" }
             optionalEffect("AGC") {
                 if (android.media.audiofx.AutomaticGainControl.isAvailable())
                     android.media.audiofx.AutomaticGainControl.create(rec.audioSessionId) else null
@@ -321,11 +339,17 @@ class WakeWordManager(
             }
         } finally {
             microphoneActive = false
-            try { if (rec.recordingState == AudioRecord.RECORDSTATE_RECORDING) rec.stop() } catch (_: RuntimeException) {}
-            effects.release()
-            rec.release()
-            recorder = null
-            android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_DEFAULT)
+            try { if (rec.recordingState == AudioRecord.RECORDSTATE_RECORDING) rec.stop() }
+            catch (_: Throwable) { }
+            try { effects?.release() } catch (error: Throwable) {
+                android.util.Log.w(TAG, "microphone effect cleanup failed", error)
+            }
+            try { rec.release() } catch (error: Throwable) {
+                android.util.Log.w(TAG, "AudioRecord cleanup failed", error)
+            }
+            if (recorder === rec) recorder = null
+            try { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_DEFAULT) }
+            catch (_: Throwable) { }
         }
         } finally { MicrophoneOwnership.release(ownership) }
     }.flowOn(Dispatchers.IO)

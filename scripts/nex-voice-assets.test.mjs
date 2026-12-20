@@ -26,7 +26,7 @@ test('wake uses completion-driven local playback and never initializes Android S
 });
 test('wake microphone requests optional hardware processing and releases effects', () => {
   const source = read(native+'WakeWordManager.kt');
-  for (const word of ['AudioSource.VOICE_RECOGNITION','NoiseSuppressor.isAvailable','AutomaticGainControl.isAvailable','effects.release()','maskPlayback = acknowledging()']) assert.ok(source.includes(word));
+  for (const word of ['AudioSource.VOICE_RECOGNITION','NoiseSuppressor.isAvailable','AutomaticGainControl.isAvailable','effects?.release()','maskPlayback = acknowledging()']) assert.ok(source.includes(word));
 });
 test('lockscreen surfacing never dismisses secure keyguard', () => {
   const source = read('jarvis-studio-gui/src-tauri/gen/android/app/src/main/java/com/arvo/app/MainActivity.kt');

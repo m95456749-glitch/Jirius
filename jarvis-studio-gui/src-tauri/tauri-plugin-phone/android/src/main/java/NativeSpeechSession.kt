@@ -37,7 +37,6 @@ internal class NativeSpeechSession(
         if (lastPartialText.isNotBlank() && !done) {
             text = lastPartialText
             android.util.Log.i(TAG, "STT_PARTIAL_DEBOUNCE_AUTO_FINISH")
-            safeToast("[NEX: HEARD] $lastPartialText")
             try { recognizer?.stopListening() } catch (_: Throwable) {}
             finish("")
         }
@@ -162,7 +161,6 @@ internal class NativeSpeechSession(
                 if (!current()) return
                 heardSpeech = true
                 android.util.Log.i(TAG, "STT_BEGINNING_OF_SPEECH seq=$mine")
-                safeToast(WakeDiagnostics.SPEECH_BEGINNING_LABEL)
                 silenceTimer?.let(handler::removeCallbacks)
                 postSpeechWatchdog?.let(handler::removeCallbacks)
                 postSpeechWatchdog = Runnable {
@@ -178,7 +176,6 @@ internal class NativeSpeechSession(
             override fun onBufferReceived(buffer: ByteArray?) {}
             override fun onEndOfSpeech() {
                 android.util.Log.i(TAG, "NEX: END_SPEECH")
-                safeToast(WakeDiagnostics.END_SPEECH_LABEL)
                 // Keep a short tail window for server-side recognition results that are
                 // still in flight when the endpoint callback arrives. Any newer partial
                 // updates lastPartialText; onResults wins immediately if it arrives first.
@@ -187,7 +184,6 @@ internal class NativeSpeechSession(
                 speechEndGraceRunnable = Runnable {
                     if (current() && lastPartialText.isNotBlank()) {
                         text = lastPartialText
-                        safeToast("[NEX: HEARD] $text")
                         finish("")
                     }
                 }
@@ -211,7 +207,6 @@ internal class NativeSpeechSession(
                 android.util.Log.w(TAG, "STT_ERROR: $code ($errorName) languageRetry=$languageUnavailableRetryUsed heard=$heardSpeech")
                 if (lastPartialText.isNotBlank()) {
                     text = lastPartialText
-                    safeToast("[NEX: HEARD] $text")
                     finish("")
                     return
                 }
@@ -231,7 +226,6 @@ internal class NativeSpeechSession(
                 postSpeechWatchdog?.let(handler::removeCallbacks); postSpeechWatchdog = null
                 text = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
                     .ifBlank { lastPartialText }
-                if (text.isNotBlank()) safeToast("[NEX: HEARD] $text")
                 finish("")
             }
             override fun onPartialResults(results: Bundle?) {
@@ -243,7 +237,6 @@ internal class NativeSpeechSession(
                     lastPartialText = partialText
                     heardSpeech = true
                     silenceTimer?.let(handler::removeCallbacks)
-                    safeToast("[NEX: PARTIAL] $partialText")
                     handler.removeCallbacks(partialFinalizeRunnable)
                     handler.postDelayed(partialFinalizeRunnable, 1_200L)
                 }
@@ -271,7 +264,6 @@ internal class NativeSpeechSession(
             }
             handler.postDelayed(silenceTimer!!, 5_000)
         }
-        safeToast(WakeDiagnostics.LISTENING_LABEL)
         android.util.Log.i(TAG, "STT_LISTENING language=${NativeSpeechPolicy.locale(language)} mode=standard")
         engine.startListening(intent)
         if (pcm != null) {
@@ -290,7 +282,6 @@ internal class NativeSpeechSession(
         silenceTimer?.let(handler::removeCallbacks); silenceTimer = null
         postSpeechWatchdog?.let(handler::removeCallbacks); postSpeechWatchdog = null
         val old = recognizer; recognizer = null
-        if (old != null) safeToast(WakeDiagnostics.CANCEL_LABEL)
         try { old?.stopListening() } catch (_: Throwable) {}
         try { old?.cancel() } catch (_: Throwable) {}
         try { old?.destroy() } catch (_: Throwable) {}
@@ -310,7 +301,7 @@ internal class NativeSpeechSession(
     }
 
     fun stop(requestId: String) { if (owner(requestId) && !done) recognizer?.stopListening() }
-    fun cancel(requestId: String) { if (owner(requestId)) { if (recognizer == null) safeToast(WakeDiagnostics.CANCEL_LABEL); finish(""); text = ""; preview = "" } }
+    fun cancel(requestId: String) { if (owner(requestId)) { finish(""); text = ""; preview = "" } }
     fun destroy() { finish(""); id = ""; text = ""; preview = "" }
     private fun finish(message: String) {
         val wasDone = done
@@ -330,7 +321,6 @@ internal class NativeSpeechSession(
         silenceTimer?.let(handler::removeCallbacks); silenceTimer = null
         postSpeechWatchdog?.let(handler::removeCallbacks); postSpeechWatchdog = null
         val old = recognizer; recognizer = null
-        if (old != null) safeToast(WakeDiagnostics.CANCEL_LABEL)
         // On HyperOS explicitly stop capture, then cancel/destroy the service object.
         // finish() marks the session done first, so callbacks caused by stop are ignored.
         try { old?.stopListening() } catch (_: Throwable) {}
