@@ -638,6 +638,8 @@ export function JarvisHUD({
         continuousVoice={continuousVoice}
         onStartContinuousVoice={onStartContinuousVoice}
         onStopContinuousVoice={onStopContinuousVoice}
+        liveTranscript={liveTranscript}
+        liveTranscriptInterim={liveTranscriptInterim}
         conversationMode={conversationMode}
         onConversationMode={onConversationMode}
         agentMode={agentMode}

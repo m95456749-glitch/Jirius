@@ -363,7 +363,6 @@ class WakeWordService : Service() {
     private fun scheduleSpeechRearm() {
         recycleHandler.removeCallbacks(rearmRunnable)
         recycleHandler.removeCallbacks(rearmReadinessWatchdog)
-        safeToast("[NEX: RE-ARMING]")
         rearmJob?.cancel()
         val generation = ++rearmGeneration
         rearmJob = rearmAudioWorker.launch {
@@ -371,15 +370,12 @@ class WakeWordService : Service() {
             try {
                 if (generation != rearmGeneration || captureActive || speechActive || MicrophoneOwnership.dormant() ||
                     !pausedForSpeech || isStoppedByUser || instance !== this@WakeWordService) return@launch
-                safeToast("[NEX: REARM_START]")
                 val old = manager
                 manager = null
-                safeToast("[NEX: AR_TEARDOWN]")
                 if (old != null) {
                     old.release()
                     if (!old.awaitReleasedBounded(300L)) {
                         android.util.Log.e(TAG, "[NEX: REARM_EX: TimeoutException] AR_TEARDOWN exceeded 300ms; continuing without blocking Main")
-                        safeToast("[NEX: REARM_EX: TimeoutException]")
                     }
                 }
                 if (generation != rearmGeneration || isStoppedByUser || instance !== this@WakeWordService) return@launch
@@ -405,15 +401,6 @@ class WakeWordService : Service() {
             }
         }
     }
-    private fun safeToast(message: String) {
-        if (android.os.Looper.myLooper() != android.os.Looper.getMainLooper()) {
-            recycleHandler.post { safeToast(message) }
-            return
-        }
-        try {
-            android.widget.Toast.makeText(applicationContext, message, android.widget.Toast.LENGTH_SHORT).show()
-        } catch (_: Throwable) { }
-    }
     private fun reportRearmException(
         failure: Throwable,
         exceptionName: String = failure.javaClass.simpleName,
@@ -423,7 +410,6 @@ class WakeWordService : Service() {
             return
         }
         android.util.Log.e(TAG, "wake microphone re-arm failed", failure)
-        safeToast("[NEX: REARM_EX: $exceptionName]")
         recycleHandler.removeCallbacks(rearmReadinessWatchdog)
         val stale = manager
         manager = null
@@ -534,28 +520,18 @@ class WakeWordService : Service() {
         val generation = ++engineGeneration
         return WakeWordManager(
             applicationContext,
-            onModelReady = {
-                if (instance === this && generation == engineGeneration && !isStoppedByUser) {
-                    safeToast("[NEX: WAKE_MODEL_READY]")
-                }
-            },
-            onReady = { recordingState ->
+            onReady = { _ ->
                 try {
                     if (instance === this && generation == engineGeneration && !pausedForSpeech && !isStoppedByUser) {
                         recycleHandler.removeCallbacks(rearmReadinessWatchdog)
                         lastError = null
-                        if (verifyStartupAudio) WakeDiagnostics.wakeArmed(applicationContext)
-                        else safeToast("[NEX: WAKE_ARMED: R_STATE=$recordingState]")
                         onStartResult?.also { callback -> onStartResult = null; callback(true, null) }
                     }
                 } catch (failure: Throwable) {
                     reportRearmException(failure)
                 }
             },
-            onAudioStage = { stage ->
-                if (stage == "REARM_HEALTH") WakeDiagnostics.rearmHealth(applicationContext)
-                else safeToast("[NEX: $stage]")
-            },
+            onAudioStage = { stage -> android.util.Log.d(TAG, "wake audio stage=$stage") },
             onFailure = { reason ->
                 if (instance === this && generation == engineGeneration && !pausedForSpeech) {
                     lastError = reason
@@ -563,8 +539,6 @@ class WakeWordService : Service() {
                         val exceptionType = reason.substringAfter(':').substringBefore(':')
                         reportRearmException(IllegalStateException(reason), exceptionType)
                     } else {
-                        val readCode = Regex("(?:read|code)=(-?\\d+)").find(reason)?.groupValues?.get(1) ?: "START"
-                        safeToast("[NEX: MIC_REARM_FAILED_$readCode]")
                         onStartResult?.also { callback -> onStartResult = null; callback(false, reason) }
                         manager?.release()
                         manager = null
@@ -604,13 +578,10 @@ class WakeWordService : Service() {
                                 // and reset the MediaPlayer before SpeechRecognizer is created.
                                 acknowledgement?.silence()
                                 // TEMPORARY FIELD DIAGNOSTICS — remove after Redmi 13X verification.
-                                if (janamPlayed) WakeDiagnostics.janamDone(applicationContext)
                                 val currentActivity = PhonePlugin.currentActivity
                                 if (currentActivity != null && !currentActivity.isFinishing && !currentActivity.isDestroyed) {
                                     prewarmEdgeTtsForWake()
                                     PhonePlugin.startNativeSpeechDirect(currentActivity)
-                                } else {
-                                    WakeDiagnostics.error(applicationContext, "NO_ACT")
                                 }
                                 onDetected?.invoke()
                                 releaseDetectionPower()
@@ -620,7 +591,6 @@ class WakeWordService : Service() {
                 }
                 recycleHandler.postAtFrontOfQueue {
                     if (instance === this && captureActive && !isStoppedByUser) {
-                        WakeDiagnostics.wake(applicationContext)
                         val chime = acknowledgement
                         if (chime == null) announce(false)
                         else if (!chime.play(announce))

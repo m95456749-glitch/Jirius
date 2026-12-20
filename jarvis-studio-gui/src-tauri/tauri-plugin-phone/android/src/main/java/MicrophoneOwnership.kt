@@ -34,6 +34,26 @@ internal object MicrophoneOwnership {
             lease = null
         }
     }
+    /** Keep the reservation across assistant playback and the next STT turn. */
+    @Synchronized fun retainNativeForConversation(token: Lease?): Boolean {
+        if (!conversation || token == null || token.owner != "native" || lease !== token) return false
+        nativeSttActive = false
+        return true
+    }
+    @Synchronized fun isNativeLease(token: Lease?): Boolean =
+        token != null && token.owner == "native" && lease === token
+    @Synchronized fun resumeNativeStt(token: Lease?): Boolean {
+        if (token == null || token.owner != "native" || lease !== token || nativeSttActive) return false
+        nativeSttActive = true
+        return true
+    }
+    /** Explicit follow-up timeout/farewell release; never called by ordinary STT completion. */
+    @Synchronized fun releaseConversationStt(token: Lease?) {
+        if (token != null && token.owner == "native" && lease === token) {
+            nativeSttActive = false
+            lease = null
+        }
+    }
     @Synchronized fun isNativeSttActive() = nativeSttActive
     @Synchronized fun release(token: Lease?) {
         if (token != null && token.owner != "native" && lease === token) lease = null

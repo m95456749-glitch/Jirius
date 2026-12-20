@@ -160,7 +160,10 @@ export function useVoice({
         if (generation !== listenGenerationRef.current) return false;
         micRef.current?.cancel();
         micRef.current = provider === "android"
-          ? new NativeMicRecorder(stored.language, setLiveTranscript)
+          ? new NativeMicRecorder(stored.language, (partial) => {
+              setLiveTranscript(partial);
+              setLiveTranscriptInterim(Boolean(partial));
+            })
           : new MicRecorder();
         setLiveTranscript("");
         setLiveTranscriptInterim(false);
@@ -169,13 +172,16 @@ export function useVoice({
         previewAbortRef.current = previewAbort;
         let previewBusy = false;
         await micRef.current.start({
+          followUp: continuousRef.current,
           onPreview: continuousRef.current && stored.groqKey && !localConversation ? async (blob) => {
             if (previewBusy || previewAbort.signal.aborted || generation !== listenGenerationRef.current) return;
             previewBusy = true;
             try {
               const partial = await transcribe(blob, { groqKey: stored.groqKey, language: stored.language, signal: previewAbort.signal, allowNativeFallback: false });
-              if (!previewAbort.signal.aborted && generation === listenGenerationRef.current && !isNoiseTranscript(partial))
+              if (!previewAbort.signal.aborted && generation === listenGenerationRef.current && !isNoiseTranscript(partial)) {
                 setLiveTranscript(normalizePersianTranscript(partial));
+                setLiveTranscriptInterim(true);
+              }
             } catch { /* A preview is provisional: final transcription owns errors/results. */ }
             finally { previewBusy = false; }
           } : undefined,
@@ -401,6 +407,7 @@ export function useVoice({
       // A stop/background event during upload invalidates the result before it reaches the brain.
       if (generation !== listenGenerationRef.current) return;
       if (text.trim()) setLiveTranscript(text);
+      setLiveTranscriptInterim(false);
       // Six seconds without speech ends the call quietly, without upload or retry.
       // A chained partial phrase must still be sent exactly once below.
       if (continuousRef.current && silent && !chain) {
@@ -637,6 +644,7 @@ export function useVoice({
     if (!(await startListen({ autoSend: true, nativeWake }))) {
       continuousRef.current = false;
       setContinuousVoice(false);
+      await setVoiceCaptureLease(false).catch(() => {});
       return false;
     }
     return true;
@@ -795,7 +803,8 @@ export function useVoice({
     let unlisten = () => {};
     void import("@tauri-apps/api/core")
       .then(({ addPluginListener }) => addPluginListener("phone", "native-speech-finished", (state) => {
-        if (!disposed && state?.done === true) void nativeWakeResultRef.current?.(state);
+        if (!disposed && state?.done === true && String(state?.id || "").startsWith("wake-"))
+          void nativeWakeResultRef.current?.(state);
       }))
       .then((stop) => {
         if (disposed) stop();
@@ -807,9 +816,8 @@ export function useVoice({
       unlisten();
     };
   }, []);
-  // Final native STT text is also emitted as a dedicated push event. Deliver straight
-  // to the same sendMessage function as typed chat; seq de-dup keeps durable polling
-  // from submitting the same recognizer result a second time.
+  // Route pushed native wake finals into the same request-scoped wake handler as
+  // durable polling. This preserves the native conversation lease and continuation.
   useEffect(() => {
     if (!inTauri()) return undefined;
     let disposed = false;
@@ -817,31 +825,19 @@ export function useVoice({
     const seen = new Set();
     const handleResult = async (payload) => {
       const text = typeof payload?.text === "string" ? payload.text.trim() : "";
-      if (disposed || !text) return;
-      const seq = Number(payload?.seq) || 0;
-      // Native session id distinguishes repeated, identical utterances. Text-only
-      // fallback is retained for older plugin builds that lack the id field.
       const id = typeof payload?.id === "string" ? payload.id : "";
-      const key = id ? `id:${id}` : seq > 0 ? `seq:${seq}` : `text:${text}`;
+      // Only wake-originated native results use this event for handoff. Manual native
+      // recordings are owned and finalized by NativeMicRecorder's request-scoped poll.
+      if (disposed || !text || !id.startsWith("wake-")) return;
+      const seq = Number(payload?.seq) || Number(id.slice(5)) || 0;
+      const key = `wake:${seq}:${id}`;
       if (seen.has(key) || (seq > 0 && processedWakeSeqRef.current.has(seq))) return;
       seen.add(key);
       if (seen.size > 256) seen.delete(seen.values().next().value);
-      if (seq > 0) {
-        processedWakeSeqRef.current.add(seq);
-        nativeWakeSeqRef.current = seq;
-        setWakeTriggered((n) => n + 1);
-      }
-      busyRef.current = false;
-      listeningRef.current = false;
-      listenStartingRef.current = false;
-      setLiveTranscript(text);
-      try {
-        pushWarning(`[NEX: CHAT_SENT] ${text}`);
-        await sendMessage(text);
-      } catch (error) {
-        if (seq > 0) processedWakeSeqRef.current.delete(seq);
-        pushWarning("ارسال متن تشخیص‌داده‌شده به چت ناموفق بود: " + (error?.message || error));
-      }
+      // Funnel push delivery through the same acknowledgement, conversation lease,
+      // TTS completion and follow-up path as durable wake polling. Never sendMessage
+      // directly here: that bypass used to terminate the conversation after turn one.
+      await nativeWakeResultRef.current?.({ ...payload, id, seq, text, done: true, ok: true });
     };
     const onWindowResult = (event) => { void handleResult(event.detail); };
     window.addEventListener("native-speech-result", onWindowResult);
@@ -854,7 +850,7 @@ export function useVoice({
       unlisten();
       window.removeEventListener("native-speech-result", onWindowResult);
     };
-  }, [busyRef, listeningRef, listenStartingRef, pushWarning, sendMessage]);
+  }, []);
   useEffect(() => {
     const handleWakeAutoCommand = (event) => {
       const detail = event?.detail;
@@ -888,8 +884,8 @@ export function useVoice({
   // through a ref that always holds the current ones.
   const wakeHandlersRef = useRef(null);
   useEffect(() => {
-    wakeHandlersRef.current = { sendHeard, freeToListen, startContinuousVoice };
-  }, [sendHeard, freeToListen, startContinuousVoice]);
+    wakeHandlersRef.current = { sendHeard, freeToListen, startContinuousVoice, startFollowUpListening };
+  }, [sendHeard, freeToListen, startContinuousVoice, startFollowUpListening]);
   const setAlwaysOnMode = useCallback(
     (on) => {
       setStored((prev) => {
@@ -965,13 +961,17 @@ export function useVoice({
             return;
           }
         }
-        // sendHeard opens a continuation recorder itself for a cut-off joiner. For
-        // a complete wake command, do not leave that foreground lease dormant: return
-        // it to the native wake FGS so the next utterance can wake NEX again.
+        // sendHeard can already open a recorder for a cut-off joiner. Otherwise hold
+        // the conversation lease through reply playback, then re-open STT after its
+        // completion and 150 ms acoustic settle. Do not return to wake-word mode here.
         if (foreground && continuousRef.current && generation === listenGenerationRef.current && !listeningRef.current) {
-          continuousRef.current = false;
-          setContinuousVoice(false);
-          await setVoiceCaptureLease(false);
+          await new Promise(resolve => setTimeout(resolve, 150));
+          if (continuousRef.current && generation === listenGenerationRef.current &&
+              !(await wakeHandlersRef.current?.startFollowUpListening?.())) {
+            continuousRef.current = false;
+            setContinuousVoice(false);
+            await setVoiceCaptureLease(false);
+          }
         }
       } catch (error) {
         continuousRef.current = false;

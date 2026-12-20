@@ -8,7 +8,6 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.ParcelFileDescriptor
-import android.widget.Toast
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
@@ -57,25 +56,7 @@ internal class NativeSpeechSession(
     private var done = true
     private var timeout: Runnable? = null
     private var languageUnavailableRetryUsed = false
-
-    /** Best-effort diagnostic toast: harmless with Android's throwing JVM stubs, but
-     * always dispatched to the UI thread on-device. Toast APIs may fail at any stage. */
-    private fun safeToast(message: String) {
-        try {
-            val appContext = try { context.applicationContext ?: context }
-            catch (_: Throwable) { context }
-            val showToast = Runnable {
-                try {
-                    try { Toast.makeText(appContext, message, Toast.LENGTH_SHORT).show() }
-                    catch (_: Throwable) { /* Android widget stubs can throw or return null. */ }
-                } catch (_: Throwable) { /* Diagnostics must never break recognition. */ }
-            }
-            try {
-                if (Looper.myLooper() == Looper.getMainLooper()) showToast.run()
-                else handler.post { try { showToast.run() } catch (_: Throwable) {} }
-            } catch (_: Throwable) { /* Headless JVM may not provide a usable Looper. */ }
-        } catch (_: Throwable) { /* Toasts are strictly non-critical. */ }
-    }
+    private var followUpMode = false
 
     fun state(requestId: String): JSObject = JSObject().apply {
         val mine = owner(requestId)
@@ -97,22 +78,27 @@ internal class NativeSpeechSession(
         clientId = requestId
     }
 
-    fun start(requestId: String, language: String, pcm: ByteArray?) {
+    fun start(requestId: String, language: String, pcm: ByteArray?, followUp: Boolean = false) {
         // SpeechRecognizer.createSpeechRecognizer/startListening silently fail off the
         // main looper. Every caller already posts to main; hop there if one ever does not.
         if (Looper.myLooper() != Looper.getMainLooper()) {
-            handler.post { start(requestId, language, pcm) }
+            handler.post { start(requestId, language, pcm, followUp) }
             return
         }
         NativeSpeechPolicy.validateId(requestId)
         if (!done) throw IllegalStateException("تشخیص گفتار دیگری در حال اجراست.")
-        dispose()
+        dispose(retainConversationLease = true)
         id = requestId; clientId = requestId; text = ""; preview = ""; lastPartialText = ""; error = ""; done = false; heardSpeech = false; micReady = false
         this.language = language
+        followUpMode = followUp
         languageUnavailableRetryUsed = false
         try {
-            ownership = MicrophoneOwnership.acquireNative()
-                ?: throw IllegalStateException("میکروفون هنوز آزاد نشده است؛ دوباره تلاش کنید.")
+            if (MicrophoneOwnership.isNativeLease(ownership)) {
+                check(MicrophoneOwnership.resumeNativeStt(ownership)) { "رزرو میکروفون مکالمه قابل بازیابی نیست." }
+            } else {
+                ownership = MicrophoneOwnership.acquireNative()
+                    ?: throw IllegalStateException("میکروفون هنوز آزاد نشده است؛ دوباره تلاش کنید.")
+            }
             if (!SpeechRecognizer.isRecognitionAvailable(context))
                 throw IllegalStateException("موتور تشخیص گفتار Android نصب یا فعال نیست.")
             if (pcm != null) NativeSpeechPolicy.validatePcm(pcm, Build.VERSION.SDK_INT)
@@ -121,7 +107,6 @@ internal class NativeSpeechSession(
             beginRecognizer(requestId, pcm)
         } catch (e: Exception) {
             android.util.Log.w(TAG, "STT_START_FAILED: ${e.message}")
-            safeToast(WakeDiagnostics.errorLabel("START"))
             finish(e.message ?: "موتور Android در دسترس نیست.")
         }
     }
@@ -134,8 +119,9 @@ internal class NativeSpeechSession(
             putExtra(RecognizerIntent.EXTRA_LANGUAGE, NativeSpeechPolicy.locale(language))
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
             putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
-            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, NativeSpeechPolicy.COMPLETE_SILENCE_MS)
-            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, NativeSpeechPolicy.POSSIBLY_COMPLETE_SILENCE_MS)
+            val endpointSilence = if (followUpMode) NativeSpeechPolicy.FOLLOW_UP_SILENCE_MS else NativeSpeechPolicy.COMPLETE_SILENCE_MS
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, endpointSilence)
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, endpointSilence)
             putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, NativeSpeechPolicy.MINIMUM_INPUT_MS)
         }
         if (pcm != null) {
@@ -153,7 +139,6 @@ internal class NativeSpeechSession(
                 if (!current()) return
                 micReady = true
                 android.util.Log.i(TAG, "STT_MIC_OPEN seq=$mine")
-                safeToast(WakeDiagnostics.MIC_OPEN_LABEL)
                 val readyState = state(if (clientId.isNotEmpty()) clientId else mine)
                 onReady(readyState)
                 partial(readyState)
@@ -171,13 +156,18 @@ internal class NativeSpeechSession(
                         catch (e: RuntimeException) { android.util.Log.w(TAG, "STT watchdog stopListening failed: ${e.message}") }
                     }
                 }
-                handler.postDelayed(postSpeechWatchdog!!, NativeSpeechPolicy.POST_SPEECH_WATCHDOG_MS)
+                scheduleSilenceTimer(mine)
+                handler.postDelayed(
+                    postSpeechWatchdog!!,
+                    if (followUpMode) NativeSpeechPolicy.FOLLOW_UP_WATCHDOG_MS else NativeSpeechPolicy.POST_SPEECH_WATCHDOG_MS,
+                )
             }
             override fun onRmsChanged(rmsdB: Float) {
                 if (current()) onRms(rmsdB)
             }
             override fun onBufferReceived(buffer: ByteArray?) {}
             override fun onEndOfSpeech() {
+                silenceTimer?.let(handler::removeCallbacks); silenceTimer = null
                 android.util.Log.i(TAG, "NEX: END_SPEECH")
                 // Keep a short tail window for server-side recognition results that are
                 // still in flight when the endpoint callback arrives. Any newer partial
@@ -219,7 +209,6 @@ internal class NativeSpeechSession(
                     retryWithoutOfflinePreference(mine, pcm)
                     return
                 }
-                safeToast("[NEX: ERR_$code ($errorName)]")
                 finish(errorName)
             }
             override fun onResults(results: Bundle?) {
@@ -239,9 +228,10 @@ internal class NativeSpeechSession(
                 if (partialText.isNotEmpty()) {
                     lastPartialText = partialText
                     heardSpeech = true
-                    silenceTimer?.let(handler::removeCallbacks)
+                    scheduleSilenceTimer(mine)
                     handler.removeCallbacks(partialFinalizeRunnable)
-                    handler.postDelayed(partialFinalizeRunnable, 1_200L)
+                    val finalizeDelay = if (followUpMode) NativeSpeechPolicy.FOLLOW_UP_SILENCE_MS else 1_200L
+                    handler.postDelayed(partialFinalizeRunnable, finalizeDelay)
                 }
                 partial(state(if (clientId.isNotEmpty()) clientId else mine))
             }
@@ -252,21 +242,12 @@ internal class NativeSpeechSession(
                     text = lastPartialText
                     finish("")
                 } else {
-                    safeToast(WakeDiagnostics.errorLabel("TIMEOUT"))
                     finish("مهلت تشخیص گفتار Android تمام شد؛ دوباره صحبت کنید.")
                 }
             }
         }
         handler.postDelayed(timeout!!, 35_000)
-        if (pcm == null) {
-            silenceTimer = Runnable {
-                if (id == mine && !done) {
-                    if (lastPartialText.isNotBlank()) text = lastPartialText
-                    finish("")
-                }
-            }
-            handler.postDelayed(silenceTimer!!, 5_000)
-        }
+        if (pcm == null) scheduleSilenceTimer(mine)
         android.util.Log.i(TAG, "STT_LISTENING language=${NativeSpeechPolicy.locale(language)} mode=standard")
         engine.startListening(intent)
         if (pcm != null) {
@@ -276,6 +257,18 @@ internal class NativeSpeechSession(
                 catch (_: Exception) { /* cancellation closes the pipe */ }
             }, "nex-stt-pcm").start()
         }
+    }
+
+    private fun scheduleSilenceTimer(mine: String) {
+        silenceTimer?.let(handler::removeCallbacks)
+        silenceTimer = Runnable {
+            if (id == mine && !done) {
+                if (lastPartialText.isNotBlank()) text = lastPartialText
+                finish("")
+            }
+        }
+        val delayMs = if (followUpMode) NativeSpeechPolicy.FOLLOW_UP_SILENCE_MS else 5_000L
+        handler.postDelayed(silenceTimer!!, delayMs)
     }
 
     /** Recreate the recognizer once after Error 12 using the standard online-capable intent. */
@@ -298,24 +291,39 @@ internal class NativeSpeechSession(
             beginRecognizer(mine, pcm)
         } catch (e: Exception) {
             android.util.Log.w(TAG, "STT_LANGUAGE_RETRY_FAILED: ${e.message}")
-            safeToast(WakeDiagnostics.errorLabel("LANGUAGE_RETRY"))
             finish(e.message ?: "موتور Android در دسترس نیست.")
         }
     }
 
     fun stop(requestId: String) { if (owner(requestId) && !done) recognizer?.stopListening() }
     fun cancel(requestId: String) { if (owner(requestId)) { finish(""); text = ""; preview = "" } }
-    fun destroy() { finish(""); id = ""; text = ""; preview = "" }
+    fun releaseConversationLease() {
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            handler.post { releaseConversationLease() }
+            return
+        }
+        done = true
+        dispose(retainConversationLease = false)
+        id = ""; clientId = ""; text = ""; preview = ""
+    }
+    fun destroy() {
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            handler.post { destroy() }
+            return
+        }
+        done = true
+        dispose(retainConversationLease = false)
+        id = ""; text = ""; preview = ""
+    }
     private fun finish(message: String) {
         val wasDone = done
         done = true; error = message
-        dispose()
+        dispose(retainConversationLease = true)
         if (!wasDone) {
-            WakeDiagnostics.sttTeardown(context)
             try { onFinish(state(id)) } catch (_: Exception) {}
         }
     }
-    private fun dispose() {
+    private fun dispose(retainConversationLease: Boolean = false) {
         check(Looper.myLooper() == Looper.getMainLooper()) {
             "SpeechRecognizer teardown must run on the main looper"
         }
@@ -331,6 +339,13 @@ internal class NativeSpeechSession(
         try { old?.cancel() } catch (_: Throwable) {}
         try { old?.destroy() } catch (_: Throwable) {}
         pipe?.forEach { try { it.close() } catch (_: Exception) {} }; pipe = null
-        MicrophoneOwnership.finishNativeStt(ownership); ownership = null
+        if (retainConversationLease && MicrophoneOwnership.retainNativeForConversation(ownership)) {
+            // SpeechRecognizer is gone, but the conversation reservation blocks wake-word
+            // AudioRecord until JS explicitly closes on 6s silence or a farewell.
+        } else {
+            MicrophoneOwnership.releaseConversationStt(ownership)
+            MicrophoneOwnership.finishNativeStt(ownership)
+            ownership = null
+        }
     }
 }

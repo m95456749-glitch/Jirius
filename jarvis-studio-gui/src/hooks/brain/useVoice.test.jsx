@@ -537,13 +537,13 @@ describe("secure credential startup diagnostics", () => {
 
 
 describe("visible wake continuation", () => {
-  it("returns the mic lease to native wake after a completed wake-originated reply", async () => {
+  it("reopens the follow-up mic after a completed foreground wake-originated reply", async () => {
     document.visibilityState = "visible";
     await wakeSays("سلام");
     expect(props.sendMessage).toHaveBeenCalledWith("سلام");
-    expect(voice.continuousVoice).toBe(false);
-    expect(mic.starts).toBe(0);
-    expect(setVoiceCaptureLease).toHaveBeenLastCalledWith(false);
+    expect(voice.continuousVoice).toBe(true);
+    expect(mic.starts).toBe(1);
+    expect(setVoiceCaptureLease).toHaveBeenLastCalledWith(true);
   });
   it("does not start a live microphone from a hidden wake delivery", async () => {
     document.visibilityState = "hidden";

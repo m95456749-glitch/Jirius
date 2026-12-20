@@ -6,6 +6,8 @@ internal object NativeSpeechPolicy {
     const val POSSIBLY_COMPLETE_SILENCE_MS = 1500L
     const val MINIMUM_INPUT_MS = 1500L
     const val POST_SPEECH_WATCHDOG_MS = 5000L
+    const val FOLLOW_UP_SILENCE_MS = 6000L
+    const val FOLLOW_UP_WATCHDOG_MS = 8000L
     fun locale(language: String) = if (language == "en") "en-US" else "fa-IR"
     fun validateId(id: String) { require(id.isNotBlank() && id.length <= 100) }
     fun validatePcm(pcm: ByteArray, sdk: Int) {

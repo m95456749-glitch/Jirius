@@ -130,6 +130,11 @@
   color: var(--text-pri);
   white-space: pre-wrap;
 }
+.cv-bubble--interim {
+  opacity: 0.68;
+  font-style: italic;
+  border-style: dashed !important;
+}
 .cv-msg--user.cv-msg--cont .cv-bubble {
   border-top-right-radius: 6px;
 }

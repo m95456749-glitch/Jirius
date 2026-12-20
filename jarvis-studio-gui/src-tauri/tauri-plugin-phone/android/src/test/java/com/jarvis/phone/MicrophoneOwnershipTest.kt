@@ -52,6 +52,24 @@ class MicrophoneOwnershipTest {
         val wake = MicrophoneOwnership.acquireWake()!!
         MicrophoneOwnership.release(wake)
     }
+    @Test fun completedSttKeepsConversationMicReservationUntilExplicitClose() {
+        MicrophoneOwnership.beginConversation()
+        val native = MicrophoneOwnership.acquireNative()!!
+        assertTrue(MicrophoneOwnership.retainNativeForConversation(native))
+        assertFalse(MicrophoneOwnership.isNativeSttActive())
+        assertTrue(MicrophoneOwnership.busy())
+        assertFalse(MicrophoneOwnership.canAcquireForWakeWord())
+        assertNull(MicrophoneOwnership.acquireNative())
+        assertTrue(MicrophoneOwnership.resumeNativeStt(native))
+        assertTrue(MicrophoneOwnership.isNativeSttActive())
+        assertTrue(MicrophoneOwnership.retainNativeForConversation(native))
+
+        MicrophoneOwnership.endConversation()
+        MicrophoneOwnership.releaseConversationStt(native)
+        assertTrue(MicrophoneOwnership.canAcquireForWakeWord())
+        val wake = MicrophoneOwnership.acquireWake()!!
+        MicrophoneOwnership.release(wake)
+    }
     @Test fun staleCallbackCannotUnlockNewOwner() {
         val old = MicrophoneOwnership.acquireNative()!!
         MicrophoneOwnership.finishNativeStt(old)

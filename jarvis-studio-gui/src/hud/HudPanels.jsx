@@ -1098,7 +1098,7 @@ const ChatMessage = memo(function ChatMessage({
           NEX
         </div>
       )}
-      <div className={`cv-bubble${m.streaming ? " cv-bubble--live" : ""}`}>
+      <div className={`cv-bubble${m.streaming ? " cv-bubble--live" : ""}${m.interim ? " cv-bubble--interim" : ""}`}>
         {user ? (
           <>
             {m.image && <img className="cv-photo" src={m.image} alt={t("Attached photo")} />}
@@ -1240,6 +1240,8 @@ export function ChatOverlay({
   continuousVoice,
   onStartContinuousVoice,
   onStopContinuousVoice,
+  liveTranscript = "",
+  liveTranscriptInterim = false,
   conversationMode,
   onConversationMode,
   agentMode = false, // the agent row (brain/agents.ts) and the header's Agents switch
@@ -1446,6 +1448,10 @@ export function ChatOverlay({
     );
   }
 
+  const visibleMessages = liveTranscriptInterim && liveTranscript.trim()
+    ? [...messages, { id: "nex-live-stt-interim", role: "user", text: liveTranscript, streaming: true, interim: true }]
+    : messages;
+
   return (
     <Sheet
       open={open}
@@ -1591,11 +1597,11 @@ export function ChatOverlay({
       }
     >
       <div className="cv" aria-live="polite">
-        {messages.map((m, i) => (
+        {visibleMessages.map((m, i) => (
           <ChatMessage
             key={m.id}
             m={m}
-            pos={chatPos(messages, i)}
+            pos={chatPos(visibleMessages, i)}
             runAction={runAction}
             onCopy={copy}
             onOpenTasks={onOpenTasks}
