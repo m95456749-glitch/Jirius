@@ -7,6 +7,8 @@ on:
     paths:
       - ".github/workflows/build-apk.yml"
       - "jarvis-studio-gui/src-tauri/**"
+      - "scripts/test_golden_stable.py"
+      - "scripts/test_stable_signing.py"
 
 permissions:
   contents: write
