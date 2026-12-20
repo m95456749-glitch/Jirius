@@ -28,7 +28,7 @@ jobs:
         shell: bash
         run: |
           set -o pipefail
-          ./gradlew testReleaseUnitTest --no-daemon --info 2>&1 | tee "$RUNNER_TEMP/kotlin-junit.log"
+          bash ./gradlew testReleaseUnitTest --no-daemon --info 2>&1 | tee "$RUNNER_TEMP/kotlin-junit.log"
       - name: Print JUnit XML results into the Actions log
         if: always()
         working-directory: jarvis-studio-gui/src-tauri/gen/android
