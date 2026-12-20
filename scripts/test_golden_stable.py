@@ -52,7 +52,7 @@ class GoldenStableTests(unittest.TestCase):
 
     def test_exact_release_designation_and_order(self):
         config = json.loads((ROOT / 'jarvis-studio-gui/src-tauri/tauri.conf.json').read_text())
-        self.assertEqual((config['version'], config['bundle']['android']['versionCode']), ('3.2.1', 3020032))
+        self.assertEqual((config['version'], config['bundle']['android']['versionCode']), ('3.2.2', 3020033))
         workflow = (ROOT / '.github/workflows/build-apk.yml').read_text()
         self.assertIn("bash ./gradlew :tauri-plugin-phone:testDebugUnitTest", workflow)
         self.assertIn("Tauri invokes Gradle assembleRelease", workflow)
@@ -60,10 +60,20 @@ class GoldenStableTests(unittest.TestCase):
         verify = workflow.index('"$tools/apksigner" verify --verbose --print-certs "$apk"')
         align = workflow.index('"$tools/zipalign" -c -P 16 -v 4 "$apk"')
         self.assertLess(workflow.index('bash ./gradlew :tauri-plugin-phone:testDebugUnitTest'), workflow.index('npx tauri android build --apk --target aarch64'))
-        self.assertLess(workflow.index('Tauri invokes Gradle assembleRelease'), align)
+        model_prepare = workflow.index('python3 scripts/prepare-persian-wake.py')
+        android_compile = workflow.index('npx tauri android build --apk --target aarch64')
+        asset_gate = workflow.index("unzip -l \"$apk\" | grep -E 'assets/.*vosk|assets/.*model'")
+        publish = workflow.index('gh release create "$tag"')
+        self.assertLess(model_prepare, android_compile)
+        self.assertLess(workflow.index('bash ./gradlew :tauri-plugin-phone:testDebugUnitTest'), android_compile)
+        self.assertLess(android_compile, asset_gate)
+        self.assertLess(asset_gate, publish)
         self.assertLess(align, verify)
+        self.assertIn('assets/wake-fa/am/final.mdl', workflow)
+        self.assertIn('APKSizeAnomaly', workflow)
+        self.assertIn('"$SIZE" -lt 80000000', workflow)
         self.assertIn('keytool -printcert -jarfile "$apk"', workflow)
-        self.assertIn('NEX-3.2.1-3020032-stable-arm64.apk', workflow)
+        self.assertIn('NEX-3.2.2-3020033-stable-arm64.apk', workflow)
         self.assertIn('gh release create "$tag"', workflow)
 
     def test_strict_api34_build_and_native_extraction(self):
