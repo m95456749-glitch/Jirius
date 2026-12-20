@@ -23,24 +23,24 @@ jobs:
           distribution: temurin
           java-version: 17
           cache: gradle
-      - name: Run Kotlin unit tests
+      - name: Run Kotlin unit tests and print Gradle diagnostics
         working-directory: jarvis-studio-gui/src-tauri/gen/android
         shell: bash
         run: |
-          set -o pipefail
-          bash ./gradlew testReleaseUnitTest --no-daemon --info 2>&1 | tee "$RUNNER_TEMP/kotlin-junit.log"
-      - name: Print JUnit XML results into the Actions log
-        if: always()
-        working-directory: jarvis-studio-gui/src-tauri/gen/android
-        shell: bash
-        run: |
-          shopt -s nullglob globstar
-          reports=(**/build/test-results/testReleaseUnitTest/*.xml)
-          if ((${#reports[@]} == 0)); then
-            echo "No testReleaseUnitTest JUnit XML files were produced."
-            exit 0
-          fi
-          for report in "${reports[@]}"; do
-            echo "===== JUNIT XML: $report ====="
+          set +e
+          bash ./gradlew testReleaseUnitTest --no-daemon --stacktrace --info 2>&1 | tee gradle-test.log
+          TEST_EXIT_CODE=${PIPESTATUS[0]}
+          echo "GRADLE_EXIT_CODE=$TEST_EXIT_CODE"
+
+          echo "=== TEST REPORT FILES (HTML and JUnit XML) ==="
+          find . \( -path "*/build/reports/tests/*" -name "*.html" -o -path "*/build/test-results/*" -name "*.xml" \) -type f -print
+          while IFS= read -r report; do
+            echo "===== TEST REPORT: $report ====="
             cat "$report"
-          done
+          done < <(find . \( -path "*/build/reports/tests/*" -name "*.html" -o -path "*/build/test-results/*" -name "*.xml" \) -type f -print)
+
+          if [ "$TEST_EXIT_CODE" -ne 0 ]; then
+            echo "=== FULL GRADLE FAILURE LOG ==="
+            cat gradle-test.log
+            exit "$TEST_EXIT_CODE"
+          fi
