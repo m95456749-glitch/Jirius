@@ -220,14 +220,11 @@ jobs:
           assert 'compileSdk = 34' in g and 'targetSdk = 34' in g and 'minSdk = 24' in g
           PY
           python3 scripts/verify-stable-signing.py
-      - name: Build signed ARM64 release APK through Tauri and Gradle
+      - name: Build signed ARM64 release APK (Tauri invokes Gradle assembleRelease)
         working-directory: jarvis-studio-gui
         run: |
           set -euo pipefail
           npx tauri android build --apk --target aarch64
-      - name: Confirm Gradle release assembly task
-        working-directory: jarvis-studio-gui/src-tauri/gen/android
-        run: bash ./gradlew assembleRelease --no-daemon
       - name: Align APK, sign and enforce APK verification gates
         shell: bash
         run: |
