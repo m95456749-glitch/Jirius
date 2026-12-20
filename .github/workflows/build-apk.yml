@@ -119,17 +119,20 @@ jobs:
           bash ./gradlew :tauri-plugin-phone:testDebugUnitTest --no-daemon --stacktrace --info 2>&1 | tee gradle-test.log
           TEST_EXIT_CODE=${PIPESTATUS[0]}
           echo "GRADLE_EXIT_CODE=$TEST_EXIT_CODE"
-          echo "=== TEST REPORT FILES (HTML and JUnit XML) ==="
-          find . \( -path "*/build/reports/tests/*" -name "*.html" -o -path "*/build/test-results/*" -name "*.xml" \) -type f -print
+          REPORT_ROOT="$GITHUB_WORKSPACE/jarvis-studio-gui/src-tauri"
+          export REPORT_ROOT
+          echo "=== TEST REPORT FILES (HTML and JUnit XML) under $REPORT_ROOT ==="
+          find "$REPORT_ROOT" \( -path "*/build/reports/tests/*" -name "*.html" -o -path "*/build/test-results/*" -name "*.xml" \) -type f -print
           while IFS= read -r report; do
             echo "===== TEST REPORT: $report ====="
             cat "$report"
-          done < <(find . \( -path "*/build/reports/tests/*" -name "*.html" -o -path "*/build/test-results/*" -name "*.xml" \) -type f -print)
+          done < <(find "$REPORT_ROOT" \( -path "*/build/reports/tests/*" -name "*.html" -o -path "*/build/test-results/*" -name "*.xml" \) -type f -print)
           python3 - <<'PY'
           from pathlib import Path
+          import os
           import xml.etree.ElementTree as ET
 
-          reports = sorted(Path(".").glob("**/build/test-results/testDebugUnitTest/*.xml"))
+          reports = sorted(Path(os.environ["REPORT_ROOT"]).glob("**/build/test-results/testDebugUnitTest/*.xml"))
           if not reports:
               print("::warning title=JUnit results unavailable::No testDebugUnitTest XML report was generated")
           for report in reports:
