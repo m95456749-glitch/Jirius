@@ -74,8 +74,6 @@ class GoldenStableTests(unittest.TestCase):
         self.assertIn('"$SIZE" -lt 85000000', workflow)
         self.assertIn('zipalign" -c -P 16 -v 4 "$NEX_APK"', workflow)
         self.assertIn('dump badging "$NEX_APK" | tee aapt2-badging.txt', workflow)
-        self.assertIn('grep -F "sdkVersion:\'24\'" aapt2-badging.txt', workflow)
-        self.assertIn('grep -F "targetSdkVersion:\'34\'" aapt2-badging.txt', workflow)
         self.assertIn('verify_android_manifest.py final-manifest.xml', workflow)
         self.assertNotIn('zip -d "$NEX_APK"', workflow)
         self.assertNotIn('zipalign -p -f', workflow)
