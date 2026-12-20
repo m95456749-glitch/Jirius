@@ -425,31 +425,14 @@ describe("explicit foreground voice conversation (mocked engines)", () => {
     expect(props.sendMessage).toHaveBeenCalledWith("خدانگهدار");
     expect(mic.starts).toBe(1);
   });
-  it("shows provisional Persian without submitting it to the model", async () => {
+  it("does not make network preview requests; only the final transcript reaches the model", async () => {
     await act(async () => voice.startContinuousVoice());
-    heard = "مي خواهم كد";
-    await act(async () => mic.preview(new Blob(["preview"])));
-    expect(voice.liveTranscript).toBe("می خواهم کد");
+    expect(mic.preview).toBeUndefined();
+    expect(transcribe).not.toHaveBeenCalled();
     expect(props.sendMessage).not.toHaveBeenCalled();
-    heard = "درخواست کامل";
+    heard = "درخواست نهایی";
     await speakerStops();
-    expect(props.sendMessage).toHaveBeenCalledWith("درخواست کامل");
-  });
-  it("aborts previews on stop and ignores late provisional results", async () => {
-    let complete;
-    let signal;
-    vi.mocked(transcribe).mockImplementationOnce((_blob, opts) => {
-      signal = opts.signal;
-      return new Promise(resolve => { complete = resolve; });
-    });
-    await act(async () => voice.startContinuousVoice());
-    let pending;
-    await act(async () => { pending = mic.preview(new Blob(["preview"])); });
-    await act(async () => voice.stopContinuousVoice());
-    expect(signal.aborted).toBe(true);
-    await act(async () => { complete("دیررس"); await pending; });
-    expect(voice.liveTranscript).toBe("");
-    expect(props.sendMessage).not.toHaveBeenCalled();
+    expect(props.sendMessage).toHaveBeenCalledWith("درخواست نهایی");
   });
   it("drops a late transcription when stopped", async () => {
     let resolveTranscription;

@@ -940,18 +940,20 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
      * Android System TTS is disabled, so there is no second on-device engine for Latin runs
      * ("Groq", "API", "Redmi") or for an English reply.
      */
+    private fun getSpeechAudioSession(): SpeechAudioSession {
+        return speechAudioSession ?: SpeechAudioSession(AndroidSpeechAudioBackend(activity)) {
+            // Callbacks are on main. An interrupted reply is not a completed reply.
+            failSpeech("Audio playback was interrupted.")
+        }.also { speechAudioSession = it }
+    }
+
     private fun startSpeech(text: String) {
         val generation = ++speakGeneration
         stopCurrentSpeech()
         pcmSpeechPlayer?.stop()
         pcmSpeechPlayer = null
         WakeWordService.pauseForSpeech()
-        val session = speechAudioSession ?: try {
-            SpeechAudioSession(AndroidSpeechAudioBackend(activity)) {
-                // Callbacks are on main. An interrupted reply is not a completed reply.
-                failSpeech("Audio playback was interrupted.")
-            }.also { speechAudioSession = it }
-        } catch (_: Exception) {
+        val session = try { getSpeechAudioSession() } catch (_: Exception) {
             failSpeech("Could not initialize Android audio playback.")
             return
         }
@@ -1167,9 +1169,7 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
 
     /** Create the same bounded 24 kHz PCM player used by Gemini and Edge. Main thread only. */
     private fun createPcmSpeechPlayer(generation: Int, engine: String): PcmSpeechPlayer {
-        val session = speechAudioSession ?: SpeechAudioSession(AndroidSpeechAudioBackend(activity)) {
-            failSpeech("Audio playback was interrupted.")
-        }.also { speechAudioSession = it }
+        val session = getSpeechAudioSession()
         if (!session.begin()) throw IllegalStateException("Android audio focus was not granted.")
 
         lateinit var player: PcmSpeechPlayer
@@ -1562,8 +1562,18 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
         val args = invoke.parseArgs(WakeWordStartArgs::class.java)
         args.captureActive?.let {
             activity.runOnUiThread {
+                if (it) {
+                    val focusGranted = try { getSpeechAudioSession().beginConversation() } catch (_: Exception) { false }
+                    if (!focusGranted) {
+                        invoke.resolve(result(false, "Android audio focus was not granted for the conversation."))
+                        return@runOnUiThread
+                    }
+                }
                 WakeWordService.setCaptureActive(it) {
-                    if (!it) nativeSpeech.releaseConversationLease()
+                    if (!it) {
+                        nativeSpeech.releaseConversationLease()
+                        speechAudioSession?.endConversation()
+                    }
                     invoke.resolve(result(true, "Wake AudioRecord released; voice lease updated"))
                 }
             }
@@ -1925,6 +1935,8 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
             tts?.shutdown()
         } catch (_: Exception) {
         }
+        // Closing the plugin is a complete conversation exit; release any retained focus.
+        speechAudioSession?.endConversation()
         // Embedded and streamed voices own their own AudioTrack and worker threads.
         // cancelSpeech's independent reaper waits for streamed workers before reopening wake word.
         speechAudioSession = null

@@ -108,7 +108,6 @@ export function useVoice({
   const [liveTranscript, setLiveTranscript] = useState("");
   const [liveTranscriptInterim, setLiveTranscriptInterim] = useState(false);
   const [audioLevel, setAudioLevel] = useState(0);
-  const previewAbortRef = useRef(null);
   const bargeMonitorRef = useRef(null);
   const bargePendingRef = useRef(null);
   const bargeAvailableRef = useRef(true);
@@ -167,24 +166,11 @@ export function useVoice({
           : new MicRecorder();
         setLiveTranscript("");
         setLiveTranscriptInterim(false);
-        previewAbortRef.current?.abort();
-        const previewAbort = new AbortController();
-        previewAbortRef.current = previewAbort;
-        let previewBusy = false;
         await micRef.current.start({
           followUp: continuousRef.current,
-          onPreview: continuousRef.current && stored.groqKey && !localConversation ? async (blob) => {
-            if (previewBusy || previewAbort.signal.aborted || generation !== listenGenerationRef.current) return;
-            previewBusy = true;
-            try {
-              const partial = await transcribe(blob, { groqKey: stored.groqKey, language: stored.language, signal: previewAbort.signal, allowNativeFallback: false });
-              if (!previewAbort.signal.aborted && generation === listenGenerationRef.current && !isNoiseTranscript(partial)) {
-                setLiveTranscript(normalizePersianTranscript(partial));
-                setLiveTranscriptInterim(true);
-              }
-            } catch { /* A preview is provisional: final transcription owns errors/results. */ }
-            finally { previewBusy = false; }
-          } : undefined,
+          // Never send provisional audio for remote preview transcription. Native
+          // recognizer interim callbacks can update the UI locally; only the final
+          // transcript enters the model pipeline.
           voiceProcessing: true, // request AGC/NS/AEC for tap-to-talk as well as live calls
           shouldContinue: () => generation === listenGenerationRef.current,
           onInterrupted: () => {
@@ -194,7 +180,6 @@ export function useVoice({
             listeningRef.current = false;
             micRef.current?.cancel();
             transcriptionAbortRef.current?.abort();
-            previewAbortRef.current?.abort();
             continuousRef.current = false;
             setContinuousVoice(false);
             setStatus("idle");
@@ -254,7 +239,6 @@ export function useVoice({
   );
 
   const cancelListen = useCallback(async () => {
-    previewAbortRef.current?.abort();
     bargeMonitorRef.current?.cancel();
     bargeMonitorRef.current = null;
     bargePendingRef.current?.resolve(null);
@@ -340,7 +324,6 @@ export function useVoice({
       if (!providedBlob && (!listeningRef.current || !micRef.current)) return;
       if (providedBlob && !continuousRef.current) return;
       const generation = listenGenerationRef.current;
-      previewAbortRef.current?.abort();
       const heardAt = Date.now();
       const chain = chainRef.current;
       chainRef.current = null;
@@ -683,7 +666,6 @@ export function useVoice({
       document.removeEventListener("visibilitychange", visibility);
       continuousRef.current = false;
       transcriptionAbortRef.current?.abort();
-      previewAbortRef.current?.abort();
       bargeMonitorRef.current?.cancel();
       bargePendingRef.current?.resolve(null);
       bargePendingRef.current = null;

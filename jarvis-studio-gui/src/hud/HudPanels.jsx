@@ -1448,10 +1448,6 @@ export function ChatOverlay({
     );
   }
 
-  const visibleMessages = liveTranscriptInterim && liveTranscript.trim()
-    ? [...messages, { id: "nex-live-stt-interim", role: "user", text: liveTranscript, streaming: true, interim: true }]
-    : messages;
-
   return (
     <Sheet
       open={open}
@@ -1596,12 +1592,20 @@ export function ChatOverlay({
         </div>
       }
     >
+      <div
+        className={`cv-live-float${liveTranscriptInterim && liveTranscript.trim() ? " is-visible" : ""}`}
+        aria-hidden={!liveTranscriptInterim || !liveTranscript.trim()}
+        aria-live="polite"
+      >
+        <span className="cv-live-float__pulse" aria-hidden="true" />
+        <span>{liveTranscript}</span>
+      </div>
       <div className="cv" aria-live="polite">
-        {visibleMessages.map((m, i) => (
+        {messages.map((m, i) => (
           <ChatMessage
             key={m.id}
             m={m}
-            pos={chatPos(visibleMessages, i)}
+            pos={chatPos(messages, i)}
             runAction={runAction}
             onCopy={copy}
             onOpenTasks={onOpenTasks}
