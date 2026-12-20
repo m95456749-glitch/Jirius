@@ -52,7 +52,7 @@ class GoldenStableTests(unittest.TestCase):
 
     def test_exact_release_designation_and_order(self):
         config = json.loads((ROOT / 'jarvis-studio-gui/src-tauri/tauri.conf.json').read_text())
-        self.assertEqual((config['version'], config['bundle']['android']['versionCode']), ('3.2.2', 3020033))
+        self.assertEqual((config['version'], config['bundle']['android']['versionCode']), ('3.2.3', 3020034))
         workflow = (ROOT / '.github/workflows/build-apk.yml').read_text()
         self.assertIn("bash ./gradlew :tauri-plugin-phone:testDebugUnitTest", workflow)
         self.assertIn("Tauri invokes Gradle assembleRelease", workflow)
@@ -71,9 +71,14 @@ class GoldenStableTests(unittest.TestCase):
         self.assertLess(align, verify)
         self.assertIn('assets/wake-fa/am/final.mdl', workflow)
         self.assertIn('APKSizeAnomaly', workflow)
-        self.assertIn('"$SIZE" -lt 80000000', workflow)
+        self.assertIn('"$SIZE" -lt 85000000', workflow)
+        self.assertIn('zipalign" -c -P 16 -v 4 "$apk"', workflow)
+        self.assertIn('dump badging "$apk" | tee aapt2-badging.txt', workflow)
+        self.assertIn('verify_android_manifest.py final-manifest.xml', workflow)
+        self.assertNotIn('zip -d "$apk"', workflow)
+        self.assertNotIn('zipalign -p -f', workflow)
         self.assertIn('keytool -printcert -jarfile "$apk"', workflow)
-        self.assertIn('NEX-3.2.2-3020033-stable-arm64.apk', workflow)
+        self.assertIn('NEX-3.2.3-3020034-stable-arm64.apk', workflow)
         self.assertIn('gh release create "$tag"', workflow)
 
     def test_strict_api34_build_and_native_extraction(self):
