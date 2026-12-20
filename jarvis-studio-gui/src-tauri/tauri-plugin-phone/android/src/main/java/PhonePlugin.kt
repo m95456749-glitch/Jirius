@@ -2003,7 +2003,8 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
                 }
                 pendingNativeSpeechId = null
                 directWakeSpeechError = null
-                WakeWordService.consumeHandoff()
+                if (sessionId.startsWith("wake-")) WakeWordService.nativeSpeechFinished()
+                else WakeWordService.consumeHandoff()
                 try { trigger("native-speech-finished", state) } catch (_: RuntimeException) { }
                 val finalText = state.optString("text").trim()
                 if (finalText.isNotEmpty()) {
@@ -2143,7 +2144,7 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
             completedNativeWakeState = failedState
             pendingNativeSpeechId = null
             directWakeSpeechError = null
-            WakeWordService.consumeHandoff()
+            WakeWordService.nativeSpeechFinished()
             try { trigger("native-speech-finished", failedState) } catch (_: RuntimeException) { }
             WakeDiagnostics.error(liveActivity, "START")
             android.util.Log.e("PhonePlugin", "DIRECT_WAKE_STT_START_FAILED: $message", error)
@@ -2190,7 +2191,7 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
                         if (pendingNativeSpeechId == args.id) {
                             pendingNativeSpeechId = null
                             directWakeSpeechError = null
-                            if (args.id.startsWith("wake-")) WakeWordService.consumeHandoff()
+                            if (args.id.startsWith("wake-")) WakeWordService.nativeSpeechFinished()
                         }
                         nativeSpeech.cancel(args.id)
                     }

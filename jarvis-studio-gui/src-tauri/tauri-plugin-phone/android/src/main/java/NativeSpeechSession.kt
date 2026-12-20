@@ -308,6 +308,7 @@ internal class NativeSpeechSession(
         done = true; error = message
         dispose()
         if (!wasDone) {
+            WakeDiagnostics.sttTeardown(context)
             try { onFinish(state(id)) } catch (_: Exception) {}
         }
     }

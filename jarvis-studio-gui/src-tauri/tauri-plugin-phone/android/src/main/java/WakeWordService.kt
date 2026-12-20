@@ -137,6 +137,13 @@ class WakeWordService : Service() {
             } ?: clearPendingWake()
         }
 
+        /** Called only after STT has terminated (or failed before starting), never when
+         * the recognizer is merely being handed the microphone. */
+        fun nativeSpeechFinished() {
+            consumeHandoff()
+            instance?.armConversationRecoveryWatchdog()
+        }
+
         /** The native recognizer confirmed mic-open; the direct wake path needs no JS ack. */
         fun nativeSpeechStarted() { instance?.releaseNativeSpeechPower() }
 
@@ -263,6 +270,44 @@ class WakeWordService : Service() {
     @Volatile private var speechActive = false
     private var handoffPending = false
     private var releasing: WakeWordManager? = null
+    private var conversationWatchdogGeneration = 0L
+    private var conversationWatchdog: Runnable? = null
+
+    /** STT completion starts an independent 10 s fallback; it does not depend on the
+     * handoffPending flag, which is deliberately cleared as soon as PhonePlugin consumes it. */
+    private fun armConversationRecoveryWatchdog() {
+        if (android.os.Looper.myLooper() != android.os.Looper.getMainLooper()) {
+            recycleHandler.post { armConversationRecoveryWatchdog() }
+            return
+        }
+        cancelConversationRecoveryWatchdog()
+        val generation = conversationWatchdogGeneration
+        val watchdog = Runnable {
+            if (generation != conversationWatchdogGeneration || instance !== this ||
+                (!captureActive && !MicrophoneOwnership.dormant())) return@Runnable
+            android.util.Log.w(TAG, "conversation lease watchdog expired after STT; forcing native wake recovery")
+            WakeDiagnostics.watchdog(applicationContext)
+            captureActive = false
+            handoffPending = false
+            captureRevision++
+            clearPendingWake()
+            releaseNativeSpeechPower()
+            // STT has finished before this watchdog is armed. Clear only conversation
+            // and a stale native-STT token; never steal another owner's wake lease.
+            MicrophoneOwnership.recoverConversation()
+            conversationWatchdog = null
+            resumeAfterSpeechInternal()
+        }
+        conversationWatchdog = watchdog
+        recycleHandler.postDelayed(watchdog, 10_000L)
+    }
+
+    private fun cancelConversationRecoveryWatchdog() {
+        conversationWatchdogGeneration++
+        conversationWatchdog?.let(recycleHandler::removeCallbacks)
+        conversationWatchdog = null
+    }
+
     private val captureLeaseTimeout = Runnable {
         // Expiry is crash recovery, not permission to steal an active ASR mic.
         if (handoffPending && !MicrophoneOwnership.busy() && !speechActive) {
@@ -278,9 +323,11 @@ class WakeWordService : Service() {
         captureActive = active
         recycleHandler.removeCallbacks(captureLeaseTimeout)
         if (active) {
+            cancelConversationRecoveryWatchdog()
             pauseForSpeechInternal(released)
             recycleHandler.postDelayed(captureLeaseTimeout, 45_000L)
         } else {
+            cancelConversationRecoveryWatchdog()
             handoffPending = false
             clearPendingWake()
             releaseNativeSpeechPower()
@@ -343,7 +390,7 @@ class WakeWordService : Service() {
                     return@launch
                 }
                 pausedForSpeech = false
-                val resumed = newManager()
+                val resumed = newManager(verifyStartupAudio = true)
                 manager = resumed
                 scheduleRecycle()
                 recycleHandler.post { if (generation == rearmGeneration) watchManagerReadiness() }
@@ -483,7 +530,7 @@ class WakeWordService : Service() {
     }
 
     private var engineGeneration = 0
-    private fun newManager(): WakeWordManager {
+    private fun newManager(verifyStartupAudio: Boolean = false): WakeWordManager {
         val generation = ++engineGeneration
         return WakeWordManager(
             applicationContext,
@@ -497,14 +544,18 @@ class WakeWordService : Service() {
                     if (instance === this && generation == engineGeneration && !pausedForSpeech && !isStoppedByUser) {
                         recycleHandler.removeCallbacks(rearmReadinessWatchdog)
                         lastError = null
-                        safeToast("[NEX: WAKE_ARMED: R_STATE=$recordingState]")
+                        if (verifyStartupAudio) WakeDiagnostics.wakeArmed(applicationContext)
+                        else safeToast("[NEX: WAKE_ARMED: R_STATE=$recordingState]")
                         onStartResult?.also { callback -> onStartResult = null; callback(true, null) }
                     }
                 } catch (failure: Throwable) {
                     reportRearmException(failure)
                 }
             },
-            onAudioStage = { stage -> safeToast("[NEX: $stage]") },
+            onAudioStage = { stage ->
+                if (stage == "REARM_HEALTH") WakeDiagnostics.rearmHealth(applicationContext)
+                else safeToast("[NEX: $stage]")
+            },
             onFailure = { reason ->
                 if (instance === this && generation == engineGeneration && !pausedForSpeech) {
                     lastError = reason
@@ -525,6 +576,7 @@ class WakeWordService : Service() {
                 }
             },
             acknowledging = { acknowledgement?.playing == true },
+            verifyStartupAudio = verifyStartupAudio,
             onDetected = { _ ->
                 // Manager has already released AudioRecord. Latch DORMANT before any
                 // acknowledgement, UI callback, notification or TTS can race a restart.
@@ -816,6 +868,7 @@ class WakeWordService : Service() {
         recycleHandler.removeCallbacks(recycleRunnable)
         recycleHandler.removeCallbacks(recoveryRunnable)
         recycleHandler.removeCallbacks(captureLeaseTimeout)
+        cancelConversationRecoveryWatchdog()
         recycleHandler.removeCallbacks(rearmRunnable)
         recycleHandler.removeCallbacks(rearmReadinessWatchdog)
         try { (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).cancel(WAKE_NOTIF_ID) } catch (_: RuntimeException) { }

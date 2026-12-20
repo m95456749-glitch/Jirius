@@ -69,6 +69,20 @@ class MicrophoneOwnershipTest {
         try { assertNull(MicrophoneOwnership.acquireWake()) }
         finally { MicrophoneOwnership.finishNativeStt(native) }
     }
+    @Test fun watchdogRecoveryClearsConversationAndStaleNativeLeaseOnly() {
+        MicrophoneOwnership.beginConversation()
+        val native = MicrophoneOwnership.acquireNative()!!
+        MicrophoneOwnership.recoverConversation()
+        assertFalse(MicrophoneOwnership.dormant())
+        assertFalse(MicrophoneOwnership.busy())
+        assertFalse(MicrophoneOwnership.isNativeSttActive())
+        assertTrue(MicrophoneOwnership.canAcquireForWakeWord())
+        // A later stale finish must not affect a new wake-word owner.
+        val wake = MicrophoneOwnership.acquireWake()!!
+        MicrophoneOwnership.finishNativeStt(native)
+        assertTrue(MicrophoneOwnership.busy())
+        MicrophoneOwnership.release(wake)
+    }
     @Test fun simultaneousClaimersNeverOverlapOrDeadlock() {
         val executor = Executors.newFixedThreadPool(8)
         val latch = CountDownLatch(8)

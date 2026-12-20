@@ -39,6 +39,8 @@ class WakeWordManager(
     private val onModelReady: () -> Unit = {},
     private val onFailure: (String) -> Unit = {},
     private val onAudioStage: (String) -> Unit = {},
+    /** Probe initial PCM only for a post-speech re-arm; leave first-wake startup unchanged. */
+    private val verifyStartupAudio: Boolean = false,
 ) {
     companion object {
         private const val TAG = "JarvisWW"
@@ -326,11 +328,17 @@ class WakeWordManager(
             val progress = WakeReadProgress()
             android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_AUDIO)
             try { onAudioStage("AR_STARTING") } catch (failure: Throwable) { android.util.Log.e(TAG, "AR_STARTING telemetry failed", failure) }
+            if (verifyStartupAudio) {
+                try { onAudioStage("REARM_HEALTH") }
+                catch (failure: Throwable) { android.util.Log.e(TAG, "re-arm health telemetry failed", failure) }
+            }
             rec.startRecording()
             val recordingState = rec.recordingState
             check(recordingState == AudioRecord.RECORDSTATE_RECORDING) {
                 "AudioRecord did not enter the recording state (state=$recordingState)"
             }
+            val recordingStartedAt = android.os.SystemClock.elapsedRealtime()
+            val startupSignal = if (verifyStartupAudio) StartupAudioSignalGuard() else null
             lastError = null
             microphoneActive = true
             var readinessReported = false
@@ -348,6 +356,15 @@ class WakeWordManager(
                 }
                 check(progress.accept(n)) { "AudioRecord made no progress (read=$n)" }
                 if (n > 0) {
+                    if (startupSignal?.shouldRecreate(
+                            android.os.SystemClock.elapsedRealtime() - recordingStartedAt,
+                            buf,
+                            n,
+                        ) == true
+                    ) {
+                        android.util.Log.w(TAG, "re-arm PCM remained digitally silent for ${android.os.SystemClock.elapsedRealtime() - recordingStartedAt}ms; recreating AudioRecord")
+                        throw IllegalStateException("MutedAudioPipeline: all-zero PCM during re-arm startup probe")
+                    }
                     if (!readinessReported) {
                         check(rec.recordingState == AudioRecord.RECORDSTATE_RECORDING) { "AudioRecord stopped before first buffer" }
                         readinessReported = true

@@ -9,6 +9,15 @@ internal object MicrophoneOwnership {
     @Volatile private var nativeSttActive = false
     @Synchronized fun beginConversation() { conversation = true }
     @Synchronized fun endConversation() { conversation = false }
+    /** Watchdog recovery after STT completion: clear the conversation latch and any
+     * stale native-STT lease, but never steal an unrelated wake-word lease. */
+    @Synchronized fun recoverConversation() {
+        conversation = false
+        if (lease?.owner == "native") {
+            lease = null
+            nativeSttActive = false
+        }
+    }
     @Synchronized fun canAcquireForWakeWord(): Boolean =
         !conversation && !nativeSttActive && lease == null
     @Synchronized fun acquireWake(): Lease? =

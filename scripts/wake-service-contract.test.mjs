@@ -64,6 +64,52 @@ test('native microphone blocks on microbuffers and fails honestly on OS silence'
   assert.match(service, /onFailure = \{ reason ->[\s\S]*?stopSelf\(\)/);
   assert.match(service, /onReady = \{/);
 });
+test('field stage Toasts use the exact Persian diagnostics on the main looper', () => {
+  const diagnostics = readFileSync(java + 'WakeDiagnostics.kt', 'utf8');
+  for (const text of [
+    '[NEX - ۱] 🟢 بیدارباش: کلمه نکس شنیده شد',
+    '[NEX - ۲] 🎙️ در حال شنیدن صحبت شما...',
+    '[NEX - ۳] ⚙️ پایان گفتار / آزادسازی میکروفون',
+    '[NEX - ۴] 🔊 بررسی سلامت خط صدا',
+    '[NEX - ۵] ✅ آماده‌باش کامل: بگو نکس!',
+    '[NEX - ⚠️] نجات اضطراری: میکروفون به اجبار آزاد شد',
+  ]) assert.ok(diagnostics.includes(text));
+  assert.match(diagnostics, /Looper\.myLooper\(\) == Looper\.getMainLooper\(\)\) showToast\.run\(\) else main\.post\(showToast\)/);
+  assert.match(service, /WakeDiagnostics\.wakeArmed\(applicationContext\)/);
+  assert.match(service, /WakeDiagnostics\.watchdog\(applicationContext\)/);
+  assert.match(service, /WakeDiagnostics\.rearmHealth\(applicationContext\)/);
+  const speech = readFileSync(java + 'NativeSpeechSession.kt', 'utf8');
+  assert.match(speech, /WakeDiagnostics\.sttTeardown\(context\)/);
+  assert.match(speech, /safeToast\(WakeDiagnostics\.MIC_OPEN_LABEL\)/);
+});
+
+test('post-STT native watchdog releases a stuck conversation lease independently of handoffPending', () => {
+  const ownership = readFileSync(java + 'MicrophoneOwnership.kt', 'utf8');
+  assert.match(service, /private fun armConversationRecoveryWatchdog\(\)[\s\S]*postDelayed\(watchdog, 10_000L\)/);
+  assert.match(service, /fun nativeSpeechFinished\(\)[\s\S]*consumeHandoff\(\)[\s\S]*armConversationRecoveryWatchdog\(\)/);
+  assert.doesNotMatch(service.slice(service.indexOf('fun consumeHandoff()'), service.indexOf('fun nativeSpeechFinished()')), /armConversationRecoveryWatchdog/);
+  const watchdog = service.slice(service.indexOf('private fun armConversationRecoveryWatchdog'), service.indexOf('private val captureLeaseTimeout'));
+  assert.match(watchdog, /captureActive = false/);
+  assert.match(watchdog, /MicrophoneOwnership\.recoverConversation\(\)/);
+  assert.match(watchdog, /resumeAfterSpeechInternal\(\)/);
+  assert.match(ownership, /fun recoverConversation\(\)[\s\S]*conversation = false[\s\S]*lease\?\.owner == "native"/);
+  const release = service.slice(service.indexOf('private fun setCaptureLease'), service.indexOf('private val recycleHandler'));
+  assert.match(release, /cancelConversationRecoveryWatchdog\(\)/);
+});
+
+test('post-rearm AudioRecord rejects all-zero PCM and consumes bounded retry budget', () => {
+  const manager = readFileSync(java + 'WakeWordManager.kt', 'utf8');
+  const recovery = readFileSync(java + 'WakeRecoveryBudget.kt', 'utf8');
+  assert.match(service, /newManager\(verifyStartupAudio = true\)/);
+  assert.match(manager, /verifyStartupAudio: Boolean = false/);
+  assert.match(manager, /StartupAudioSignalGuard\(\)/);
+  assert.match(manager, /MutedAudioPipeline: all-zero PCM during re-arm startup probe/);
+  assert.match(manager, /rec\.release\(\)/);
+  assert.match(manager, /WakeRecoveryBudget\(\)/);
+  assert.match(recovery, /StartupAudioSignalGuard\(private val probeWindowMs: Long = 750L\)/);
+  assert.match(recovery, /failures >= 3/);
+});
+
 test('cue happens locally before UI callback and never dismisses secure keyguard', () => {
   const detected = service.slice(service.indexOf('onDetected = { _ ->'), service.indexOf('// Arrives once the command'));
   assert.match(detected, /val announce: \(Boolean\) -> Unit/);
@@ -213,7 +259,7 @@ test('janam completion starts native STT directly on main before any JS observer
   assert.doesNotMatch(starter, /AudioFocus|requestAudioFocus|wakeSpeechAudioFocus/);
   assert.doesNotMatch(phone, /AudioManager\.requestAudioFocus|WakeAudioFocus|wakeSpeechAudioFocus/);
   assert.match(phone, /startNativeSpeechSession\(args\.id, args\.language, pcm\)/);
-  assert.match(phone, /pendingNativeSpeechId = null[\s\S]*WakeWordService\.consumeHandoff\(\)[\s\S]*trigger\("native-speech-finished", state\)/);
+  assert.match(phone, /pendingNativeSpeechId = null[\s\S]*WakeWordService\.nativeSpeechFinished\(\)[\s\S]*trigger\("native-speech-finished", state\)/);
   assert.match(starter, /pendingNativeSpeechId = id/);
 
   const poll = phone.slice(phone.indexOf('fun pollWakeWord(invoke: Invoke)'), phone.indexOf('// ── Cross-app floating STOP'));
@@ -266,8 +312,9 @@ test('manual-path STT starts on main, reports mic-open and retains native endpoi
   assert.match(policy, /COMPLETE_SILENCE_MS = 1500L/);
   assert.match(speech, /EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, NativeSpeechPolicy\.COMPLETE_SILENCE_MS/);
   const diag = readFileSync(java + 'WakeDiagnostics.kt', 'utf8');
-  for (const label of ['WAKE', 'JANAM_DONE', 'MIC_OPEN'])
-    assert.match(diag, new RegExp(`\\[NEX: ${label}\\]`));
+  assert.ok(diag.includes('JANAM_DONE_LABEL = "[NEX: JANAM_DONE]"'));
+  assert.ok(diag.includes('WAKE_LABEL = "[NEX - ۱]'));
+  assert.ok(diag.includes('MIC_OPEN_LABEL = "[NEX - ۲]'));
   assert.doesNotMatch(diag, /ACT_REQ|SVC_REQ|HEARD|LISTENING/);
   const voice = readFileSync('jarvis-studio-gui/src/hooks/brain/useVoice.js', 'utf8');
   assert.match(voice, /\[NEX: CHAT_SENT\]/);
