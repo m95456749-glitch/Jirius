@@ -100,7 +100,7 @@ class WakeAudioRearmAuditTest {
         val ready = java.util.concurrent.atomic.AtomicBoolean(false)
         val executor = Executors.newSingleThreadExecutor()
         try {
-            val model = executor.submit {
+            val model = executor.submit(java.util.concurrent.Callable {
                 WakeModelReadiness.initialize(
                     factory = {
                         factoryEntered.countDown()
@@ -109,7 +109,7 @@ class WakeAudioRearmAuditTest {
                     },
                     ready = { ready.set(true) },
                 )
-            }
+            })
             assertTrue(factoryEntered.await(1, TimeUnit.SECONDS))
             assertFalse("must not report ready while model construction is blocked", ready.get())
             allowFactoryReturn.countDown()
