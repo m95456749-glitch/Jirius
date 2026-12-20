@@ -36,6 +36,7 @@ class WakeWordManager(
     private val onClip: (audio: ShortArray, speech: Boolean) -> Unit,
     private val acknowledging: () -> Boolean = { false },
     private val onReady: (recordingState: Int) -> Unit = {},
+    private val onModelReady: () -> Unit = {},
     private val onFailure: (String) -> Unit = {},
     private val onAudioStage: (String) -> Unit = {},
 ) {
@@ -147,7 +148,12 @@ class WakeWordManager(
             ) { "RECORD_AUDIO permission is required for wake word detection" }
             job = scope.launch {
                 // Load/copy off the UI thread. The same PCM stream drives both engines.
-                val persian = try { PersianWakeSpotter(context.applicationContext) }
+                val persian = try {
+                    WakeModelReadiness.initialize(
+                        factory = { PersianWakeSpotter(context.applicationContext) },
+                        ready = onModelReady,
+                    )
+                }
                 catch (error: Exception) {
                     lastError = "Persian Nex model unavailable: ${error.message}"
                     android.util.Log.e(TAG, lastError, error)

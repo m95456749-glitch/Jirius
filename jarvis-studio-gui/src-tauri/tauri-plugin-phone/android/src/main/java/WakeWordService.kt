@@ -18,6 +18,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.cancel
 
 /**
  * Foreground service that owns the "Hey Nex" listener. Its whole reason to exist:
@@ -293,6 +294,7 @@ class WakeWordService : Service() {
     @Volatile private var pausedForSpeech = false
     private val recycleHandler = android.os.Handler(android.os.Looper.getMainLooper())
     private val rearmAudioWorker = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val audioLifecycleFence = AudioLifecycleFence()
     private var rearmJob: Job? = null
     @Volatile private var rearmGeneration = 0
     @Volatile private var manager: WakeWordManager? = null
@@ -345,7 +347,8 @@ class WakeWordService : Service() {
                 manager = resumed
                 scheduleRecycle()
                 recycleHandler.post { if (generation == rearmGeneration) watchManagerReadiness() }
-                val started = resumed.start()
+                var started = false
+                if (!audioLifecycleFence.runIfOpen { started = resumed.start() }) return@launch
                 if (!started) throw IllegalStateException(resumed.lastError ?: "Wake manager did not start")
                 recycleHandler.post {
                     if (manager === resumed && generation == rearmGeneration && instance === this@WakeWordService) lastError = null
@@ -484,6 +487,11 @@ class WakeWordService : Service() {
         val generation = ++engineGeneration
         return WakeWordManager(
             applicationContext,
+            onModelReady = {
+                if (instance === this && generation == engineGeneration && !isStoppedByUser) {
+                    safeToast("[NEX: WAKE_MODEL_READY]")
+                }
+            },
             onReady = { recordingState ->
                 try {
                     if (instance === this && generation == engineGeneration && !pausedForSpeech && !isStoppedByUser) {
@@ -800,6 +808,10 @@ class WakeWordService : Service() {
 
     override fun onDestroy() {
         android.util.Log.i(TAG, "onDestroy")
+        audioLifecycleFence.close()
+        rearmGeneration++
+        rearmJob?.cancel()
+        rearmAudioWorker.cancel()
         engineGeneration++
         recycleHandler.removeCallbacks(recycleRunnable)
         recycleHandler.removeCallbacks(recoveryRunnable)
