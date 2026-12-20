@@ -12,6 +12,10 @@ import android.os.Build
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
 import app.tauri.plugin.JSObject
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 
 /**
  * Foreground service that owns the "Hey Nex" listener. Its whole reason to exist:
@@ -287,6 +291,7 @@ class WakeWordService : Service() {
     private var manager: WakeWordManager? = null
     @Volatile private var pausedForSpeech = false
     private val recycleHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private val rearmAudioWorker = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val recycleRunnable = Runnable { recycleEngine() }
     private val rearmRunnable = Runnable { resumeAfterSpeechInternal() }
     private val rearmReadinessWatchdog = Runnable {
@@ -306,9 +311,14 @@ class WakeWordService : Service() {
         recycleHandler.removeCallbacks(rearmRunnable)
         recycleHandler.removeCallbacks(rearmReadinessWatchdog)
         safeToast("[NEX: RE-ARMING]")
+        safeToast("[NEX: AR_TEARDOWN]")
         recycleHandler.postDelayed(rearmRunnable, 300L)
     }
     private fun safeToast(message: String) {
+        if (android.os.Looper.myLooper() != android.os.Looper.getMainLooper()) {
+            recycleHandler.post { safeToast(message) }
+            return
+        }
         try {
             android.widget.Toast.makeText(applicationContext, message, android.widget.Toast.LENGTH_SHORT).show()
         } catch (_: Throwable) { }
@@ -438,6 +448,7 @@ class WakeWordService : Service() {
                     if (instance === this && generation == engineGeneration && !pausedForSpeech && !isStoppedByUser) {
                         recycleHandler.removeCallbacks(rearmReadinessWatchdog)
                         lastError = null
+                        safeToast("[NEX: AR_STARTING]")
                         safeToast("[NEX: WAKE_ARMED: R_STATE=$recordingState]")
                         onStartResult?.also { callback -> onStartResult = null; callback(true, null) }
                     }
@@ -576,17 +587,32 @@ class WakeWordService : Service() {
             }
             pausedForSpeech = false
             if (manager == null) {
+                safeToast("[NEX: REARM_BG_START]")
                 val resumed = newManager()
-                if (resumed.start()) {
-                    manager = resumed
-                    lastError = null
-                    scheduleRecycle()
-                    watchManagerReadiness()
-                } else {
-                    val reason = resumed.lastError ?: "Wake manager did not start"
-                    lastError = reason
-                    resumed.release()
-                    throw IllegalStateException(reason)
+                manager = resumed
+                scheduleRecycle()
+                watchManagerReadiness()
+                // start() can synchronize with manager lifecycle state and kicks off native
+                // audio setup. Keep that work off Main; only its callbacks return to Handler.
+                rearmAudioWorker.launch {
+                    try {
+                        safeToast("[NEX: AR_INIT]")
+                        if (!resumed.start()) {
+                            val reason = resumed.lastError ?: "Wake manager did not start"
+                            recycleHandler.post {
+                                if (manager === resumed) reportRearmException(IllegalStateException(reason))
+                            }
+                        } else {
+                            recycleHandler.post {
+                                if (manager === resumed && instance === this@WakeWordService) {
+                                    safeToast("[NEX: AR_STARTING]")
+                                    lastError = null
+                                }
+                            }
+                        }
+                    } catch (failure: Throwable) {
+                        recycleHandler.post { reportRearmException(failure) }
+                    }
                 }
             } else if (manager?.isListening != true) {
                 if (manager?.hasActiveJob == true) return // startup is already in flight; readiness watchdog owns it

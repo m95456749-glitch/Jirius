@@ -53,7 +53,12 @@ test('native microphone blocks on microbuffers and fails honestly on OS silence'
   assert.match(manager, /isClientSilenced == true/);
   assert.match(manager, /throw MicrophoneSilenced\(\)/);
   assert.match(manager, /WakeRecoveryBudget\(\)/);
-  assert.match(manager, /if \(n > 0\) emit\(buf.copyOf\(n\)\) else delay\(80L\)/);
+  assert.match(manager, /if \(n > 0\) \{[\s\S]*?readinessReported = true[\s\S]*?onReady\(recordingState\)[\s\S]*?emit\(buf\.copyOf\(n\)\)/);
+  assert.match(service, /rearmAudioWorker\.launch[\s\S]*?resumed\.start\(\)/);
+  assert.match(service, /safeToast\("\[NEX: REARM_BG_START\]"\)/);
+  assert.match(service, /safeToast\("\[NEX: AR_TEARDOWN\]"\)/);
+  assert.match(service, /safeToast\("\[NEX: AR_INIT\]"\)/);
+  assert.match(service, /safeToast\("\[NEX: AR_STARTING\]"\)/);
   assert.match(service, /onFailure = \{ reason ->[\s\S]*?stopSelf\(\)/);
   assert.match(service, /onReady = \{/);
 });

@@ -52,7 +52,7 @@ class GoldenStableTests(unittest.TestCase):
 
     def test_exact_release_designation_and_order(self):
         config = json.loads((ROOT / 'jarvis-studio-gui/src-tauri/tauri.conf.json').read_text())
-        self.assertEqual((config['version'], config['bundle']['android']['versionCode']), ('3.2.0', 3020029))
+        self.assertEqual((config['version'], config['bundle']['android']['versionCode']), ('3.2.0', 3020030))
         workflow = (ROOT / '.github/workflows/build-apk.yml').read_text()
         self.assertIn('named_apk="NEX-${version}-${code}-stable-arm64.apk"', workflow)
         align = workflow.index('"$tools/zipalign" -f -P 16 -v 4')

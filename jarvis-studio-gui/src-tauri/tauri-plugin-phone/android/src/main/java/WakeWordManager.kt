@@ -321,7 +321,7 @@ class WakeWordManager(
             }
             lastError = null
             microphoneActive = true
-            withContext(Dispatchers.Main) { onReady(recordingState) }
+            var readinessReported = false
             while (currentCoroutineContext().isActive) {
                 // Do not feed privacy-silenced zero PCM into a fake "listening" state.
                 if (android.os.Build.VERSION.SDK_INT >= 29 && rec.activeRecordingConfiguration?.isClientSilenced == true)
@@ -335,7 +335,14 @@ class WakeWordManager(
                     throw IllegalStateException("AudioRecord.read failed: code=$n")
                 }
                 check(progress.accept(n)) { "AudioRecord made no progress (read=$n)" }
-                if (n > 0) emit(buf.copyOf(n)) else delay(80L)
+                if (n > 0) {
+                    if (!readinessReported) {
+                        check(rec.recordingState == AudioRecord.RECORDSTATE_RECORDING) { "AudioRecord stopped before first buffer" }
+                        readinessReported = true
+                        withContext(Dispatchers.Main) { onReady(recordingState) }
+                    }
+                    emit(buf.copyOf(n))
+                } else delay(80L)
             }
         } finally {
             microphoneActive = false
