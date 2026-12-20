@@ -240,52 +240,69 @@ jobs:
         run: |
           set -euo pipefail
           npx tauri android build --apk --target aarch64
-      - name: Verify signed APK, Vosk payload, manifest and 16 KB alignment (read-only)
+      - name: Stage exactly one signed release APK (no ZIP edits)
         shell: bash
         run: |
           set -euo pipefail
-          tools="$ANDROID_HOME/build-tools/35.0.0"
           mapfile -t apks < <(find jarvis-studio-gui/src-tauri/gen/android/app/build/outputs/apk -type f -path '*/release/*.apk' | sort)
           if [[ "${#apks[@]}" -ne 1 ]]; then
-            echo "::error::Expected exactly one release APK, found ${#apks[@]}"
+            echo "::error title=APKOutputCount::Expected exactly one release APK, found ${#apks[@]}"
             printf '%s\n' "${apks[@]}"
             exit 1
           fi
-          src="${apks[0]}"
           apk='NEX-3.2.3-3020034-stable-arm64.apk'
-          cp "$src" "$apk"
-          # Tauri/AGP signs the release after its own ZIP alignment. From here on
-          # the APK is immutable: zipalign -c and apksigner verify are read-only.
-          unzip -t "$apk" | tee apk-zip-integrity.log
-          unzip -l "$apk" | grep -E 'assets/.*vosk|assets/.*model'
-          unzip -l "$apk" | grep -E 'assets/wake-fa/'
+          cp "${apks[0]}" "$apk"
+          echo "NEX_APK=$apk" >> "$GITHUB_ENV"
+          echo "Staged ${apks[0]} as $apk without modifying its bytes"
+      - name: Verify ZIP integrity, Vosk assets and minimum APK size
+        shell: bash
+        run: |
+          set -euo pipefail
+          unzip -t "$NEX_APK" | tee apk-zip-integrity.log
+          unzip -l "$NEX_APK" | grep -E 'assets/.*vosk|assets/.*model'
+          unzip -l "$NEX_APK" | grep -E 'assets/wake-fa/'
           for model_file in assets/wake-fa/am/final.mdl assets/wake-fa/conf/model.conf assets/wake-fa/graph/HCLr.fst assets/wake-fa/graph/Gr.fst assets/wake-fa/source-sha256; do
-            unzip -Z1 "$apk" | grep -Fx "$model_file" >/dev/null || { echo "::error title=VoskModelMissing::APK omits $model_file"; exit 1; }
+            unzip -Z1 "$NEX_APK" | grep -Fx "$model_file" >/dev/null || { echo "::error title=VoskModelMissing::APK omits $model_file"; exit 1; }
           done
-          SIZE=$(stat -c%s "$apk")
+          SIZE=$(stat -c%s "$NEX_APK")
           if [ "$SIZE" -lt 85000000 ]; then
             echo "::error title=APKSizeAnomaly::APK size ($SIZE bytes) is below 85000000; bundled model/content is incomplete."
             exit 1
           fi
           echo "APK_BYTES=$SIZE"
-          "$tools/zipalign" -c -P 16 -v 4 "$apk" | tee zipalign-16k.log
-          "$tools/apksigner" verify --verbose --print-certs "$apk" | tee apksigner-verify.log
-          python3 scripts/verify-stable-signing.py --apk "$apk" --apksigner "$tools/apksigner"
-          keytool -printcert -jarfile "$apk" | tee keytool-certificate.log
+      - name: Verify 16 KB ZIP alignment (read-only)
+        shell: bash
+        run: |
+          set -euo pipefail
+          "$ANDROID_HOME/build-tools/35.0.0/zipalign" -c -P 16 -v 4 "$NEX_APK" | tee zipalign-16k.log
+      - name: Verify APK schemes and pinned signing certificate (read-only)
+        shell: bash
+        run: |
+          set -euo pipefail
+          apksigner="$ANDROID_HOME/build-tools/35.0.0/apksigner"
+          "$apksigner" verify --verbose --print-certs "$NEX_APK" | tee apksigner-verify.log
+          python3 scripts/verify-stable-signing.py --apk "$NEX_APK" --apksigner "$apksigner"
+          keytool -printcert -jarfile "$NEX_APK" | tee keytool-certificate.log
           grep -Eqi 'SHA256: 47:3F:64:02:9E:4A:3D:32:67:2F:8A:D6:16:58:CD:C0:CF:7E:A7:3B:4D:AD:2C:CB:69:39:95:5F:14:48:3F:12' keytool-certificate.log
+      - name: Verify package identity and Android 14 merged manifest
+        shell: bash
+        run: |
+          set -euo pipefail
           analyzer=$(find "$ANDROID_HOME/cmdline-tools" -path '*/bin/apkanalyzer' | sort -V | tail -n 1)
           test -x "$analyzer"
-          test "$("$analyzer" manifest application-id "$apk")" = com.arvo.app
-          test "$("$analyzer" manifest version-code "$apk")" = 3020034
-          "$analyzer" manifest print "$apk" > final-manifest.xml
+          test "$("$analyzer" manifest application-id "$NEX_APK")" = com.arvo.app
+          test "$("$analyzer" manifest version-code "$NEX_APK")" = 3020034
+          "$analyzer" manifest print "$NEX_APK" > final-manifest.xml
           python3 scripts/verify_android_manifest.py final-manifest.xml
-          aapt2="$tools/aapt2"
+          aapt2="$ANDROID_HOME/build-tools/35.0.0/aapt2"
           test -x "$aapt2"
-          "$aapt2" dump badging "$apk" | tee aapt2-badging.txt
+          "$aapt2" dump badging "$NEX_APK" | tee aapt2-badging.txt
           grep -E "^package: name='com\\.arvo\\.app' versionCode='3020034' versionName='3\\.2\\.3'([[:space:]]|$)" aapt2-badging.txt
           grep -Fx "sdkVersion:'24'" aapt2-badging.txt
           grep -Fx "targetSdkVersion:'34'" aapt2-badging.txt
-          sha256sum "$apk" | tee "$apk.sha256"
+      - name: Record final APK SHA-256
+        shell: bash
+        run: sha256sum "$NEX_APK" | tee "$NEX_APK.sha256"
       - name: Publish verified APK as public GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
