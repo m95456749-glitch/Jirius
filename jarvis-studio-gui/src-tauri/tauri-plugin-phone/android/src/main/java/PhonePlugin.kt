@@ -891,8 +891,8 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
         val engine = tts ?: return
         configuredTtsLanguage = language
         try {
-            engine.setSpeechRate(0.92f)
-            engine.setPitch(0.86f)
+            engine.setSpeechRate(0.93f)
+            engine.setPitch(1.02f)
             val wanted = if (language == "fa") Locale("fa", "IR") else Locale.UK
             val availability = try {
                 engine.isLanguageAvailable(wanted)
@@ -914,7 +914,7 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
         }
     }
 
-    /** The best available voice for [lang]: a calm male/enhanced one, then the country. */
+    /** Prefer the highest-quality available voice for [lang], then locale and latency. */
     private fun pickTtsVoice(engine: TextToSpeech, lang: String) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.LOLLIPOP) return
         val voices = engine.voices ?: return
@@ -922,16 +922,15 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
         // Never select a voice of another language just because the desired pool is empty.
         val candidates = pool
         val country = if (lang == "fa") "IR" else "GB"
-        val picked = candidates.firstOrNull { v ->
-            val n = v.name.lowercase()
-            (n.contains("male") || n.contains("daniel") || n.contains("david") || n.contains("ryan"))
-                && !n.contains("female")
-        } ?: candidates.firstOrNull { v ->
-            val n = v.name.lowercase()
-            n.contains("network") || n.contains("neural") || n.contains("enhanced")
-        } ?: candidates.firstOrNull { v ->
-            (v.locale?.country ?: "").equals(country, ignoreCase = true)
-        } ?: candidates.firstOrNull()
+        val picked = candidates.maxWithOrNull(
+            compareBy<android.speech.tts.Voice> { it.quality }
+                .thenBy { (it.locale?.country ?: "").equals(country, ignoreCase = true) }
+                .thenBy {
+                    val name = it.name.lowercase()
+                    name.contains("neural") || name.contains("enhanced") || name.contains("premium")
+                }
+                .thenBy { -it.latency },
+        )
         if (picked != null) engine.voice = picked
     }
 
@@ -1282,7 +1281,7 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
                 if (segments.isEmpty()) continue
                 // Emotional prosody: only Dilara's Persian reply is modulated (rate/pitch),
                 // never another voice and never the system engine. A neutral reading keeps
-                // the historical +6% baseline. A hot device skips the extra work.
+                // the calibrated 0.93x baseline. A hot device skips the extra work.
                 val prosody = if (voice == ProsodyProfile.PERSIAN_VOICE) {
                     try { conversational.prosodyFor() } catch (_: Throwable) { null }
                 } else null

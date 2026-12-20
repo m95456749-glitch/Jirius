@@ -581,3 +581,79 @@ export function stripMarkdownForSpeech(text: string, language?: "fa" | "en"): st
     .trim();
   return language ? numberToSpeechWords(spoken, language) : spoken;
 }
+
+/** Full local-only TTS preparation; display text remains untouched. */
+export function prepareTtsText(text: string, language: "fa" | "en"): string {
+  const clean = stripMarkdownForSpeech(text, language);
+  return language === "fa" ? normalizePersianTts(clean) : clean;
+}
+
+const PERSIAN_TTS_TERMS: Array<[RegExp, string]> = [
+  [/\bwi[\s-]?fi\b/giu, "وای‌فای"],
+  [/\bpython\b/giu, "پایتون"],
+  [/\bok\b/giu, "اوکی"],
+  [/\bai\b/giu, "ای‌آی"],
+  [/\bchatgpt\b/giu, "چت‌جی‌پی‌تی"],
+  [/\bcpu\b/giu, "سی‌پی‌یو"],
+  [/\bram\b/giu, "رَم"],
+  [/\bandroid\b/giu, "اندروید"],
+  [/\btelegram\b/giu, "تلگرام"],
+  [/\bgoogle\b/giu, "گوگل"],
+  [/\bonline\b/giu, "آنلاین"],
+  [/\boffline\b/giu, "آفلاین"],
+  [/\blink\b/giu, "لینک"],
+  [/\bapp\b/giu, "اَپ"],
+  [/\bsms\b/giu, "اس‌ام‌اس"],
+];
+
+const PERSIAN_LETTER_NAMES: Record<string, string> = {
+  A: "ای", B: "بی", C: "سی", D: "دی", E: "ای", F: "اِف", G: "جی", H: "اِیچ",
+  I: "آی", J: "جِی", K: "کِی", L: "اِل", M: "اِم", N: "اِن", O: "اُ", P: "پی",
+  Q: "کیو", R: "آر", S: "اِس", T: "تی", U: "یو", V: "وی", W: "دابلیو", X: "اِکس",
+  Y: "وای", Z: "زِد",
+};
+
+/** Lightweight local-only Persian pronunciation, half-space and breath-group pass. */
+export function normalizePersianTts(input: string): string {
+  let text = input;
+  for (const [pattern, replacement] of PERSIAN_TTS_TERMS) text = text.replace(pattern, replacement);
+  text = text.replace(/\b[A-Z]{2,5}\b/gu, (acronym) =>
+    [...acronym].map((letter) => PERSIAN_LETTER_NAMES[letter] ?? letter).join("‌"),
+  );
+
+  // Canonicalize common Persian verbal prefixes and attached pronoun/verb endings.
+  text = text
+    .replace(/(^|[^\p{L}])((?:ن?می))\s+([\u0600-\u06FF])/gu, "$1$2‌$3")
+    .replace(/([\u0600-\u06FF]{2,})\s+(ام|ایم|اید|اند|است|اش|ات|مان|تان|شان)(?=$|[^\u0600-\u06FF])/gu, "$1‌$2")
+    .replace(/‌{2,}/gu, "‌");
+
+  // Prefer a pause after common Persian conjunctions; otherwise insert one every
+  // six words, resetting at existing punctuation and line boundaries.
+  const conjunctions = new Set(["که", "چون", "اما", "ولی", "همچنین"]);
+  let breathWords = 0;
+  let questionAtEnd = false;
+  return text.split(/(\s+)/u).map((token) => {
+    if (!token || /^\s+$/u.test(token)) {
+      if (/[\r\n]/u.test(token)) breathWords = 0;
+      return token;
+    }
+    const bare = token.replace(/[،,؛;.!؟?]+$/u, "");
+    const hasPunctuation = /[،,؛;.!؟?]$/u.test(token);
+    if (hasPunctuation) questionAtEnd = /[؟?]$/u.test(token);
+    if (questionAtEnd && !hasPunctuation) return token;
+    if (conjunctions.has(bare) && !hasPunctuation) {
+      breathWords = 0;
+      return `${token}،`;
+    }
+    if (/[\p{L}\p{N}]/u.test(token)) breathWords++;
+    if (hasPunctuation) {
+      breathWords = 0;
+      return token;
+    }
+    if (breathWords >= 6) {
+      breathWords = 0;
+      return `${token}،`;
+    }
+    return token;
+  }).join("");
+}

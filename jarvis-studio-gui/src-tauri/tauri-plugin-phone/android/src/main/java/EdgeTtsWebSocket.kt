@@ -46,8 +46,7 @@ internal object EdgeTtsProtocol {
     ): String {
         val parts = voice.split('-')
         val locale = if (parts.size >= 2) "${parts[0]}-${parts[1]}" else "en-US"
-        val baseRate = if (voice == "fa-IR-DilaraNeural") "+6%" else "+0%"
-        val chosen = ProsodyProfile.ssmlAttributes(prosody ?: Prosody(baseRate, "+0Hz"))
+        val chosen = ProsodyProfile.ssmlAttributes(prosody ?: Prosody(rate = "-7%", pitch = "+1Hz"))
         val ssml = "<speak version='1.0' xmlns='http://www.w3.org/2001/10/synthesis' " +
             "xml:lang='$locale'><voice name='$voice'><prosody pitch='${chosen.pitch}' " +
             "rate='${chosen.rate}' volume='${chosen.volume}'>" +

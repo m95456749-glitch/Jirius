@@ -4,6 +4,7 @@ import {
   inlineMarkdownSegments,
   isPreviewableCode,
   mathToSpeech,
+  prepareTtsText,
   previewPage,
   splitCodeFences,
   splitMarkdownTables,
@@ -20,6 +21,18 @@ describe("reply formatting", () => {
   it("speaks Persian and English numbers without changing the displayed answer", () => {
     expect(stripMarkdownForSpeech("۱۲۳", "fa")).toBe("یکصد و بیست و سه");
     expect(stripMarkdownForSpeech("42", "en")).toBe("forty-two");
+  });
+
+  it("phoneticizes common English technology terms and uppercase abbreviations in Persian speech", () => {
+    expect(prepareTtsText("WiFi Python OK AI ChatGPT CPU RAM Android Telegram Google Online Offline Link App SMS API", "fa"))
+      .toBe("وای‌فای پایتون اوکی ای‌آی چت‌جی‌پی‌تی سی‌پی‌یو، رَم اندروید تلگرام گوگل آنلاین آفلاین، لینک اَپ اس‌ام‌اس ای‌پی‌آی");
+  });
+
+  it("normalizes Persian half-spaces and adds natural breath-group pauses", () => {
+    expect(prepareTtsText("می شود و گفته اند در خانه اش", "fa"))
+      .toBe("می‌شود و گفته‌اند در خانه‌اش");
+    expect(prepareTtsText("این جمله برای ایجاد مکث طبیعی چند کلمه دارد که ادامه دارد اما بعد مکث می‌کنیم", "fa"))
+      .toBe("این جمله برای ایجاد مکث طبیعی، چند کلمه دارد که، ادامه دارد اما، بعد مکث می‌کنیم");
   });
 
   it("turns paired Markdown emphasis into plain speech", () => {

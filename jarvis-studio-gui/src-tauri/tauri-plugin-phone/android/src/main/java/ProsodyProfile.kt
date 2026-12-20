@@ -6,22 +6,22 @@ package com.jarvis.phone
  * pair so Dilara sounds warm for sadness, brighter for excitement, steady for focus, and
  * natural otherwise. No other voice is ever requested; the system TTS is never a fallback.
  *
- * Values are bounded strings ("+6%", "-8%", "-6Hz", "+4Hz") so a hand-written or
+ * Values are bounded strings ("-7%", "-8%", "+1Hz", "+4Hz") so a hand-written or
  * malformed reading can never emit invalid SSML. Pure JVM — no Android imports.
  */
 data class Prosody(val rate: String, val pitch: String, val volume: String = "+0%") {
     companion object {
-        /** The historical Dilara default, preserved as the neutral baseline. */
-        val NEUTRAL = Prosody(rate = "+6%", pitch = "+0Hz")
+        /** Calm 0.93x speech and a slight pitch lift for natural conversational playback. */
+        val NEUTRAL = Prosody(rate = "-7%", pitch = "+1Hz")
     }
 }
 
 object ProsodyProfile {
-    /** Clamp bounds for a synthesized rate/pitch pair, in integer percent/Hz. */
-    private const val MIN_RATE = -25
-    private const val MAX_RATE = 30
-    private const val MIN_PITCH = -25
-    private const val MAX_PITCH = 25
+    /** Keep playback inside 0.92–0.94 rate and a gentle +1–2 Hz pitch lift. */
+    private const val MIN_RATE = -8
+    private const val MAX_RATE = -6
+    private const val MIN_PITCH = 1
+    private const val MAX_PITCH = 2
 
     /**
      * The prosody for [reading]. The neutral case returns the exact historic Edge values
@@ -30,18 +30,18 @@ object ProsodyProfile {
     fun forReading(reading: EmotionReading): Prosody = when (reading.emotion) {
         Emotion.NEUTRAL -> {
             // A brief greeting or yes/no still reads slightly brisker, as conversation does.
-            if (reading.brevity) Prosody(rate = "+8%", pitch = "+2Hz") else Prosody.NEUTRAL
+            if (reading.brevity) Prosody(rate = "-6%", pitch = "+2Hz") else Prosody.NEUTRAL
         }
         // Softer, slower, lower: comfort for sadness, never a cartoon sad voice.
-        Emotion.SAD -> Prosody(rate = "-6%", pitch = "-5Hz", volume = "-4%")
-        // Brighter and brisker, with the pitch lifted but not shrill.
-        Emotion.HAPPY -> Prosody(rate = "+10%", pitch = "+6Hz", volume = "+4%")
+        Emotion.SAD -> Prosody(rate = "-8%", pitch = "+1Hz", volume = "-4%")
+        // Brighter within the requested unhurried range, with a gentle pitch lift.
+        Emotion.HAPPY -> Prosody(rate = "-6%", pitch = "+2Hz", volume = "+4%")
         // Calm and steady: de-escalate anger rather than mirror it.
-        Emotion.ANGRY -> Prosody(rate = "-2%", pitch = "-3Hz")
+        Emotion.ANGRY -> Prosody(rate = "-7%", pitch = "+1Hz", volume = "-2%")
         // Reassuring, even pacing for worry.
-        Emotion.ANXIOUS -> Prosody(rate = "-4%", pitch = "-2Hz")
-        // Efficient and focused: a touch quicker, essentially flat.
-        Emotion.FOCUSED -> Prosody(rate = "+8%", pitch = "+0Hz")
+        Emotion.ANXIOUS -> Prosody(rate = "-8%", pitch = "+1Hz", volume = "-3%")
+        // Efficient and focused: a touch quicker, still within the calm range.
+        Emotion.FOCUSED -> Prosody(rate = "-6%", pitch = "+1Hz")
     }
 
     /**

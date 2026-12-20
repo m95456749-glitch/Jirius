@@ -12,9 +12,9 @@ class EmotionProsodyTest {
         assertEquals(Emotion.SAD, reading.emotion)
         assertTrue(reading.intensity > 0f)
         val prosody = ProsodyProfile.forReading(reading)
-        // Softer and slower than the neutral Dilara baseline.
-        assertTrue(prosody.rate.startsWith("-"))
-        assertTrue(prosody.pitch.startsWith("-"))
+        // Soft and unhurried while staying within the requested rate/pitch band.
+        assertEquals("-8%", prosody.rate)
+        assertEquals("+1Hz", prosody.pitch)
         assertEquals("fa-IR-DilaraNeural", ProsodyProfile.PERSIAN_VOICE)
         assertTrue(ProsodyProfile.ALLOWED_VOICES.contains("fa-IR-DilaraNeural"))
     }
@@ -24,8 +24,8 @@ class EmotionProsodyTest {
         val reading = EmotionDetector.detect("قبول شدم! خیلی خوشحالم!")
         assertEquals(Emotion.HAPPY, reading.emotion)
         val prosody = ProsodyProfile.forReading(reading)
-        assertTrue(prosody.rate.startsWith("+"))
-        assertTrue(prosody.pitch.startsWith("+"))
+        assertEquals("-6%", prosody.rate)
+        assertEquals("+2Hz", prosody.pitch)
     }
 
     @Test
@@ -33,9 +33,9 @@ class EmotionProsodyTest {
         val reading = EmotionDetector.detect("اعصابم خرد شد، واقعاً عصبانی‌ام")
         assertEquals(Emotion.ANGRY, reading.emotion)
         val prosody = ProsodyProfile.forReading(reading)
-        // Calm: rate at or below neutral, pitch lowered.
-        assertTrue(prosody.rate == "-2%" || prosody.rate == "+0%")
-        assertTrue(prosody.pitch.startsWith("-"))
+        // Calm: keep rate slower than neutral and pitch inside the warm target range.
+        assertEquals("-7%", prosody.rate)
+        assertEquals("+1Hz", prosody.pitch)
     }
 
     @Test
@@ -81,24 +81,24 @@ class EmotionProsodyTest {
             prosody = prosody,
         )
         assertTrue(message.contains("name='fa-IR-DilaraNeural'"))
-        assertTrue(message.contains("rate='+10%'"))
-        assertTrue(message.contains("pitch='+6Hz'"))
+        assertTrue(message.contains("rate='-6%'"))
+        assertTrue(message.contains("pitch='+2Hz'"))
         assertTrue(message.contains("خوبی؟ عالی! خب... بگو، باشه؟"))
     }
 
     @Test
-    fun nullProsodyKeepsTheOriginalSixPercentBaseline() {
+    fun nullProsodyUsesTheNaturalUnhurriedBaseline() {
         val message = EdgeTtsProtocol.ssmlMessage("id", "fa-IR-DilaraNeural", "سلام", "now")
-        assertTrue(message.contains("rate='+6%'"))
-        assertTrue(message.contains("pitch='+0Hz'"))
+        assertTrue(message.contains("rate='-7%'"))
+        assertTrue(message.contains("pitch='+1Hz'"))
         assertTrue(message.contains("volume='+0%'"))
     }
 
     @Test
     fun malformedProsodyIsClampedToSafeBounds() {
         val clamped = ProsodyProfile.ssmlAttributes(Prosody(rate = "+999%", pitch = "-999Hz", volume = "+999%"))
-        assertEquals("+30%", clamped.rate)
-        assertEquals("-25Hz", clamped.pitch)
+        assertEquals("-6%", clamped.rate)
+        assertEquals("+1Hz", clamped.pitch)
         assertEquals("+20%", clamped.volume)
     }
 
@@ -109,6 +109,8 @@ class EmotionProsodyTest {
             val prosody = ProsodyProfile.ssmlAttributes(ProsodyProfile.forReading(EmotionReading(emotion, 0.8f, false)))
             assertTrue(prosody.rate.endsWith("%"))
             assertTrue(prosody.pitch.endsWith("Hz"))
+            assertTrue(prosody.rate.removeSuffix("%").toInt() in -8..-6)
+            assertTrue(prosody.pitch.removeSuffix("Hz").toInt() in 1..2)
             seen += prosody
         }
         // SAD, HAPPY, ANGRY, ANXIOUS, FOCUSED, NEUTRAL are all distinct shapes.

@@ -16,7 +16,7 @@ import { bytesToBase64 } from "../tools/base64";
 import { hasGeminiTtsConsent, withGeminiTtsAuthorization } from "./geminiTtsConsent";
 import { hasEdgeTtsConsent, withEdgeTtsAuthorization } from "./edgeTtsConsent";
 import { splitTtsText, streamGeminiTtsAudio } from "../tts/geminiTts";
-import { stripMarkdownForSpeech } from "../formatting";
+import { prepareTtsText } from "../formatting";
 import { FIRST_CHUNK_WORDS, SpeechSentenceBuffer } from "../tts/sentenceBuffer";
 import { getLanguage } from "../../i18n";
 import { speechLanguageTag, type AppLanguage } from "../language";
@@ -541,7 +541,7 @@ async function beginEdgeSpeechStream(
       const final = finalText.trim();
       // The caller supplies the final, displayed, reviewed answer, never speculative
       // text. Rebuild from that authoritative answer even after a route/reset/recheck.
-      const clean = stripMarkdownForSpeech(finalText, language);
+      const clean = prepareTtsText(finalText, language);
       if (options.liveDeltas && liveText) {
         if (!final.startsWith(liveText.trim())) {
           await cancelStream();
@@ -590,7 +590,7 @@ export const webSpeechTTS: TextToSpeech = {
     // The transcript can contain Markdown, emojis and locale-formatted numbers. Normalize
     // it once for speech so Edge, Gemini, Android and browser voices read the same words.
     const language = options?.language === "en" ? "en" : options?.language === "fa" ? "fa" : getLanguage();
-    const clean = stripMarkdownForSpeech(text, language);
+    const clean = prepareTtsText(text, language);
     if (!clean) return;
 
     // Native Android owns focus and playback. Cloud TTS is used only when explicitly
@@ -649,8 +649,8 @@ export const webSpeechTTS: TextToSpeech = {
         const u = new SpeechSynthesisUtterance(clean);
         const v = pickVoice(s, getLanguage());
         if (v) u.voice = v;
-        u.rate = 1.0;
-        u.pitch = 1.0;
+        u.rate = 0.93;
+        u.pitch = 1.02;
         let done = false;
         const finish = () => {
           if (done) return;

@@ -216,7 +216,7 @@ class EmbeddedTts(context: Context) : EmbeddedSpeaker {
             // Bound native generation per chunk to limit peak memory on long responses.
             for (chunk in TtsText.chunks(text)) {
                 if (turn.get() != mine) break
-                tts.generateWithCallback(chunk, 0, 1.0f) { samples ->
+                tts.generateWithCallback(chunk, 0, 0.93f) { samples ->
                     if (turn.get() != mine) return@generateWithCallback 0
                     var offset = 0
                     while (offset < samples.size && turn.get() == mine) {

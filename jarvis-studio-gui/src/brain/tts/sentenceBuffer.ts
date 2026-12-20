@@ -4,7 +4,7 @@
  * is held until its closing marker arrives so we never speak half of a formatting token.
  */
 
-import { stripMarkdownForSpeech } from "../formatting";
+import { prepareTtsText } from "../formatting";
 
 /** Words that still trigger the first-chunk flush when no punctuation has arrived yet. */
 export const FIRST_CHUNK_WORDS = 7;
@@ -43,12 +43,12 @@ export class SpeechSentenceBuffer {
       }
       if (end < 0) break;
       const raw = this.pending.slice(0, end);
-      const clean = stripMarkdownForSpeech(raw, this.language);
+      const clean = prepareTtsText(raw, this.language);
       if (clean) { chunks.push(clean); this.emitted = true; }
       this.pending = this.pending.slice(end).replace(/^[\s]+/u, "");
     }
     if (final && this.pending) {
-      const clean = stripMarkdownForSpeech(this.pending, this.language);
+      const clean = prepareTtsText(this.pending, this.language);
       if (clean) { chunks.push(clean); this.emitted = true; }
       this.pending = "";
     }
