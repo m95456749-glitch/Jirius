@@ -24,6 +24,15 @@ test('wake uses completion-driven local playback and never initializes Android S
   assert.doesNotMatch(read(native+'WakeAcknowledgement.kt'), /TextToSpeech|assets\.openFd|\.speak\(/);
   assert.doesNotMatch(read(native+'PhonePlugin.kt'), /engine\.speak\(/);
 });
+test('speech and wake audio never request or abandon global audio focus', () => {
+  const backend = read(native+'AndroidSpeechAudioBackend.kt');
+  assert.match(read(native+'AndroidPcmAudioSink.kt'), /setUsage\(usage\)/);
+  assert.match(read(native+'AndroidPcmAudioSink.kt'), /AudioAttributes\.USAGE_ASSISTANT/);
+  assert.doesNotMatch(backend, /AudioFocusRequest|audio\.requestAudioFocus|audio\.abandonAudioFocus/);
+  const acknowledgement = read(native+'WakeAcknowledgement.kt');
+  assert.match(acknowledgement, /setUsage\(AudioAttributes\.USAGE_ASSISTANT\)/);
+  assert.doesNotMatch(acknowledgement, /requestAudioFocus|abandonAudioFocus/);
+});
 test('wake microphone requests optional hardware processing and releases effects', () => {
   const source = read(native+'WakeWordManager.kt');
   for (const word of ['AudioSource.VOICE_RECOGNITION','NoiseSuppressor.isAvailable','AutomaticGainControl.isAvailable','effects?.release()','maskPlayback = acknowledging()']) assert.ok(source.includes(word));

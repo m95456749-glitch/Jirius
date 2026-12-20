@@ -14,6 +14,8 @@ import androidx.core.app.NotificationCompat
 import app.tauri.plugin.JSObject
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 
@@ -256,8 +258,8 @@ class WakeWordService : Service() {
     }
 
     private var captureRevision = 0L
-    private var captureActive = false
-    private var speechActive = false
+    @Volatile private var captureActive = false
+    @Volatile private var speechActive = false
     private var handoffPending = false
     private var releasing: WakeWordManager? = null
     private val captureLeaseTimeout = Runnable {
@@ -288,10 +290,12 @@ class WakeWordService : Service() {
         }
     }
 
-    private var manager: WakeWordManager? = null
     @Volatile private var pausedForSpeech = false
     private val recycleHandler = android.os.Handler(android.os.Looper.getMainLooper())
     private val rearmAudioWorker = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private var rearmJob: Job? = null
+    @Volatile private var rearmGeneration = 0
+    @Volatile private var manager: WakeWordManager? = null
     private val recycleRunnable = Runnable { recycleEngine() }
     private val rearmRunnable = Runnable { resumeAfterSpeechInternal() }
     private val rearmReadinessWatchdog = Runnable {
@@ -311,8 +315,45 @@ class WakeWordService : Service() {
         recycleHandler.removeCallbacks(rearmRunnable)
         recycleHandler.removeCallbacks(rearmReadinessWatchdog)
         safeToast("[NEX: RE-ARMING]")
-        safeToast("[NEX: AR_TEARDOWN]")
-        recycleHandler.postDelayed(rearmRunnable, 300L)
+        rearmJob?.cancel()
+        val generation = ++rearmGeneration
+        rearmJob = rearmAudioWorker.launch {
+            delay(300L)
+            try {
+                if (generation != rearmGeneration || captureActive || speechActive || MicrophoneOwnership.dormant() ||
+                    !pausedForSpeech || isStoppedByUser || instance !== this@WakeWordService) return@launch
+                safeToast("[NEX: REARM_START]")
+                val old = manager
+                manager = null
+                safeToast("[NEX: AR_TEARDOWN]")
+                if (old != null) {
+                    old.release()
+                    if (!old.awaitReleasedBounded(300L)) {
+                        android.util.Log.e(TAG, "[NEX: REARM_EX: TimeoutException] AR_TEARDOWN exceeded 300ms; continuing without blocking Main")
+                        safeToast("[NEX: REARM_EX: TimeoutException]")
+                    }
+                }
+                if (generation != rearmGeneration || isStoppedByUser || instance !== this@WakeWordService) return@launch
+                if (MicrophoneOwnership.busy()) {
+                    android.util.Log.w(TAG, "re-arm deferred: previous microphone lease still retiring")
+                    delay(100L)
+                    if (generation == rearmGeneration) recycleHandler.post { scheduleSpeechRearm() }
+                    return@launch
+                }
+                pausedForSpeech = false
+                val resumed = newManager()
+                manager = resumed
+                scheduleRecycle()
+                recycleHandler.post { if (generation == rearmGeneration) watchManagerReadiness() }
+                val started = resumed.start()
+                if (!started) throw IllegalStateException(resumed.lastError ?: "Wake manager did not start")
+                recycleHandler.post {
+                    if (manager === resumed && generation == rearmGeneration && instance === this@WakeWordService) lastError = null
+                }
+            } catch (failure: Throwable) {
+                recycleHandler.post { if (generation == rearmGeneration) reportRearmException(failure) }
+            }
+        }
     }
     private fun safeToast(message: String) {
         if (android.os.Looper.myLooper() != android.os.Looper.getMainLooper()) {
@@ -448,7 +489,6 @@ class WakeWordService : Service() {
                     if (instance === this && generation == engineGeneration && !pausedForSpeech && !isStoppedByUser) {
                         recycleHandler.removeCallbacks(rearmReadinessWatchdog)
                         lastError = null
-                        safeToast("[NEX: AR_STARTING]")
                         safeToast("[NEX: WAKE_ARMED: R_STATE=$recordingState]")
                         onStartResult?.also { callback -> onStartResult = null; callback(true, null) }
                     }
@@ -456,6 +496,7 @@ class WakeWordService : Service() {
                     reportRearmException(failure)
                 }
             },
+            onAudioStage = { stage -> safeToast("[NEX: $stage]") },
             onFailure = { reason ->
                 if (instance === this && generation == engineGeneration && !pausedForSpeech) {
                     lastError = reason
@@ -578,51 +619,8 @@ class WakeWordService : Service() {
             recycleHandler.post { resumeAfterSpeechInternal() }
             return
         }
-        try {
-            if (captureActive || speechActive || MicrophoneOwnership.dormant() || !pausedForSpeech || isStoppedByUser || instance !== this) return
-            if (releasing != null || MicrophoneOwnership.busy()) {
-                recycleHandler.removeCallbacks(rearmRunnable)
-                recycleHandler.postDelayed(rearmRunnable, 100L)
-                return
-            }
-            pausedForSpeech = false
-            if (manager == null) {
-                safeToast("[NEX: REARM_BG_START]")
-                val resumed = newManager()
-                manager = resumed
-                scheduleRecycle()
-                watchManagerReadiness()
-                // start() can synchronize with manager lifecycle state and kicks off native
-                // audio setup. Keep that work off Main; only its callbacks return to Handler.
-                rearmAudioWorker.launch {
-                    try {
-                        safeToast("[NEX: AR_INIT]")
-                        if (!resumed.start()) {
-                            val reason = resumed.lastError ?: "Wake manager did not start"
-                            recycleHandler.post {
-                                if (manager === resumed) reportRearmException(IllegalStateException(reason))
-                            }
-                        } else {
-                            recycleHandler.post {
-                                if (manager === resumed && instance === this@WakeWordService) {
-                                    safeToast("[NEX: AR_STARTING]")
-                                    lastError = null
-                                }
-                            }
-                        }
-                    } catch (failure: Throwable) {
-                        recycleHandler.post { reportRearmException(failure) }
-                    }
-                }
-            } else if (manager?.isListening != true) {
-                if (manager?.hasActiveJob == true) return // startup is already in flight; readiness watchdog owns it
-                throw IllegalStateException("Wake manager exists but is not recording")
-            }
-            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            nm.notify(NOTIF_ID, buildNotification(paused = false))
-        } catch (failure: Throwable) {
-            reportRearmException(failure)
-        }
+        if (captureActive || speechActive || MicrophoneOwnership.dormant() || !pausedForSpeech || isStoppedByUser || instance !== this) return
+        scheduleSpeechRearm()
     }
 
     /** Proactive self-heal: tear down and recreate the engine on a fixed cadence

@@ -23,6 +23,7 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** Local Nex keyword decoding, sharing one 16 kHz microphone with command capture.
  * No English/Jarvis acoustic detector, cloud polling or second audio recorder. */
@@ -36,6 +37,7 @@ class WakeWordManager(
     private val acknowledging: () -> Boolean = { false },
     private val onReady: (recordingState: Int) -> Unit = {},
     private val onFailure: (String) -> Unit = {},
+    private val onAudioStage: (String) -> Unit = {},
 ) {
     companion object {
         private const val TAG = "JarvisWW"
@@ -239,7 +241,9 @@ class WakeWordManager(
                     val completedWakeJob = currentCoroutineContext()[Job]
                     android.util.Log.i(TAG, "wake mic fully released; queueing UI handoff after manager exit")
                     reaper.launch {
-                        completedWakeJob?.join()
+                        if (withTimeoutOrNull(300L) { completedWakeJob?.join(); true } != true) {
+                            android.util.Log.e(TAG, "wake handoff barrier exceeded 300ms")
+                        }
                         withContext(Dispatchers.Main) { onDetected(1f) }
                     }
                 }
@@ -267,6 +271,7 @@ class WakeWordManager(
         val ownership = MicrophoneOwnership.acquireWake()
             ?: throw IllegalStateException("Wake microphone is DORMANT or already owned")
         try {
+        try { onAudioStage("AR_INIT") } catch (failure: Throwable) { android.util.Log.e(TAG, "AR_INIT telemetry failed", failure) }
         val min = AudioRecord.getMinBufferSize(SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
         val rec = AudioRecord(
             MediaRecorder.AudioSource.VOICE_RECOGNITION,
@@ -314,6 +319,7 @@ class WakeWordManager(
             val buf = ShortArray(CHUNK)
             val progress = WakeReadProgress()
             android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_AUDIO)
+            try { onAudioStage("AR_STARTING") } catch (failure: Throwable) { android.util.Log.e(TAG, "AR_STARTING telemetry failed", failure) }
             rec.startRecording()
             val recordingState = rec.recordingState
             check(recordingState == AudioRecord.RECORDSTATE_RECORDING) {
@@ -371,16 +377,25 @@ class WakeWordManager(
         // Unblock READ_BLOCKING off the UI thread, then wait for the IO finally.
         reaper.launch {
             try { recorder?.stop() } catch (_: RuntimeException) { }
-            j?.cancelAndJoin()
+            if (withTimeoutOrNull(300L) { j?.cancelAndJoin(); true } != true) {
+                android.util.Log.e(TAG, "AudioRecord teardown barrier exceeded 300ms")
+            }
         }
     }
 
     fun awaitReleased(completed: () -> Unit) {
         val j = job ?: retiring
         reaper.launch {
-            j?.join()
+            if (withTimeoutOrNull(300L) { j?.join(); true } != true) {
+                android.util.Log.e(TAG, "AudioRecord release wait exceeded 300ms")
+            }
             withContext(Dispatchers.Main) { completed() }
         }
+    }
+
+    suspend fun awaitReleasedBounded(timeoutMs: Long = 300L): Boolean {
+        val j = job ?: retiring
+        return withTimeoutOrNull(timeoutMs) { j?.join(); true } ?: false
     }
 
     fun release() { stop(); scope.cancel() }
