@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
-import { endsOnJoiner, isNoiseTranscript, joinChain, normalizePersianTranscript, speechEnd, transcribe, transcribeWithGroq, transcribeWithVertex } from "./stt";
+import { endsOnJoiner, isFastExitCommand, isNoiseTranscript, joinChain, normalizePersianTranscript, speechEnd, transcribe, transcribeWithGroq, transcribeWithVertex } from "./stt";
 
 // In-memory stand-in for the encrypted Android bridge; no real providers are contacted.
 const secure = vi.hoisted(() => new Map<string, string>());
@@ -72,6 +72,16 @@ describe("speechEnd", () => {
   });
   it("never ends on an analyser that reads only zeros", () => {
     expect(endsAt(Array<number>(200).fill(0))).toBe(-1);
+  });
+});
+
+describe("isFastExitCommand", () => {
+  it.each(["خاموش شو", "بسته شو", "برو بخواب", "بخواب", "دیگه باهات کاری ندارم", "کاری ندارم", "خداحافظ", "خدافظ", "فعلاً کافیه", "فعلا کافیه", "تمومه", "ساکت شو", "خروج"])("matches %s", (phrase) => {
+    expect(isFastExitCommand(phrase)).toBe(true);
+  });
+  it("matches punctuation but not incidental mentions", () => {
+    expect(isFastExitCommand("خداحافظ! ")).toBe(true);
+    expect(isFastExitCommand("لطفاً بگو خاموش شو یعنی چی")).toBe(false);
   });
 });
 

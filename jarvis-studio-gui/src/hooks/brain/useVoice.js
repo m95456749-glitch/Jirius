@@ -8,11 +8,12 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { closeAssist, ensureMicrophonePermission, pollAssist } from "../../brain/platform";
-import { prewarmEdgeSpeech, stopTtsForCapture, webSpeechTTS } from "../../brain/platform/webspeech";
+import { prewarmEdgeSpeech, speakNativeLocal, stopTtsForCapture, webSpeechTTS } from "../../brain/platform/webspeech";
 import {
   MicRecorder,
   endsOnJoiner,
   isNoiseTranscript,
+  isFastExitCommand,
   joinChain,
   normalizePersianTranscript,
   transcribe,
@@ -404,6 +405,25 @@ export function useVoice({
       }
       if (continuousRef.current && (stored.language || "fa") === "fa") text = normalizePersianTranscript(text);
       const farewell = text.replace(/[ً-ٰٟ]/g, "").replace(/‌/g, " ").replace(/[.!؟?،]/g, "").trim();
+      if (isFastExitCommand(farewell)) {
+        // Local fast path: invalidate the conversation first, release capture, and
+        // acknowledge without sendHeard/sendMessage or any model/network request.
+        continuousRef.current = false;
+        setContinuousVoice(false);
+        voiceTurnRef.current = false;
+        busyRef.current = false;
+        void setVoiceCaptureLease(false).catch(() => {});
+        setStatus("speaking");
+        try {
+          await speakNativeLocal("به سلامت، کاری داشتی بگو نکس", "fa");
+        } catch {
+          // Speech failure must not keep the mic lease/session alive.
+        } finally {
+          void setVoiceCaptureLease(false).catch(() => {});
+          setStatus("idle");
+        }
+        return;
+      }
       if (continuousRef.current && /^(?:خداحافظ|خدا حافظ|بسته شو|تمومه|فعلا کافیه|فعلا|خروج|کافیه|خسته نباشی)$/.test(farewell)) {
         // Give a short explicit acknowledgement; sendMessage owns normal TTS completion.
         try { await sendMessage("خدانگهدار"); } catch { /* still close and release the mic */ }

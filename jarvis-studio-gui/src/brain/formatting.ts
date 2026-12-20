@@ -615,7 +615,16 @@ const PERSIAN_LETTER_NAMES: Record<string, string> = {
 
 /** Lightweight local-only Persian pronunciation, half-space and breath-group pass. */
 export function normalizePersianTts(input: string): string {
-  let text = input;
+  // Keep genuine multiword Latin runs intact so native TTS can route them to the
+  // English voice. Isolated tech terms embedded in Persian still use the local
+  // Persian phonetic dictionary below.
+  const preserved: string[] = [];
+  let text = input.replace(/[A-Za-z0-9][A-Za-z0-9\s.,'?!-]*/gu, (run) => {
+    if (run.trim().split(/\s+/u).length < 2) return run;
+    const marker = `\uE000${preserved.length}\uE001`;
+    preserved.push(run);
+    return marker;
+  });
   for (const [pattern, replacement] of PERSIAN_TTS_TERMS) text = text.replace(pattern, replacement);
   text = text.replace(/\b[A-Z]{2,5}\b/gu, (acronym) =>
     [...acronym].map((letter) => PERSIAN_LETTER_NAMES[letter] ?? letter).join("‌"),
@@ -632,7 +641,7 @@ export function normalizePersianTts(input: string): string {
   const conjunctions = new Set(["که", "چون", "اما", "ولی", "همچنین"]);
   let breathWords = 0;
   let questionAtEnd = false;
-  return text.split(/(\s+)/u).map((token) => {
+  const paced = text.split(/(\s+)/u).map((token) => {
     if (!token || /^\s+$/u.test(token)) {
       if (/[\r\n]/u.test(token)) breathWords = 0;
       return token;
@@ -656,4 +665,5 @@ export function normalizePersianTts(input: string): string {
     }
     return token;
   }).join("");
+  return paced.replace(/\uE000(\d+)\uE001/gu, (_marker, index: string) => preserved[Number(index)] ?? "");
 }

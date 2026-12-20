@@ -581,6 +581,23 @@ async function beginEdgeSpeechStream(
   };
 }
 
+/** Local-only one-shot used by emergency voice controls; it never selects a cloud route. */
+export async function speakNativeLocal(text: string, language: AppLanguage = "fa"): Promise<void> {
+  const clean = prepareTtsText(text, language);
+  if (!clean) return;
+  if (!inTauri()) {
+    await webSpeechTTS.speak(clean, { language });
+    return;
+  }
+  const mine = ++generation;
+  stopCurrent?.();
+  cloudSpeechAbort?.abort();
+  cloudSpeechAbort = null;
+  await queueNative(() => mine === generation ? nativeSpeak(clean, { language }) : Promise.resolve());
+  if (mine === generation)
+    await waitForNativeSpeech(clean, mine, undefined, "local Android", estimateMs(clean));
+}
+
 export const webSpeechTTS: TextToSpeech = {
   beginStream(options: SpeechOptions, signal?: AbortSignal): Promise<SpeechTextStream | null> {
     return beginEdgeSpeechStream(options, signal);

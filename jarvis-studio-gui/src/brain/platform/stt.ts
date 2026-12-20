@@ -476,6 +476,23 @@ export function normalizePersianTranscript(text: string): string {
   return text.replace(/ي/g, "ی").replace(/ك/g, "ک").trim();
 }
 
+const FAST_EXIT_COMMANDS = new Set([
+  "خاموش شو", "بسته شو", "برو بخواب", "بخواب", "دیگه باهات کاری ندارم", "کاری ندارم",
+  "خداحافظ", "خدافظ", "فعلا کافیه", "تمومه", "ساکت شو", "خروج",
+]);
+
+/** Exact whole-utterance local shutdown command; never forward these to the model. */
+export function isFastExitCommand(text: string): boolean {
+  const normalized = normalizePersianTranscript(text)
+    .replace(/[ً-ٰٟ]/g, "")
+    .replace(/‌/g, " ")
+    .replace(/[.!؟?،؛,:]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .replace(/^فعلاً/u, "فعلا");
+  return FAST_EXIT_COMMANDS.has(normalized);
+}
+
 /**
  * Whisper (and Chirp) reliably "hallucinate" a short stock phrase when handed near-
  * silence or unintelligible noise — most often "Thank you." / "Thanks for watching!" /

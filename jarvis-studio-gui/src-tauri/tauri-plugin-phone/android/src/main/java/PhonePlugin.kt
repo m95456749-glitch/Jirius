@@ -703,11 +703,9 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
     @Volatile
     private var speechError: String? = null
 
-    // ── Built-in Persian voice (optional — see scripts/fetch-tts-fa.mjs) ──────────────
-    // The engine is compiled into the plugin only when the voice was fetched, so it is reached
-    // by reflection: a build without it leaves every code path below on the system engine, which
-    // is exactly today's behaviour. Persian runs of a reply go to the neural voice; Latin runs
-    // (and the whole of an English reply) stay on the system engine, which pronounces them.
+    // ── Paired Persian and English engines ─────────────────────────────────────────────
+    // The bundled Persian neural engine is optional and loaded by reflection. Persian runs
+    // use it; Latin runs use Android's native en-US/en-GB voice, sequentially in one session.
     @Volatile private var embedded: EmbeddedSpeaker? = null
     private var embeddedLookedUp = false
     @Volatile private var voicePluginDestroyed = false
@@ -745,12 +743,24 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
 
     private fun ensureTts() {
         ensureEmbedded()
-        ttsInitializationFinished = true
-        pendingSpeak?.let { startSpeech(it) }
-        pendingSpeak = null
+        if (tts != null || ttsInitializationFinished) return
+        tts = TextToSpeech(activity.applicationContext) { status ->
+            activity.runOnUiThread {
+                ttsReady = status == TextToSpeech.SUCCESS
+                ttsInitializationFinished = true
+                tts?.setOnUtteranceProgressListener(object : android.speech.tts.UtteranceProgressListener() {
+                    override fun onStart(utteranceId: String?) { speaking = true }
+                    override fun onDone(utteranceId: String?) { activity.runOnUiThread { advanceSystemSpeech(utteranceId) } }
+                    @Deprecated("Deprecated by Android")
+                    override fun onError(utteranceId: String?) { activity.runOnUiThread { failSystemSpeech(utteranceId, "English system voice failed.") } }
+                    override fun onError(utteranceId: String?, errorCode: Int) { activity.runOnUiThread { failSystemSpeech(utteranceId, "English system voice failed ($errorCode).") } }
+                })
+                pendingSpeak?.let { pendingSpeak = null; startSpeech(it) }
+            }
+        }
     }
 
-    /** Optional bundled Persian engine; never initialize Android System TTS. */
+    /** Optional bundled Persian neural engine, paired with the phone's native English voice. */
     @Synchronized
     private fun ensureEmbedded() {
         if (voicePluginDestroyed || embeddedLookedUp) return
@@ -921,7 +931,8 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
         val pool = voices.filter { v -> (v.locale?.language ?: "") == lang }
         // Never select a voice of another language just because the desired pool is empty.
         val candidates = pool
-        val country = if (lang == "fa") "IR" else "GB"
+        val country = engine.language?.country?.takeIf { it.isNotBlank() }
+            ?: if (lang == "fa") "IR" else "US"
         val picked = candidates.maxWithOrNull(
             compareBy<android.speech.tts.Voice> { it.quality }
                 .thenBy { (it.locale?.country ?: "").equals(country, ignoreCase = true) }
@@ -934,11 +945,7 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
         if (picked != null) engine.voice = picked
     }
 
-    /**
-     * Speak a whole reply as a sequence of script runs, all read by the built-in neural voice.
-     * Android System TTS is disabled, so there is no second on-device engine for Latin runs
-     * ("Groq", "API", "Redmi") or for an English reply.
-     */
+    /** Keep speech focus across all Persian-neural and native-English chunks in one reply. */
     private fun getSpeechAudioSession(): SpeechAudioSession {
         return speechAudioSession ?: SpeechAudioSession(AndroidSpeechAudioBackend(activity)) {
             // Callbacks are on main. An interrupted reply is not a completed reply.
@@ -974,26 +981,50 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
             return
         }
         val part = parts[index]
-        // Android System TTS is disabled, so the built-in voice reads every run of a reply,
-        // Persian and Latin alike ("Groq", "API", "Redmi"): there is no second engine to hand
-        // a Latin word or an English sentence to, and failing on the first Latin run used to
-        // abort the whole mixed reply. Without the built-in voice there is nothing to speak.
-        val voice = embedded
-        if (voice == null || !embeddedReady()) {
-            failSpeech("Built-in voice unavailable and Android System TTS is disabled. Select Microsoft Edge with cloud voice consent.")
-            return
-        }
-        voice.speak(part.text) { finished, error ->
-            // The engine reports back on its own worker thread.
-            activity.runOnUiThread {
-                if (generation != speakGeneration) return@runOnUiThread
-                when {
-                    error != null -> failSpeech("Built-in voice playback failed: $error")
-                    finished -> playParts(generation, parts, index + 1)
-                    else -> failSpeech("Voice playback stopped before completion.")
+        if (part.persian) {
+            val voice = embedded
+            if (voice == null || !embeddedReady()) {
+                failSpeech("Built-in Persian voice unavailable.")
+                return
+            }
+            voice.speak(part.text, 0.97f) { finished, error ->
+                activity.runOnUiThread {
+                    if (generation != speakGeneration) return@runOnUiThread
+                    when {
+                        error != null -> failSpeech("Built-in Persian voice playback failed: $error")
+                        finished -> playParts(generation, parts, index + 1)
+                        else -> failSpeech("Persian voice playback stopped before completion.")
+                    }
                 }
             }
+            return
         }
+
+        // Latin-script runs use a real English locale/voice; the system language is not
+        // changed. Queue one segment at a time on the same AudioFocus session.
+        val engine = tts
+        if (engine == null || !ttsReady) {
+            failSpeech("English system voice is unavailable.")
+            return
+        }
+        val us = Locale.US
+        val gb = Locale.UK
+        val englishLocale = listOf(us, gb).firstOrNull { locale ->
+            try { engine.isLanguageAvailable(locale) >= TextToSpeech.LANG_AVAILABLE }
+            catch (_: Exception) { false }
+        }
+        if (englishLocale == null) {
+            failSpeech("No en-US or en-GB system voice is installed.")
+            return
+        }
+        engine.language = englishLocale
+        engine.setSpeechRate(1.0f)
+        pickTtsVoice(engine, "en")
+        val utteranceId = "nex-en-${++systemUtteranceCounter}"
+        systemUtteranceId = utteranceId
+        systemAdvance = { playParts(generation, parts, index + 1) }
+        val result = engine.speak(part.text, TextToSpeech.QUEUE_FLUSH, null, utteranceId)
+        if (result == TextToSpeech.ERROR) failSpeech("English system voice rejected the segment.")
     }
 
     /** Silence whatever is playing and invalidate the current sequence. */

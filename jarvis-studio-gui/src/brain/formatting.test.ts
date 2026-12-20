@@ -24,8 +24,10 @@ describe("reply formatting", () => {
   });
 
   it("phoneticizes common English technology terms and uppercase abbreviations in Persian speech", () => {
+    expect(prepareTtsText("WiFi", "fa")).toBe("وای‌فای");
+    expect(prepareTtsText("ChatGPT", "fa")).toBe("چت‌جی‌پی‌تی");
     expect(prepareTtsText("WiFi Python OK AI ChatGPT CPU RAM Android Telegram Google Online Offline Link App SMS API", "fa"))
-      .toBe("وای‌فای پایتون اوکی ای‌آی چت‌جی‌پی‌تی سی‌پی‌یو، رَم اندروید تلگرام گوگل آنلاین آفلاین، لینک اَپ اس‌ام‌اس ای‌پی‌آی");
+      .toBe("WiFi Python OK AI ChatGPT CPU RAM Android Telegram Google Online Offline Link App SMS API");
   });
 
   it("normalizes Persian half-spaces and adds natural breath-group pauses", () => {

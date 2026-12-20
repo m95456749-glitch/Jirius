@@ -25,7 +25,7 @@ interface EmbeddedSpeaker {
      * @param finished false if this utterance was interrupted (a newer one or a stop)
      * @param error    non-null if the voice failed; the caller should use the system engine
      */
-    fun speak(text: String, onDone: (finished: Boolean, error: String?) -> Unit)
+    fun speak(text: String, speed: Float = 0.93f, onDone: (finished: Boolean, error: String?) -> Unit)
 
     /** Stop the current utterance. */
     fun stop()

@@ -22,6 +22,7 @@ vi.mock("../../brain/platform", () => ({
 }));
 vi.mock("../../brain/platform/webspeech", () => ({
   webSpeechTTS: { stop: vi.fn(), speak: vi.fn(async () => {}) },
+  speakNativeLocal: vi.fn(async () => {}),
   stopTtsForCapture: vi.fn(async () => true),
   prewarmEdgeSpeech: vi.fn(),
 }));
@@ -81,7 +82,7 @@ const { ensureMicrophonePermission } = await import("../../brain/platform");
 const { transcribe } = await import("../../brain/platform/stt");
 const { setVoiceCaptureLease } = await import("../../brain/platform/voiceCaptureLease");
 const { transcribeVoskOffline, releaseVoskOffline } = await import("../../brain/platform/voskOffline");
-const { webSpeechTTS, stopTtsForCapture, prewarmEdgeSpeech } = await import("../../brain/platform/webspeech");
+const { webSpeechTTS, speakNativeLocal, stopTtsForCapture, prewarmEdgeSpeech } = await import("../../brain/platform/webspeech");
 const { useVoice } = await import("./useVoice");
 
 let voice;
@@ -424,6 +425,15 @@ describe("explicit foreground voice conversation (mocked engines)", () => {
     expect(voice.continuousVoice).toBe(false);
     expect(props.sendMessage).toHaveBeenCalledWith("خدانگهدار");
     expect(mic.starts).toBe(1);
+  });
+  it.each(["خاموش شو", "برو بخواب", "فعلاً کافیه", "تمومه", "خدافظ"])("takes the local no-AI fast exit for %s", async (phrase) => {
+    heard = phrase;
+    await act(async () => voice.startContinuousVoice());
+    await speakerStops();
+    expect(speakNativeLocal).toHaveBeenCalledWith("به سلامت، کاری داشتی بگو نکس", "fa");
+    expect(props.sendMessage).not.toHaveBeenCalled();
+    expect(voice.continuousVoice).toBe(false);
+    expect(setVoiceCaptureLease).toHaveBeenLastCalledWith(false);
   });
   it("does not make network preview requests; only the final transcript reaches the model", async () => {
     await act(async () => voice.startContinuousVoice());

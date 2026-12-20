@@ -148,21 +148,21 @@ internal class NativeSpeechSession(
                 android.util.Log.i(TAG, "STT_BEGINNING_OF_SPEECH seq=$mine")
                 silenceTimer?.let(handler::removeCallbacks)
                 postSpeechWatchdog?.let(handler::removeCallbacks)
-                postSpeechWatchdog = Runnable {
-                    if (current()) {
-                        android.util.Log.w(TAG, "STT_POST_SPEECH_WATCHDOG: requesting final results seq=$mine")
-                        try { recognizer?.stopListening() }
-                        catch (e: RuntimeException) { android.util.Log.w(TAG, "STT watchdog stopListening failed: ${e.message}") }
-                    }
-                }
+                renewPostSpeechWatchdog(mine)
+                renewSessionTimeout(mine)
                 scheduleSilenceTimer(mine)
-                handler.postDelayed(
-                    postSpeechWatchdog!!,
-                    if (followUpMode) NativeSpeechPolicy.FOLLOW_UP_WATCHDOG_MS else NativeSpeechPolicy.POST_SPEECH_WATCHDOG_MS,
-                )
             }
             override fun onRmsChanged(rmsdB: Float) {
-                if (current()) onRms(rmsdB)
+                if (!current()) return
+                onRms(rmsdB)
+                // Keep the long-utterance guard alive while the recognizer is still
+                // reporting audible speech; a single fixed timer must not truncate it.
+                if (heardSpeech && rmsdB > -8f) {
+                    renewPostSpeechWatchdog(mine)
+                    renewSessionTimeout(mine)
+                    scheduleSilenceTimer(mine)
+                    handler.removeCallbacks(partialFinalizeRunnable)
+                }
             }
             override fun onBufferReceived(buffer: ByteArray?) {}
             override fun onEndOfSpeech() {
@@ -228,24 +228,16 @@ internal class NativeSpeechSession(
                     lastPartialText = partialText
                     heardSpeech = true
                     scheduleSilenceTimer(mine)
+                    renewPostSpeechWatchdog(mine)
+                    renewSessionTimeout(mine)
                     handler.removeCallbacks(partialFinalizeRunnable)
-                    val finalizeDelay = if (followUpMode) NativeSpeechPolicy.FOLLOW_UP_SILENCE_MS else 1_200L
+                    val finalizeDelay = if (followUpMode) NativeSpeechPolicy.FOLLOW_UP_SILENCE_MS else 4_000L
                     handler.postDelayed(partialFinalizeRunnable, finalizeDelay)
                 }
                 partial(state(if (clientId.isNotEmpty()) clientId else mine))
             }
         })
-        timeout = Runnable {
-            if (id == mine && !done) {
-                if (lastPartialText.isNotBlank()) {
-                    text = lastPartialText
-                    finish("")
-                } else {
-                    finish("مهلت تشخیص گفتار Android تمام شد؛ دوباره صحبت کنید.")
-                }
-            }
-        }
-        handler.postDelayed(timeout!!, 35_000)
+        renewSessionTimeout(mine)
         if (pcm == null) scheduleSilenceTimer(mine)
         android.util.Log.i(TAG, "STT_LISTENING language=${NativeSpeechPolicy.locale(language)} mode=standard")
         engine.startListening(intent)
@@ -256,6 +248,34 @@ internal class NativeSpeechSession(
                 catch (_: Exception) { /* cancellation closes the pipe */ }
             }, "nex-stt-pcm").start()
         }
+    }
+
+    private fun renewSessionTimeout(mine: String) {
+        timeout?.let(handler::removeCallbacks)
+        timeout = Runnable {
+            if (id == mine && !done) {
+                if (lastPartialText.isNotBlank()) {
+                    text = lastPartialText
+                    finish("")
+                } else {
+                    finish("مهلت تشخیص گفتار Android تمام شد؛ دوباره صحبت کنید.")
+                }
+            }
+        }
+        handler.postDelayed(timeout!!, 35_000L)
+    }
+
+    private fun renewPostSpeechWatchdog(mine: String) {
+        postSpeechWatchdog?.let(handler::removeCallbacks)
+        postSpeechWatchdog = Runnable {
+            if (id == mine && !done) {
+                android.util.Log.w(TAG, "STT_POST_SPEECH_WATCHDOG: requesting final results seq=$mine")
+                try { recognizer?.stopListening() }
+                catch (e: RuntimeException) { android.util.Log.w(TAG, "STT watchdog stopListening failed: ${e.message}") }
+            }
+        }
+        val delay = if (followUpMode) NativeSpeechPolicy.FOLLOW_UP_WATCHDOG_MS else NativeSpeechPolicy.POST_SPEECH_WATCHDOG_MS
+        handler.postDelayed(postSpeechWatchdog!!, delay)
     }
 
     private fun scheduleSilenceTimer(mine: String) {
