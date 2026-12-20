@@ -291,8 +291,9 @@ internal class NativeSpeechSession(
         postSpeechWatchdog?.let(handler::removeCallbacks); postSpeechWatchdog = null
         val old = recognizer; recognizer = null
         if (old != null) safeToast(WakeDiagnostics.CANCEL_LABEL)
-        try { old?.cancel() } catch (_: Exception) {}
-        try { old?.destroy() } catch (_: Exception) {}
+        try { old?.stopListening() } catch (_: Throwable) {}
+        try { old?.cancel() } catch (_: Throwable) {}
+        try { old?.destroy() } catch (_: Throwable) {}
         pipe?.forEach { try { it.close() } catch (_: Exception) {} }; pipe = null
         text = ""; preview = ""; lastPartialText = ""; error = ""; heardSpeech = false; micReady = false
         try {
@@ -320,6 +321,9 @@ internal class NativeSpeechSession(
         }
     }
     private fun dispose() {
+        check(Looper.myLooper() == Looper.getMainLooper()) {
+            "SpeechRecognizer teardown must run on the main looper"
+        }
         handler.removeCallbacks(partialFinalizeRunnable)
         speechEndGraceRunnable?.let(handler::removeCallbacks); speechEndGraceRunnable = null
         timeout?.let(handler::removeCallbacks); timeout = null
@@ -327,8 +331,11 @@ internal class NativeSpeechSession(
         postSpeechWatchdog?.let(handler::removeCallbacks); postSpeechWatchdog = null
         val old = recognizer; recognizer = null
         if (old != null) safeToast(WakeDiagnostics.CANCEL_LABEL)
-        try { old?.cancel() } catch (_: Exception) {}
-        try { old?.destroy() } catch (_: Exception) {}
+        // On HyperOS explicitly stop capture, then cancel/destroy the service object.
+        // finish() marks the session done first, so callbacks caused by stop are ignored.
+        try { old?.stopListening() } catch (_: Throwable) {}
+        try { old?.cancel() } catch (_: Throwable) {}
+        try { old?.destroy() } catch (_: Throwable) {}
         pipe?.forEach { try { it.close() } catch (_: Exception) {} }; pipe = null
         MicrophoneOwnership.finishNativeStt(ownership); ownership = null
     }

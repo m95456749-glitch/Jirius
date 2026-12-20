@@ -33,7 +33,7 @@ class WakeWordManager(
      *  the wake word sounded like speech. */
     private val onClip: (audio: ShortArray, speech: Boolean) -> Unit,
     private val acknowledging: () -> Boolean = { false },
-    private val onReady: () -> Unit = {},
+    private val onReady: (recordingState: Int) -> Unit = {},
     private val onFailure: (String) -> Unit = {},
 ) {
     companion object {
@@ -297,19 +297,25 @@ class WakeWordManager(
             val progress = WakeReadProgress()
             android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_AUDIO)
             rec.startRecording()
-            check(rec.recordingState == AudioRecord.RECORDSTATE_RECORDING) {
-                "AudioRecord did not enter the recording state"
+            val recordingState = rec.recordingState
+            check(recordingState == AudioRecord.RECORDSTATE_RECORDING) {
+                "AudioRecord did not enter the recording state (state=$recordingState)"
             }
             lastError = null
             microphoneActive = true
-            withContext(Dispatchers.Main) { onReady() }
+            withContext(Dispatchers.Main) { onReady(recordingState) }
             while (currentCoroutineContext().isActive) {
                 // Do not feed privacy-silenced zero PCM into a fake "listening" state.
                 if (android.os.Build.VERSION.SDK_INT >= 29 && rec.activeRecordingConfiguration?.isClientSilenced == true)
                     throw MicrophoneSilenced()
                 val n = rec.read(buf, 0, CHUNK, AudioRecord.READ_BLOCKING)
-                // A negative read (e.g. ERROR_DEAD_OBJECT after the audio server restarts)
-                // repeats forever: throw, so the listener's hiccup path re-opens the mic.
+                // Every negative AudioRecord error tears down this whole flow collection;
+                // its finally releases the old record and the outer bounded retry creates
+                // a fresh AudioRecord after backoff instead of spinning on a dead handle.
+                if (n < 0) {
+                    android.util.Log.w(TAG, "AudioRecord.read failed code=$n; recreating recorder")
+                    throw IllegalStateException("AudioRecord.read failed: code=$n")
+                }
                 check(progress.accept(n)) { "AudioRecord made no progress (read=$n)" }
                 if (n > 0) emit(buf.copyOf(n)) else delay(80L)
             }

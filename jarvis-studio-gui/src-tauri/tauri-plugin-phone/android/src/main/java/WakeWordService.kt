@@ -277,7 +277,9 @@ class WakeWordService : Service() {
             handoffPending = false
             clearPendingWake()
             releaseNativeSpeechPower()
-            resumeAfterSpeechInternal()
+            // Do not bypass the HAL settle window: JS releases this lease after the
+            // native TTS completion callback, and can race the already scheduled re-arm.
+            scheduleSpeechRearm()
             released()
         }
     }
@@ -289,7 +291,8 @@ class WakeWordService : Service() {
     private val rearmRunnable = Runnable { resumeAfterSpeechInternal() }
     private fun scheduleSpeechRearm() {
         recycleHandler.removeCallbacks(rearmRunnable)
-        recycleHandler.postDelayed(rearmRunnable, 350L)
+        safeToast("[NEX: RE-ARMING]")
+        recycleHandler.postDelayed(rearmRunnable, 300L)
     }
     private fun safeToast(message: String) {
         try {
@@ -392,16 +395,18 @@ class WakeWordService : Service() {
         val generation = ++engineGeneration
         return WakeWordManager(
             applicationContext,
-            onReady = {
+            onReady = { recordingState ->
                 if (instance === this && generation == engineGeneration && !pausedForSpeech && !isStoppedByUser) {
                     lastError = null
-                    safeToast("[NEX: WAKE_ARMED]")
+                    safeToast("[NEX: WAKE_ARMED: R_STATE=$recordingState]")
                     onStartResult?.also { callback -> onStartResult = null; callback(true, null) }
                 }
             },
             onFailure = { reason ->
                 if (instance === this && generation == engineGeneration && !pausedForSpeech) {
                     lastError = reason
+                    val readCode = Regex("(?:read|code)=(-?\\d+)").find(reason)?.groupValues?.get(1) ?: "START"
+                    safeToast("[NEX: MIC_REARM_FAILED_$readCode]")
                     onStartResult?.also { callback -> onStartResult = null; callback(false, reason) }
                     manager?.release()
                     manager = null

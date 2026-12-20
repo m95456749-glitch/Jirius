@@ -49,6 +49,18 @@ test('TTS completion resumes the native wake service, and ending silent foregrou
   assert.match(voice, /continuousRef\.current && silent && !chain[\s\S]*setVoiceCaptureLease\(false\)/);
 });
 
+test('Google SpeechRecognizer capture is stopped, cancelled and destroyed on the main looper at finish', () => {
+  assert.match(session, /private fun dispose\(\)[\s\S]*Looper\.myLooper\(\) == Looper\.getMainLooper\(\)/);
+  assert.match(session, /val old = recognizer; recognizer = null[\s\S]*old\?\.stopListening\(\)[\s\S]*old\?\.cancel\(\)[\s\S]*old\?\.destroy\(\)/);
+  assert.match(session, /override fun onResults\(results: Bundle\?\)[\s\S]*finish\(""\)/);
+});
+
+test('TTS completion waits for AudioTrack playback head to drain before native re-arm', () => {
+  const player = readFileSync(`${java}PcmSpeechPlayer.kt`, 'utf8');
+  assert.match(player, /while \(!stopped && sink\.playbackHeadFrames\(\) < writtenFrames\)/);
+  assert.ok(player.indexOf('sink.playbackHeadFrames() < writtenFrames') < player.indexOf('onComplete(failure)'));
+});
+
 test('native final transcript is pushed directly to chat and also emitted at app level', () => {
   const phone = readFileSync(`${java}PhonePlugin.kt`, 'utf8');
   const voice = readFileSync('jarvis-studio-gui/src/hooks/brain/useVoice.js', 'utf8');
