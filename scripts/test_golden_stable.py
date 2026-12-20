@@ -52,17 +52,18 @@ class GoldenStableTests(unittest.TestCase):
 
     def test_exact_release_designation_and_order(self):
         config = json.loads((ROOT / 'jarvis-studio-gui/src-tauri/tauri.conf.json').read_text())
-        self.assertEqual((config['version'], config['bundle']['android']['versionCode']), ('3.2.0', 3020031))
+        self.assertEqual((config['version'], config['bundle']['android']['versionCode']), ('3.2.1', 3020032))
         workflow = (ROOT / '.github/workflows/build-apk.yml').read_text()
-        self.assertIn('named_apk="NEX-${version}-${code}-stable-arm64.apk"', workflow)
-        align = workflow.index('"$tools/zipalign" -f -P 16 -v 4')
-        sign = workflow.index('"$tools/apksigner" sign')
-        verify = workflow.index('"$tools/apksigner" verify --verbose --print-certs "$apk" | tee "$report/final-signature.txt"')
-        self.assertLess(workflow.index('python3 scripts/optimize_android_apk.py'), align)
-        self.assertLess(align, sign)
-        self.assertLess(sign, verify)
-        self.assertIn('(cd "$delivery" && sha256sum --check "$named_apk.sha256")', workflow)
-        self.assertIn('"$delivery/$named_apk.sha256"', workflow)
+        self.assertIn("bash ./gradlew :tauri-plugin-phone:testDebugUnitTest", workflow)
+        self.assertIn("bash ./gradlew assembleRelease --no-daemon", workflow)
+        verify = workflow.index('"$tools/apksigner" verify --verbose --print-certs "$apk"')
+        align = workflow.index('"$tools/zipalign" -c -P 16 -v 4 "$apk"')
+        self.assertLess(workflow.index('bash ./gradlew :tauri-plugin-phone:testDebugUnitTest'), workflow.index('bash ./gradlew assembleRelease --no-daemon'))
+        self.assertLess(workflow.index('bash ./gradlew assembleRelease --no-daemon'), align)
+        self.assertLess(align, verify)
+        self.assertIn('keytool -printcert -jarfile "$apk"', workflow)
+        self.assertIn('NEX-3.2.1-3020032-stable-arm64.apk', workflow)
+        self.assertIn('gh release create "$tag"', workflow)
 
     def test_strict_api34_build_and_native_extraction(self):
         import xml.etree.ElementTree as ET
