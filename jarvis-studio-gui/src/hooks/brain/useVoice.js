@@ -106,6 +106,8 @@ export function useVoice({
 }) {
   const [privacyRevision, setPrivacyRevision] = useState(0);
   const [liveTranscript, setLiveTranscript] = useState("");
+  const [liveTranscriptInterim, setLiveTranscriptInterim] = useState(false);
+  const [audioLevel, setAudioLevel] = useState(0);
   const previewAbortRef = useRef(null);
   const bargeMonitorRef = useRef(null);
   const bargePendingRef = useRef(null);
@@ -161,6 +163,7 @@ export function useVoice({
           ? new NativeMicRecorder(stored.language, setLiveTranscript)
           : new MicRecorder();
         setLiveTranscript("");
+        setLiveTranscriptInterim(false);
         previewAbortRef.current?.abort();
         const previewAbort = new AbortController();
         previewAbortRef.current = previewAbort;
@@ -204,7 +207,7 @@ export function useVoice({
         if (autoSend)
           micRef.current.onSpeechEnd(
             (end) => void finishListenRef.current?.({ auto: true, end }),
-            continuousRef.current ? 5_000 : chain ? CHAIN_NO_SPEECH_MS : undefined,
+            continuousRef.current ? 6_000 : chain ? CHAIN_NO_SPEECH_MS : undefined,
           );
         // Tap-to-talk needs a second tap to send. If it never comes, listeningRef
         // stays true — and since isBusy() reads it, "Hey Nex" goes silently dead
@@ -317,6 +320,13 @@ export function useVoice({
     [startListen, sendMessage, setStatus, voiceMarksRef, companionNoteRef],
   );
 
+  // WebView-callable continuation entry point. Reuses the same permission, lease,
+  // recognizer and six-second endpointing path as the initial live-call turn.
+  const startFollowUpListening = useCallback(
+    () => startListen({ autoSend: true }),
+    [startListen],
+  );
+
   // Stop recording, transcribe, and send the recognised text as a turn. `end`: how the
   // speaker stopped, when the recording ended by itself (MicRecorder.onSpeechEnd).
   const finishListen = useCallback(
@@ -391,7 +401,7 @@ export function useVoice({
       // A stop/background event during upload invalidates the result before it reaches the brain.
       if (generation !== listenGenerationRef.current) return;
       if (text.trim()) setLiveTranscript(text);
-      // Five seconds without speech ends the call quietly, without upload or retry.
+      // Six seconds without speech ends the call quietly, without upload or retry.
       // A chained partial phrase must still be sent exactly once below.
       if (continuousRef.current && silent && !chain) {
         continuousRef.current = false;
@@ -404,7 +414,9 @@ export function useVoice({
       }
       if (continuousRef.current && (stored.language || "fa") === "fa") text = normalizePersianTranscript(text);
       const farewell = text.replace(/[ً-ٰٟ]/g, "").replace(/‌/g, " ").replace(/[.!؟?،]/g, "").trim();
-      if (continuousRef.current && /^(?:(?:فعلا\s+)?(?:خداحافظ|خدا حافظ|خسته نباشی)|فعلا)$/.test(farewell)) {
+      if (continuousRef.current && /^(?:خداحافظ|خدا حافظ|بسته شو|تمومه|فعلا کافیه|فعلا|خروج|کافیه|خسته نباشی)$/.test(farewell)) {
+        // Give a short explicit acknowledgement; sendMessage owns normal TTS completion.
+        try { await sendMessage("خدانگهدار"); } catch { /* still close and release the mic */ }
         continuousRef.current = false;
         setContinuousVoice(false);
         void setVoiceCaptureLease(false).catch(() => {});
@@ -453,15 +465,18 @@ export function useVoice({
           return;
         }
       }
-      // sendMessage resolves after TTS, so the main STT microphone is closed during playback.
+      // sendMessage resolves after TTS. Keep the STT microphone closed during playback,
+      // then allow the requested 150 ms acoustic tail before reopening for follow-up.
       // A chain may already have started a new recording; do not open another one.
-      if (!listeningRef.current && !(await startListen({ autoSend: true }))) {
+      if (!listeningRef.current) await new Promise(resolve => setTimeout(resolve, 150));
+      if (!listeningRef.current && continuousRef.current && !(await startFollowUpListening())) {
         continuousRef.current = false;
         setContinuousVoice(false);
       }
     },
     [
-      startListen,
+      startFollowUpListening,
+      sendMessage,
       busyRef,
       stored.groqKey,
       stored.vertexSaJson,
@@ -737,8 +752,43 @@ export function useVoice({
   const processedWakeSeqRef = useRef(new Set());
   const nativeWakeSeqRef = useRef(0);
 
+  // Native streaming callbacks drive provisional transcript text and a low-cost RMS pulse.
+  // Finals replace interim text; the recognizer remains the source of truth for submission.
+  useEffect(() => {
+    if (!inTauri()) return undefined;
+    let disposed = false;
+    const stops = [];
+    void import("@tauri-apps/api/core").then(async ({ addPluginListener }) => {
+      const register = async (event, handler) => {
+        const stop = await addPluginListener("phone", event, handler);
+        if (disposed) stop();
+        else stops.push(stop);
+      };
+      await register("nex:stt_interim", payload => {
+        if (disposed) return;
+        const interim = typeof payload?.interimText === "string" ? payload.interimText : "";
+        setLiveTranscript(interim);
+        setLiveTranscriptInterim(Boolean(interim));
+      });
+      await register("nex:stt_final", payload => {
+        if (disposed) return;
+        const finalText = typeof payload?.finalText === "string" ? payload.finalText : "";
+        if (finalText) setLiveTranscript(finalText);
+        setLiveTranscriptInterim(false);
+        if (continuousRef.current) setStatus("thinking");
+      });
+      await register("nex:audio_level", payload => {
+        if (disposed) return;
+        const rms = Number(payload?.rms);
+        // SpeechRecognizer reports dBFS-like RMS; normalize with bounded UI updates.
+        setAudioLevel(Number.isFinite(rms) ? Math.max(0, Math.min(1, (rms + 12) / 36)) : 0);
+      });
+    }).catch(() => {});
+    return () => { disposed = true; stops.forEach(stop => stop()); };
+  }, [setStatus]);
+
   // Native STT completion is pushed immediately as well as retained for polling. The
-  // sequence de-duplication below makes either delivery order safe if both arrive.
+  // sequence de-duplication below makes either delivery order safe.
   useEffect(() => {
     if (!inTauri()) return undefined;
     let disposed = false;
@@ -1062,6 +1112,9 @@ export function useVoice({
     triggerListen,
     continuousVoice,
     liveTranscript,
+    liveTranscriptInterim,
+    audioLevel,
+    startFollowUpListening,
     startContinuousVoice,
     stopContinuousVoice,
     assistCompact,

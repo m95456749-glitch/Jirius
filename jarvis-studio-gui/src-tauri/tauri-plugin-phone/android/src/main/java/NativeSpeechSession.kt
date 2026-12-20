@@ -19,6 +19,7 @@ import app.tauri.plugin.JSObject
 internal class NativeSpeechSession(
     private val context: Context,
     private val partial: (JSObject) -> Unit,
+    private val onRms: (Float) -> Unit = {},
     private val onReady: (JSObject) -> Unit = {},
     /** Called once when the session ends, on the main thread, with its final state. */
     private val onFinish: (JSObject) -> Unit = {},
@@ -172,7 +173,9 @@ internal class NativeSpeechSession(
                 }
                 handler.postDelayed(postSpeechWatchdog!!, NativeSpeechPolicy.POST_SPEECH_WATCHDOG_MS)
             }
-            override fun onRmsChanged(rmsdB: Float) {}
+            override fun onRmsChanged(rmsdB: Float) {
+                if (current()) onRms(rmsdB)
+            }
             override fun onBufferReceived(buffer: ByteArray?) {}
             override fun onEndOfSpeech() {
                 android.util.Log.i(TAG, "NEX: END_SPEECH")

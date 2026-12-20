@@ -1972,7 +1972,6 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
                 try { nativeSpeechWebView?.evaluateJavascript("window.dispatchEvent(new CustomEvent('native-speech-result',{detail:{text:$quoted,seq:$seq,id:$quotedId}}))", null) }
                 catch (_: RuntimeException) { }
             }
-            android.widget.Toast.makeText(activity.applicationContext, "[NEX: EMIT_TO_JS] $text", android.widget.Toast.LENGTH_SHORT).show()
         } catch (_: RuntimeException) { }
     }
     @Volatile private var completedNativeWakeState: JSObject? = null
@@ -1980,7 +1979,15 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
     private val nativeSpeech by lazy {
         NativeSpeechSession(
             activity,
-            partial = { trigger("native-speech-partial", it) },
+            partial = { state ->
+                trigger("native-speech-partial", state)
+                val interimText = state.optString("partial")
+                if (interimText.isNotBlank()) trigger("nex:stt_interim", JSObject().apply { put("interimText", interimText) })
+            },
+            onRms = { rmsdB ->
+                try { trigger("nex:audio_level", JSObject().apply { put("rms", rmsdB.toDouble()) }) }
+                catch (_: RuntimeException) { }
+            },
             onReady = { state ->
                 if (pendingNativeSpeechId?.startsWith("wake-") == true) {
                     WakeWordService.nativeSpeechStarted()
@@ -2008,6 +2015,9 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
                 try { trigger("native-speech-finished", state) } catch (_: RuntimeException) { }
                 val finalText = state.optString("text").trim()
                 if (finalText.isNotEmpty()) {
+                    try { trigger("nex:stt_final", JSObject().apply { put("finalText", finalText) }) }
+                    catch (_: RuntimeException) { }
+
                     val sessionId = state.optString("id")
                     val payload = JSObject().apply {
                         put("text", finalText); put("seq", state.optInt("seq")); put("id", sessionId)

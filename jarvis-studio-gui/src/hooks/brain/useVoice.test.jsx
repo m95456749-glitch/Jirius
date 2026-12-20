@@ -409,8 +409,8 @@ describe("explicit foreground voice conversation (mocked engines)", () => {
   });
   it("stops on the first idle timeout without uploading silence", async () => {
     await act(async () => voice.startContinuousVoice());
-    expect(mic.noSpeechMs).toBe(5000);
-    await speakerStops({ heard: false, silenceMs: 5000 });
+    expect(mic.noSpeechMs).toBe(6000);
+    await speakerStops({ heard: false, silenceMs: 6000 });
     expect(mic.starts).toBe(1);
     expect(voice.continuousVoice).toBe(false);
     expect(transcribe).not.toHaveBeenCalled();
@@ -422,7 +422,7 @@ describe("explicit foreground voice conversation (mocked engines)", () => {
     await act(async () => voice.startContinuousVoice());
     await speakerStops();
     expect(voice.continuousVoice).toBe(false);
-    expect(props.sendMessage).not.toHaveBeenCalled();
+    expect(props.sendMessage).toHaveBeenCalledWith("خدانگهدار");
     expect(mic.starts).toBe(1);
   });
   it("shows provisional Persian without submitting it to the model", async () => {
@@ -565,11 +565,11 @@ describe("visible wake continuation", () => {
     expect(mic.starts).toBe(0);
     document.visibilityState = "visible";
   });
-  it("accepts the standalone Persian farewell فعلاً", async () => {
+  it("acknowledges the standalone Persian farewell فعلاً", async () => {
     await act(async () => voice.startContinuousVoice());
     heard = "فعلاً";
     await speakerStops();
-    expect(props.sendMessage).not.toHaveBeenCalled();
+    expect(props.sendMessage).toHaveBeenCalledWith("خدانگهدار");
     expect(voice.continuousVoice).toBe(false);
   });
 });
