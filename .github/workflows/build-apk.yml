@@ -284,22 +284,35 @@ jobs:
           python3 scripts/verify-stable-signing.py --apk "$NEX_APK" --apksigner "$apksigner"
           keytool -printcert -jarfile "$NEX_APK" | tee keytool-certificate.log
           grep -Eqi 'SHA256: 47:3F:64:02:9E:4A:3D:32:67:2F:8A:D6:16:58:CD:C0:CF:7E:A7:3B:4D:AD:2C:CB:69:39:95:5F:14:48:3F:12' keytool-certificate.log
-      - name: Verify package identity and Android 14 merged manifest
+      - name: Verify APK application ID and versionCode
         shell: bash
         run: |
           set -euo pipefail
           analyzer=$(find "$ANDROID_HOME/cmdline-tools" -path '*/bin/apkanalyzer' | sort -V | tail -n 1)
-          test -x "$analyzer"
-          test "$("$analyzer" manifest application-id "$NEX_APK")" = com.arvo.app
-          test "$("$analyzer" manifest version-code "$NEX_APK")" = 3020034
-          "$analyzer" manifest print "$NEX_APK" > final-manifest.xml
+          test -x "$analyzer" || { echo "::error::apkanalyzer is missing: $analyzer"; exit 1; }
+          app_id=$("$analyzer" manifest application-id "$NEX_APK")
+          version_code=$("$analyzer" manifest version-code "$NEX_APK")
+          echo "APK applicationId=$app_id versionCode=$version_code"
+          test "$app_id" = com.arvo.app || { echo "::error::Unexpected package ID: $app_id"; exit 1; }
+          test "$version_code" = 3020034 || { echo "::error::Unexpected versionCode: $version_code"; exit 1; }
+          echo "ANALYZER_PATH=$analyzer" >> "$GITHUB_ENV"
+      - name: Validate merged Android 14 manifest
+        shell: bash
+        run: |
+          set -euo pipefail
+          "$ANALYZER_PATH" manifest print "$NEX_APK" > final-manifest.xml
+          cat final-manifest.xml
           python3 scripts/verify_android_manifest.py final-manifest.xml
+      - name: Dump final APK badging and verify version and SDK values
+        shell: bash
+        run: |
+          set -euo pipefail
           aapt2="$ANDROID_HOME/build-tools/35.0.0/aapt2"
-          test -x "$aapt2"
+          test -x "$aapt2" || { echo "::error::aapt2 is missing: $aapt2"; exit 1; }
           "$aapt2" dump badging "$NEX_APK" | tee aapt2-badging.txt
-          grep -E "^package: name='com\\.arvo\\.app' versionCode='3020034' versionName='3\\.2\\.3'([[:space:]]|$)" aapt2-badging.txt
-          grep -Fx "sdkVersion:'24'" aapt2-badging.txt
-          grep -Fx "targetSdkVersion:'34'" aapt2-badging.txt
+          grep -E "^package: name='com\\.arvo\\.app' versionCode='3020034' versionName='3\\.2\\.3'([[:space:]]|$)" aapt2-badging.txt || { echo "::error::APK badging does not match expected package/version"; exit 1; }
+          grep -Fx "sdkVersion:'24'" aapt2-badging.txt || { echo "::error::APK minSdk is not 24"; exit 1; }
+          grep -Fx "targetSdkVersion:'34'" aapt2-badging.txt || { echo "::error::APK targetSdk is not 34"; exit 1; }
       - name: Record final APK SHA-256
         shell: bash
         run: sha256sum "$NEX_APK" | tee "$NEX_APK.sha256"
