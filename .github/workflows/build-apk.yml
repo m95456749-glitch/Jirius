@@ -135,11 +135,21 @@ jobs:
           reports = sorted(Path(os.environ["REPORT_ROOT"]).glob("**/build/test-results/testDebugUnitTest/*.xml"))
           if not reports:
               print("::warning title=JUnit results unavailable::No testDebugUnitTest XML report was generated")
+          target_reports = [path for path in reports if path.name == "TEST-com.jarvis.phone.WakeAudioRearmAuditTest.xml"]
+          if not target_reports:
+              print("::error title=WakeAudioRearmAuditTest evidence missing::Its JUnit XML report was not produced")
+              raise SystemExit(1)
+          for report in target_reports:
+              root = ET.parse(report).getroot()
+              summary = f"WakeAudioRearmAuditTest: tests={root.get('tests', '0')}, failures={root.get('failures', '0')}, errors={root.get('errors', '0')}, skipped={root.get('skipped', '0')}"
+              escaped = summary.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+              print(f"::notice title=WakeAudioRearmAuditTest JUnit::{escaped}")
           for report in reports:
               root = ET.parse(report).getroot()
-              summary = f"{report}: tests={root.get('tests', '0')}, failures={root.get('failures', '0')}, errors={root.get('errors', '0')}, skipped={root.get('skipped', '0')}"
-              escaped = summary.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
-              print(f"::notice title=JUnit test results::{escaped}")
+              if report not in target_reports:
+                  summary = f"{report}: tests={root.get('tests', '0')}, failures={root.get('failures', '0')}, errors={root.get('errors', '0')}, skipped={root.get('skipped', '0')}"
+                  escaped = summary.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+                  print(f"::notice title=JUnit test results::{escaped}")
               for case in root.iter("testcase"):
                   failure = case.find("failure")
                   if failure is None:
@@ -152,6 +162,11 @@ jobs:
                   message = message.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
                   print(f"::error title=JUnit testcase failed::{message}")
           PY
+          REPORT_AUDIT_EXIT_CODE=$?
+          if [ "$REPORT_AUDIT_EXIT_CODE" -ne 0 ] && [ "$TEST_EXIT_CODE" -eq 0 ]; then
+            echo "::error title=JUnit report validation failed::Refusing to pass without the requested test XML report"
+            exit "$REPORT_AUDIT_EXIT_CODE"
+          fi
           if [ "$TEST_EXIT_CODE" -ne 0 ]; then
             python3 - gradle-test.log <<'PY' > "$RUNNER_TEMP/gradle-annotation.txt"
           import pathlib, sys
