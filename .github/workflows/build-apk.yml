@@ -106,6 +106,8 @@ jobs:
               print(f"VERIFIED_PROJECT {name} {path}")
           print("=== GENERATED tauri.settings.gradle ===")
           print(text, end="")
+          escaped = text.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+          print(f"::notice title=Generated Tauri settings::{escaped}")
           print("=== VERIFIED app/tauri.build.gradle.kts ===")
           print(app_gradle.read_text(), end="")
           PY
@@ -123,6 +125,30 @@ jobs:
             echo "===== TEST REPORT: $report ====="
             cat "$report"
           done < <(find . \( -path "*/build/reports/tests/*" -name "*.html" -o -path "*/build/test-results/*" -name "*.xml" \) -type f -print)
+          python3 - <<'PY'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+
+          reports = sorted(Path(".").glob("**/build/test-results/testDebugUnitTest/*.xml"))
+          if not reports:
+              print("::warning title=JUnit results unavailable::No testDebugUnitTest XML report was generated")
+          for report in reports:
+              root = ET.parse(report).getroot()
+              summary = f"{report}: tests={root.get('tests', '0')}, failures={root.get('failures', '0')}, errors={root.get('errors', '0')}, skipped={root.get('skipped', '0')}"
+              escaped = summary.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+              print(f"::notice title=JUnit test results::{escaped}")
+              for case in root.iter("testcase"):
+                  failure = case.find("failure")
+                  if failure is None:
+                      failure = case.find("error")
+                  if failure is None:
+                      continue
+                  detail = (failure.get("message") or "") + " " + (failure.text or "")
+                  detail = " ".join(detail.split())[:1200]
+                  message = f"{case.get('classname', '')}.{case.get('name', '')}: {detail}"
+                  message = message.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+                  print(f"::error title=JUnit testcase failed::{message}")
+          PY
           if [ "$TEST_EXIT_CODE" -ne 0 ]; then
             python3 - gradle-test.log <<'PY' > "$RUNNER_TEMP/gradle-annotation.txt"
           import pathlib, sys
