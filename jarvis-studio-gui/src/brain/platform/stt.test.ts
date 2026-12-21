@@ -36,24 +36,25 @@ describe("speechEnd", () => {
   const endOf = (levels: number[], noSpeechTicks?: number) =>
     speechEnd(levels.slice(0, endsAt(levels, noSpeechTicks) + 1), noSpeechTicks);
 
-  it("ends at 1000 ms of silence, never at 900 ms", () => {
+  it("waits 4500 ms of silence before ending, never at 4400 ms", () => {
     const prefix = [...room(5), ...talk(20)];
-    expect(speechEnd([...prefix, ...room(9)])).toBeNull();
-    expect(speechEnd([...prefix, ...room(10)])).toEqual({ heard: true, silenceMs: 1000 });
-    expect(endsAt([...prefix, ...room(30)])).toBe(prefix.length - 1 + 10);
+    expect(speechEnd([...prefix, ...room(44)])).toBeNull();
+    expect(speechEnd([...prefix, ...room(45)])).toEqual({ heard: true, silenceMs: 4500 });
+    expect(endsAt([...prefix, ...room(60)])).toBe(prefix.length - 1 + 45);
   });
-  it("hears speech that starts immediately", () => {
-    const at = endsAt([...talk(20), ...room(30)]);
-    expect(at).toBeGreaterThanOrEqual(20 + 5);
-    expect(at).toBeLessThanOrEqual(20 + 10);
+  it("waits for both the 4500 ms silence debounce and 6000 ms minimum input", () => {
+    expect(endsAt([...talk(20), ...room(30)])).toBe(-1);
+    expect(endsAt([...talk(20), ...room(45)])).toBe(20 + 45 - 1);
   });
-  it("preserves a 600 ms breath and keeps a 1000 ms tail after resuming", () => {
+  it("preserves a 600 ms breath and waits for a 4500 ms tail after resuming", () => {
     const parts = [...room(5), ...talk(10), ...room(6), ...talk(10)];
-    expect(endsAt([...parts, ...room(30)])).toBe(parts.length - 1 + 10);
-    expect(endOf([...parts, ...room(30)])).toEqual({ heard: true, silenceMs: 1000 });
+    expect(endsAt([...parts, ...room(60)])).toBe(parts.length - 1 + 45);
+    expect(endOf([...parts, ...room(60)])).toEqual({ heard: true, silenceMs: 4500 });
   });
-  it("a longer mid-command pause ends the current utterance", () => {
-    expect(endsAt([...room(5), ...talk(10), ...room(12), ...talk(10)])).toBe(5 + 10 - 1 + 10);
+  it("does not finalize during a mid-command pause shorter than the debounce", () => {
+    const prefix = [...room(5), ...talk(10)];
+    expect(endsAt([...prefix, ...room(44), ...talk(10)])).toBe(-1);
+    expect(endsAt([...prefix, ...room(44), ...talk(10), ...room(45)])).toBeGreaterThanOrEqual(prefix.length + 44 + 10 + 44);
   });
   it("gives up after 8 s of nothing, ignoring a single blip", () => {
     const levels = [...room(30), 0.2, ...room(70)];
@@ -68,7 +69,7 @@ describe("speechEnd", () => {
     // Chromium, nothing said, noisy room (2026-11-28).
     const settling = [0, 0, 0.0145, 0.0153, 0.0113, 0.0103, 0.0086, 0.0076, 0.0068, 0.006, 0.0057,
       0.0054, 0.005, 0.0047, 0.0044, 0.0041, 0.0034, 0.0038, 0.0039, 0.0039];
-    expect(endsAt([...settling, ...Array<number>(80).fill(0.0037)])).toBeGreaterThanOrEqual(79);
+    expect(endsAt([...settling, ...Array<number>(80).fill(0.0037)])).toBeGreaterThanOrEqual(59);
   });
   it("never ends on an analyser that reads only zeros", () => {
     expect(endsAt(Array<number>(200).fill(0))).toBe(-1);

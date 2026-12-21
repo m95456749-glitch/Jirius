@@ -53,9 +53,9 @@ function pickRecordMime(): string {
 }
 
 const TICK_MS = 100;
-// Low-latency endpoint: seven 100 ms quiet ticks. Pauses >=700 ms now end
-// the utterance, even after a resumed phrase; no hidden two-second tail.
-const SILENT_TICKS = 10;
+// Conservative endpoint debounce: 4.5 seconds of quiet after speech. This avoids
+// clipping sentence-final words and normal pauses on Android/WebView microphones.
+const SILENT_TICKS = 45;
 const NO_SPEECH_TICKS = 80; // 8 s with nothing that stands out
 
 /** How a recording ended. */
@@ -77,20 +77,18 @@ export interface SpeechEnd {
  */
 export function speechEnd(levels: number[], noSpeechTicks = NO_SPEECH_TICKS): SpeechEnd | null {
   const live = levels.filter((v) => v > 0); // exact zeros: mic or analyser still opening
-  if (live.length < SILENT_TICKS) return null;
+  if (live.length < Math.min(10, noSpeechTicks)) return null;
   const room = [...live].sort((a, b) => a - b)[Math.floor(live.length / 10)];
-  const loud = Math.max(0.01, room * 2);
+  // A fixed 0.01 RMS floor drops quiet syllables on handset microphones. Keep
+  // detection relative to the measured room, with a lower safety floor instead.
+  const loud = Math.max(0.005, room * 2);
   let last = -1; // the last tick of the last run of 2+ loud ones (a lone one is a blip)
   let run = 0;
-  let quietest = Infinity;
   levels.forEach((level, i) => {
-    // Loud must also be a rise: the WebView's noise suppressor takes ~2 s to settle on a
-    // noisy room, and that only ever falls (measured in Chromium, 0.015 → 0.004).
-    run = level > loud && level > quietest * 1.5 ? run + 1 : 0;
-    if (run >= 2) {
-      last = i;
-    }
-    if (level > 0) quietest = Math.min(quietest, level);
+    // Two consecutive ticks above the adaptive room threshold qualify speech; avoid
+    // a rise-over-history gate that rejects a speaker who starts loudly at mic-open.
+    run = level > loud ? run + 1 : 0;
+    if (run >= 2) last = i;
   });
   if (last < 0) {
     return live.length >= noSpeechTicks
@@ -101,7 +99,10 @@ export function speechEnd(levels: number[], noSpeechTicks = NO_SPEECH_TICKS): Sp
   // for its second confirming tick (especially after a 600 ms breath).
   if (run > 0) return null;
   const silent = SILENT_TICKS;
-  return levels.length - 1 - last >= silent ? { heard: true, silenceMs: silent * TICK_MS } : null;
+  const minimumInputTicks = 60; // 6000 ms minimum captured duration
+  return levels.length - 1 - last >= silent && levels.length >= minimumInputTicks
+    ? { heard: true, silenceMs: silent * TICK_MS }
+    : null;
 }
 
 /** Records a single push-to-talk turn from the microphone. */
@@ -214,7 +215,7 @@ export class MicRecorder {
         // Two consecutive speech-energy ticks gate previews: never upload idle audio.
         const tail = levels.slice(-2);
         const floor = [...levels].sort((a, b) => a - b)[Math.floor(levels.length / 10)] || 0;
-        if (tail.length === 2 && tail.every((v) => v > Math.max(0.01, floor * 2)))
+        if (tail.length === 2 && tail.every((v) => v > Math.max(0.005, floor * 2)))
           this.heardSpeech = true;
         end = speechEnd(levels, noSpeechTicks);
         if (!end) return;
