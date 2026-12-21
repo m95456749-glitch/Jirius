@@ -24,6 +24,7 @@ import { isCompatProvider } from "../providers/openaiCompat";
 import { taskGuidanceFor } from "../taskGuidance";
 import { skillPromptFor } from "../skillStore";
 import { conversationObjective, withToolTrace } from "../conversation";
+import { emotionalMomentum } from "../conversation/emotionalMomentum";
 import { fileNote } from "../attachments";
 import type { ChatRequestContext } from "../index";
 import { buildSystemPrompt, userContext } from "./systemPrompt";
@@ -123,6 +124,7 @@ export async function buildTurnRequest(
         request ? [request.userId, request.replyId] : undefined,
       )
     : [];
+  const mood = emotionalMomentum.observeUser(text);
   const objective = conversationObjective([...history, { role: "user", content: text }]);
   const streamWithoutTools =
     Boolean(request?.onReplyDelta) &&
@@ -140,6 +142,7 @@ export async function buildTurnRequest(
     (facts.length ? `\n\n${userContext(facts)}` : "") +
     (request?.spoken && !config.conversationMode ? SPOKEN_REQUEST : "") +
     (request?.companionNote ? `\n\n${request.companionNote}` : "") +
+    `\n\nACTIVE CONVERSATIONAL MOOD: ${mood}. Preserve this warm continuity across turns; immediately suppress playful reactions and laughter if the user's topic is serious or somber.` +
     (objective !== text
       ? `\n\nPENDING SETUP REQUEST\n${JSON.stringify({ objective, follow_up: text })}\nCheck this original objective against new tool evidence; the acknowledgment alone proves no phone action.`
       : "") +

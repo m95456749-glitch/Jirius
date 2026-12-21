@@ -12,6 +12,9 @@
 import { invoke } from "@tauri-apps/api/core";
 import { processProsodyStream } from "../../utils/prosodyFilter";
 import { AcousticStitcher } from "../audio/acousticStitcher";
+import { emotionalMomentum } from "../conversation/emotionalMomentum";
+import { naturalizePersian } from "./persianNaturalizer";
+import { prosodyForMood } from "./prosodyMapper";
 import type { SpeechOptions, SpeechTextStream, TextToSpeech } from "./index";
 import { inTauri } from "../tools/httpClient";
 import { bytesToBase64 } from "../tools/base64";
@@ -640,6 +643,7 @@ export const webSpeechTTS: TextToSpeech = {
   },
 
   async speak(text: string, options?: SpeechOptions): Promise<void> {
+    text = naturalizePersian(text, emotionalMomentum.mood);
     if (!inTauri() && /\\[(?:chuckle|breath|pause)\\]/iu.test(text)) {
       const mine = ++generation;
       browserAcousticStitcher?.abort();
@@ -749,8 +753,9 @@ export const webSpeechTTS: TextToSpeech = {
           utterance.lang = speechLanguageTag(part.language);
           const voice = pickVoice(s, part.language);
           if (voice) utterance.voice = voice;
-          utterance.rate = part.language === "fa" ? 0.97 : 1.0;
-          utterance.pitch = part.language === "fa" ? 1.02 : 1.0;
+          const mappedProsody = prosodyForMood(emotionalMomentum.mood);
+          utterance.rate = mappedProsody.rate;
+          utterance.pitch = mappedProsody.pitch;
           utterance.onend = speakNext;
           utterance.onerror = speakNext;
           s.speak(utterance);

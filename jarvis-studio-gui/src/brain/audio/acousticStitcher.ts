@@ -1,7 +1,9 @@
 import { createProsodyBuffer, type ProsodyAssetName } from "./prosodyAssets";
+import { emotionalMomentum } from "../conversation/emotionalMomentum";
+import { clausePauseMs } from "../platform/persianNaturalizer";
 
-const TOKEN = /\[(chuckle|breath|pause)\]/giu;
-const chuckles: ProsodyAssetName[] = ["chuckle_warm_1", "chuckle_warm_2", "chuckle_ironic"];
+const TOKEN = /\[(chuckle|breath|pause)\]|([،؛,;…]+)/giu;
+const chuckles: ProsodyAssetName[] = ["chuckle_warm_1", "chuckle_playful", "chuckle_ironic"];
 let chuckleIndex = 0;
 
 export type SpeakChunk = (text: string, signal: AbortSignal) => Promise<void>;
@@ -31,7 +33,7 @@ export class AcousticStitcher {
           if (part.kind === "text") {
             if (part.value.trim()) await this.speakChunk(part.value, controller.signal);
           } else if (part.kind === "pause") {
-            await delay(220, controller.signal);
+            await delay(part.ms, controller.signal);
           } else {
             await this.play(part.asset, controller.signal, generation);
           }
@@ -65,7 +67,13 @@ export class AcousticStitcher {
     const source = context.createBufferSource();
     const gain = context.createGain();
     source.buffer = createProsodyBuffer(context, asset);
-    gain.gain.value = 0.72; // conservative blend pending loudness-matched studio recordings
+    const startAt = context.currentTime;
+    const fadeSeconds = 0.015;
+    const endAt = startAt + source.buffer.duration;
+    gain.gain.setValueAtTime(0, startAt);
+    gain.gain.linearRampToValueAtTime(0.72, startAt + fadeSeconds);
+    gain.gain.setValueAtTime(0.72, Math.max(startAt + fadeSeconds, endAt - fadeSeconds));
+    gain.gain.linearRampToValueAtTime(0, endAt);
     source.connect(gain).connect(context.destination);
     await new Promise<void>((resolve, reject) => {
       const onAbort = () => { try { source.stop(); } catch { /* already stopped */ } reject(new DOMException("Audio playback aborted", "AbortError")); };
@@ -77,18 +85,24 @@ export class AcousticStitcher {
   }
 }
 
-function tokenize(text: string): Array<{ kind: "text"; value: string } | { kind: "pause" } | { kind: "asset"; asset: ProsodyAssetName }> {
-  const output: Array<{ kind: "text"; value: string } | { kind: "pause" } | { kind: "asset"; asset: ProsodyAssetName }> = [];
+function tokenize(text: string): Array<{ kind: "text"; value: string } | { kind: "pause"; ms: number } | { kind: "asset"; asset: ProsodyAssetName }> {
+  const output: Array<{ kind: "text"; value: string } | { kind: "pause"; ms: number } | { kind: "asset"; asset: ProsodyAssetName }> = [];
   let last = 0;
   TOKEN.lastIndex = 0;
   for (const match of text.matchAll(TOKEN)) {
     const index = match.index ?? 0;
-    if (index > last) output.push({ kind: "text", value: text.slice(last, index) });
-    const type = match[1]!.toLowerCase();
-    if (type === "pause") output.push({ kind: "pause" });
-    else if (type === "breath") output.push({ kind: "asset", asset: "breath_sigh" });
-    else {
-      output.push({ kind: "asset", asset: chuckles[chuckleIndex++ % chuckles.length]! });
+    const before = text.slice(last, index);
+    if (before) output.push({ kind: "text", value: before });
+    if (match[2]) {
+      const punctuation = match[2].slice(-1);
+      output.push({ kind: "text", value: match[2] });
+      const pause = clausePauseMs(punctuation, emotionalMomentum.mood);
+      if (pause) output.push({ kind: "pause", ms: pause });
+    } else {
+      const type = match[1]!.toLowerCase();
+      if (type === "pause") output.push({ kind: "pause", ms: 220 });
+      else if (type === "breath") output.push({ kind: "asset", asset: "breath_sigh" });
+      else output.push({ kind: "asset", asset: chuckles[chuckleIndex++ % chuckles.length]! });
     }
     last = index + match[0].length;
   }
