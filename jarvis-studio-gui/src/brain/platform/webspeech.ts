@@ -632,14 +632,24 @@ export const webSpeechTTS: TextToSpeech = {
       }
       if (mine !== generation) return;
 
-      if (options?.engine === "edge" && !needsNativeScriptRouting) {
-        const consented = await hasEdgeTtsConsent();
+      if (options?.engine === "edge") {
+        const consented = await hasEdgeTtsConsent().catch(() => false);
         if (mine !== generation) return;
         if (consented) {
-          await speakWithEdge(clean, options, mine);
-          return;
+          // Mixed scripts stay on a single multilingual neural voice to avoid a
+          // discontinuous switch into legacy Android English TTS.
+          const edgeOptions = needsNativeScriptRouting
+            ? { ...options, language: "en" as const, voice: "en-US-EmmaMultilingualNeural" as const }
+            : options;
+          try {
+            await speakWithEdge(clean, edgeOptions, mine);
+            return;
+          } catch (error) {
+            if (mine !== generation || (error instanceof DOMException && error.name === "AbortError")) return;
+          }
         }
-
+        // Missing consent, network failure, or Edge service outage falls through to
+        // local Android speech rather than aborting the wake conversation.
       }
 
       if (options?.engine === "gemini" && options.apiKey?.trim() && !needsNativeScriptRouting) {

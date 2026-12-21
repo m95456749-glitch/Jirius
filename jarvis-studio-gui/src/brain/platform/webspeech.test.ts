@@ -204,7 +204,7 @@ describe("native speech command ordering", () => {
     expect(finished).toBe(true);
   });
 
-  it("routes mixed-script replies to the native bilingual queue even if Edge was selected", async () => {
+  it("routes mixed-script replies through one multilingual neural voice when Edge was selected", async () => {
     edge.consent = true;
     native.invoke.mockImplementation(async (name: string) =>
       name === "plugin:phone|poll_speaking" ? { speaking: false } : { ok: true });
@@ -213,9 +213,8 @@ describe("native speech command ordering", () => {
     await vi.advanceTimersByTimeAsync(150);
     await speech;
     expect(native.invoke).toHaveBeenCalledWith("plugin:phone|speak", {
-      text: "سلام, ChatGPT works!", language: "fa",
+      text: "سلام, ChatGPT works!", language: "en", engine: "edge", voice: "en-US-EmmaMultilingualNeural",
     });
-    expect(native.invoke).not.toHaveBeenCalledWith("plugin:phone|speak", expect.objectContaining({ engine: "edge" }));
   });
 
   it("reports a native playback error even after an accepted request", async () => {
@@ -365,23 +364,22 @@ describe("native speech command ordering", () => {
     expect(native.invoke).not.toHaveBeenCalledWith("plugin:phone|begin_pcm_speech", expect.anything());
   });
 
-  it("does not fall back to Android TTS when the Edge service reports an error", async () => {
+  it("falls back locally when the consented Edge service reports an error", async () => {
     edge.consent = true;
-    native.invoke.mockImplementation(async (name: string) =>
-      name === "plugin:phone|poll_speaking"
-        ? { speaking: false, tts_error: "Edge TTS failed: offline" }
-        : { ok: true });
-
+    let polls = 0;
+    native.invoke.mockImplementation(async (name: string) => {
+      if (name === "plugin:phone|poll_speaking")
+        return ++polls === 1 ? { speaking: false, tts_error: "Edge TTS failed: offline" } : { speaking: false };
+      return { ok: true };
+    });
     const speech = webSpeechTTS.speak("سلام", { engine: "edge", language: "fa" });
-    const failure = expect(speech).rejects.toThrow("Edge TTS failed: offline");
     await flush();
-    await vi.advanceTimersByTimeAsync(150);
-    await failure;
-    await flush();
-
+    await vi.advanceTimersByTimeAsync(300);
+    await speech;
     const speakCalls = native.invoke.mock.calls.filter(([name]) => name === "plugin:phone|speak");
-    expect(speakCalls).toHaveLength(1);
+    expect(speakCalls).toHaveLength(2);
     expect(speakCalls[0]?.[1]).toEqual({ text: "سلام", language: "fa", engine: "edge" });
+    expect(speakCalls[1]?.[1]).toEqual({ text: "سلام", language: "fa" });
   });
 
   it("routes STOP to the native Edge worker while synthesis or playback is active", async () => {

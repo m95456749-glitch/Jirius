@@ -150,8 +150,14 @@ class WakeWordService : Service() {
         /** The native recognizer confirmed mic-open; the direct wake path needs no JS ack. */
         fun nativeSpeechStarted() { instance?.releaseNativeSpeechPower() }
 
-        fun pauseForSpeech() {
-            instance?.let { it.speechActive = true; it.pauseForSpeechInternal() }
+        fun pauseForSpeech(afterAudioRecordReleased: () -> Unit = {}) {
+            val service = instance
+            if (service == null) {
+                afterAudioRecordReleased()
+                return
+            }
+            service.speechActive = true
+            service.pauseForSpeechInternal(afterAudioRecordReleased)
         }
 
         /** Resume only an existing service; user-disabled wake word is never restarted here. */

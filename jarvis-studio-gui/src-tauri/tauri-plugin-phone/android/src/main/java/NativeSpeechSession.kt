@@ -179,7 +179,9 @@ internal class NativeSpeechSession(
                         finish("")
                     }
                 }
-                handler.postDelayed(speechEndGraceRunnable!!, 500L)
+                // The vendor may report endpointing before its final result arrives.
+                // Keep this grace period aligned with the endpoint debounce.
+                handler.postDelayed(speechEndGraceRunnable!!, NativeSpeechPolicy.COMPLETE_SILENCE_MS)
             }
             override fun onEvent(eventType: Int, params: Bundle?) {}
             override fun onError(code: Int) {
@@ -231,7 +233,7 @@ internal class NativeSpeechSession(
                     renewPostSpeechWatchdog(mine)
                     renewSessionTimeout(mine)
                     handler.removeCallbacks(partialFinalizeRunnable)
-                    val finalizeDelay = if (followUpMode) NativeSpeechPolicy.FOLLOW_UP_SILENCE_MS else 4_000L
+                    val finalizeDelay = if (followUpMode) NativeSpeechPolicy.FOLLOW_UP_SILENCE_MS else NativeSpeechPolicy.COMPLETE_SILENCE_MS
                     handler.postDelayed(partialFinalizeRunnable, finalizeDelay)
                 }
                 partial(state(if (clientId.isNotEmpty()) clientId else mine))

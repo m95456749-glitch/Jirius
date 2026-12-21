@@ -978,10 +978,12 @@ export function useVoice({
           }
         }
       } catch (error) {
-        continuousRef.current = false;
-        setContinuousVoice(false);
-        if (foreground) void captureLease.then((ready) => ready && setVoiceCaptureLease(false)).catch(() => {});
-        pushWarning("مکالمهٔ بیدارباش متوقف شد: " + (error?.message || error));
+        console.warn("Wake reply delivery failed; retaining the listening session.", error);
+        if (foreground && continuousRef.current && generation === listenGenerationRef.current) {
+          await new Promise(resolve => setTimeout(resolve, 150));
+          if (continuousRef.current && generation === listenGenerationRef.current)
+            await wakeHandlersRef.current?.startFollowUpListening?.();
+        }
       }
     };
     deliverWakeRef.current = deliverWakeCommand;

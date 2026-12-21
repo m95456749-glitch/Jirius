@@ -579,8 +579,15 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
                 currentActivity = liveActivity
                 plugin.startNativeSpeechDirectOnMain(liveActivity)
             }
-            if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) start.run()
-            else main.post(start)
+            val handoff = Runnable {
+                WakeWordService.pauseForSpeech {
+                    // A joined recorder teardown is the hard barrier; HyperOS also needs
+                    // a brief device-side settle before SpeechRecognizer takes the mic.
+                    main.postDelayed(start, 150L)
+                }
+            }
+            if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) handoff.run()
+            else main.post(handoff)
         }
     }
 
