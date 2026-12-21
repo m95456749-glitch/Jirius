@@ -10,6 +10,7 @@
  */
 
 import { invoke } from "@tauri-apps/api/core";
+import { processProsodyStream } from "../../utils/prosodyFilter";
 import type { SpeechOptions, SpeechTextStream, TextToSpeech } from "./index";
 import { inTauri } from "../tools/httpClient";
 import { bytesToBase64 } from "../tools/base64";
@@ -20,6 +21,12 @@ import { prepareTtsSegments, prepareTtsText } from "../formatting";
 import { SpeechSentenceBuffer } from "../tts/sentenceBuffer";
 import { getLanguage } from "../../i18n";
 import { speechLanguageTag, type AppLanguage } from "../language";
+
+function emitProsodyTokens(tokens: string[]): void {
+  if (tokens.length && typeof window !== "undefined") {
+    window.dispatchEvent(new CustomEvent("nex:prosody", { detail: { tokens } }));
+  }
+}
 
 /** The native TTS engine's language state, as pollSpeaking reports it. */
 export interface TtsStatus {
@@ -427,9 +434,27 @@ async function beginEdgeSpeechStream(
   let streamError: unknown;
   let writes: Promise<void> = Promise.resolve();
   let nativeCancel: Promise<void> | null = null;
+  let prosodyCarry = "";
   // Stream only at real sentence boundaries; never invent a word-count cutoff.
   const buffer = new SpeechSentenceBuffer(language);
   let liveText = "";
+  const pushProsodySafeDelta = (delta: string) => {
+    const combined = prosodyCarry + delta;
+    let held = 0;
+    for (const token of ["[chuckle]", "[pause]", "[breath]"]) {
+      for (let size = 1; size < token.length; size++) {
+        if (combined.endsWith(token.slice(0, size))) held = Math.max(held, size);
+      }
+    }
+    const safe = held ? combined.slice(0, -held) : combined;
+    prosodyCarry = held ? combined.slice(-held) : "";
+    const processed = processProsodyStream(safe);
+    emitProsodyTokens(processed.detectedTokens);
+    const chunk = processed.cleanTextForTTS
+      ? `${/^\s/.test(safe) ? " " : ""}${processed.cleanTextForTTS}${/\s$/.test(safe) ? " " : ""}`
+      : "";
+    for (const sentence of buffer.push(chunk)) enqueue(sentence);
+  };
 
   const authorization = withEdgeTtsAuthorization(controller.signal, async (signal) => {
     authorizedSignal = signal;
@@ -527,27 +552,32 @@ async function beginEdgeSpeechStream(
       if (finished || cancelled || !delta) return false;
       if (!options.liveDeltas) return false;
       liveText += delta;
-      for (const chunk of buffer.push(delta)) enqueue(chunk);
+      pushProsodySafeDelta(delta);
       return true;
     },
     reset() {
       if (finished || cancelled) return;
       if (liveText) { void cancelStream(); return; }
       buffer.reset();
+      prosodyCarry = "";
     },
     async finish(finalText: string) {
       if (finished || cancelled) return;
       const final = finalText.trim();
       // The caller supplies the final, displayed, reviewed answer, never speculative
       // text. Rebuild from that authoritative answer even after a route/reset/recheck.
-      const clean = prepareTtsText(finalText, language);
+      const prosody = processProsodyStream(finalText);
+      const clean = prepareTtsText(prosody.cleanTextForTTS, language);
       if (options.liveDeltas && liveText) {
         if (!final.startsWith(liveText.trim())) {
           await cancelStream();
           throw new Error("Streamed answer was revised; playback stopped without replay.");
         }
-        for (const chunk of buffer.push(final.slice(liveText.length))) enqueue(chunk);
+        const tail = processProsodyStream(prosodyCarry + final.slice(liveText.length));
+        emitProsodyTokens(tail.detectedTokens);
+        for (const chunk of buffer.push(prepareTtsText(tail.cleanTextForTTS, language))) enqueue(chunk);
       } else {
+        emitProsodyTokens(prosody.detectedTokens);
         buffer.reset();
         for (const chunk of buffer.push(clean)) enqueue(chunk);
       }
@@ -608,6 +638,9 @@ export const webSpeechTTS: TextToSpeech = {
   },
 
   async speak(text: string, options?: SpeechOptions): Promise<void> {
+    const prosody = processProsodyStream(text);
+    emitProsodyTokens(prosody.detectedTokens);
+    text = prosody.cleanTextForTTS;
     // The transcript can contain Markdown, emojis and locale-formatted numbers. Normalize
     // it once for speech so Edge, Gemini, Android and browser voices read the same words.
     const language = options?.language === "en" ? "en" : options?.language === "fa" ? "fa" : getLanguage();

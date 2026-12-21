@@ -13,6 +13,7 @@
  * `lateSystem`), so for them the text is what it always was.
  */
 
+import { invoke } from "@tauri-apps/api/core";
 import type { BrainConfig } from "../config";
 import type { ChatMessage, ToolDeclaration } from "../types";
 import { groupsFor, recentToolGroups, toolPalette, turnPalette, toSpec } from "../tools/registry";
@@ -92,6 +93,9 @@ export async function buildTurnRequest(
 ): Promise<TurnRequest> {
   const { memory, platform } = ctx;
   const file = request?.file;
+  // Load the Rust-embedded persona and fast local memory alongside other turn setup.
+  // If this is a browser build, or local memory is unavailable, retain the existing prompt.
+  const enrichedPersonaP = invoke<string>("get_enriched_system_prompt").catch(() => "");
   // With a Vertex key, recall is an embedding round trip: start it now, alongside the
   // tool-availability and history reads, not after them.
   const factsP = scope
@@ -131,6 +135,7 @@ export async function buildTurnRequest(
         new Set([...groupsFor(objective), ...recentToolGroups(history), ...(scope?.groups ?? [])]),
       );
   const facts = await factsP;
+  const enrichedPersona = await enrichedPersonaP;
   const requestNote = (
     (facts.length ? `\n\n${userContext(facts)}` : "") +
     (request?.spoken && !config.conversationMode ? SPOKEN_REQUEST : "") +
@@ -154,6 +159,7 @@ export async function buildTurnRequest(
       role: "system",
       content:
         buildSystemPrompt(config, [], deps.remote != null, deps.tv != null, !!scope) +
+        (enrichedPersona ? `\n\nNEX EMBEDDED PERSONA AND MEMORY\n${enrichedPersona}` : "") +
         (history.length ? CONVERSATION_CONTEXT : ""),
     },
     ...withToolTrace(history, tools),
