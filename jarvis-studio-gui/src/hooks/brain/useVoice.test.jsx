@@ -667,6 +667,21 @@ it("keeps the Kotlin-owned recognizer in flight and sends its final result once"
   expect(transcribe).not.toHaveBeenCalled();
 });
 
+it("recovers from an empty native wake result by reopening foreground capture once", async () => {
+  Object.defineProperty(document, "visibilityState", { configurable: true, value: "visible" });
+  props.busyRef.current = true;
+  props.listeningRef.current = true;
+  await act(async () => wake.onNativeWake({
+    seq: 14, ok: false, done: true, text: "", partial: "", error: "STT_ERROR: 8 (RECOGNIZER_BUSY)", listening: false,
+  }));
+  expect(props.busyRef.current).toBe(false);
+  expect(props.listeningRef.current).toBe(true);
+  expect(props.pushWarning).toHaveBeenCalledWith(expect.stringContaining("STT_ERROR: 8"));
+  expect(mic.starts).toBe(1);
+  expect(voice.continuousVoice).toBe(true);
+  expect(props.sendMessage).not.toHaveBeenCalled();
+});
+
 it("forwards native wake final text without requiring a selected JS STT recorder", async () => {
   await act(async () => wake.onNativeWake({
     seq: 11, ok: true, done: true, text: "سلام رفیق", partial: "سلام رفیق", error: "", listening: false,
