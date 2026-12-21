@@ -11,6 +11,7 @@
 
 import { invoke } from "@tauri-apps/api/core";
 import { processProsodyStream } from "../../utils/prosodyFilter";
+import { AcousticStitcher } from "../audio/acousticStitcher";
 import type { SpeechOptions, SpeechTextStream, TextToSpeech } from "./index";
 import { inTauri } from "../tools/httpClient";
 import { bytesToBase64 } from "../tools/base64";
@@ -66,6 +67,7 @@ async function nativeSpeak(text: string, options: SpeechOptions = {}): Promise<v
 // "speaking" status (and anything gated on it, like the phone-control STOP banner)
 // disappear early on longer replies whose real duration ran past the guess.
 let stopCurrent: (() => void) | null = null;
+let browserAcousticStitcher: AcousticStitcher | null = null;
 let cloudSpeechAbort: AbortController | null = null;
 /** Bumped by every stop() (and every speak()). A STOP that lands while the native speak
  *  call is still in flight finds no `stopCurrent` to cut short, and the wait that started
@@ -638,6 +640,22 @@ export const webSpeechTTS: TextToSpeech = {
   },
 
   async speak(text: string, options?: SpeechOptions): Promise<void> {
+    if (!inTauri() && /\\[(?:chuckle|breath|pause)\\]/iu.test(text)) {
+      const mine = ++generation;
+      browserAcousticStitcher?.abort();
+      const stitcher = new AcousticStitcher(async (chunk, signal) => {
+        if (signal.aborted || mine !== generation) throw new DOMException("Cancelled", "AbortError");
+        await webSpeechTTS.speak(chunk, options);
+      });
+      browserAcousticStitcher = stitcher;
+      stopCurrent?.();
+      stopCurrent = () => stitcher.abort();
+      await stitcher.enqueue(text).finally(() => {
+        if (browserAcousticStitcher === stitcher) browserAcousticStitcher = null;
+        if (stopCurrent) stopCurrent = null;
+      });
+      return;
+    }
     const prosody = processProsodyStream(text);
     emitProsodyTokens(prosody.detectedTokens);
     text = prosody.cleanTextForTTS;
