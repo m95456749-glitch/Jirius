@@ -41,6 +41,15 @@ class EdgeTtsProtocolTest {
     }
 
     @Test
+    fun prosodyTokensBecomeSsmlBreaksAndDynamicRateAndPitchAreBounded() {
+        val message = EdgeTtsProtocol.ssmlMessage("id", "fa-IR-DilaraNeural", "سلام [chuckle] خوب [breath] [pause]", "now", prosody = Prosody(rate = "-6%", pitch = "+2Hz"))
+        assertTrue(message.contains("<break time=\"350ms\"/>"))
+        assertFalse(message.contains("[chuckle]"))
+        assertTrue(message.contains("rate='-6%'"))
+        assertTrue(message.contains("pitch='+2Hz'"))
+    }
+
+    @Test
     fun persianQuestionsAndPausesReachEdgeUnchanged() {
         val message = EdgeTtsProtocol.ssmlMessage("id", "fa-IR-DilaraNeural", "خوبی؟ عالی! خب... بگو…", "now")
         assertTrue(message.contains("خوبی؟ عالی! خب... بگو…"))

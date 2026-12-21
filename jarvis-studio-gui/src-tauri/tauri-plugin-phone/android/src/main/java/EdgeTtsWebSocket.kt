@@ -50,11 +50,23 @@ internal object EdgeTtsProtocol {
         val ssml = "<speak version='1.0' xmlns='http://www.w3.org/2001/10/synthesis' " +
             "xml:lang='$locale'><voice name='$voice'><prosody pitch='${chosen.pitch}' " +
             "rate='${chosen.rate}' volume='${chosen.volume}'>" +
-            "${EdgeTtsText.escapeXml(text)}</prosody></voice></speak>"
+            "${toSsmlBody(text)}</prosody></voice></speak>"
         return "X-RequestId:$requestId\r\n" +
             "Content-Type:application/ssml+xml\r\n" +
             "X-Timestamp:${timestamp}Z\r\n" +
             "Path:ssml\r\n\r\n$ssml"
+    }
+
+    /** Replace only recognized prosody markers with native SSML pauses; all other text is escaped. */
+    internal fun toSsmlBody(text: String): String = buildString {
+        val token = Regex("\\[(?:chuckle|breath|pause)]", RegexOption.IGNORE_CASE)
+        var cursor = 0
+        for (match in token.findAll(text)) {
+            append(EdgeTtsText.escapeXml(text.substring(cursor, match.range.first)))
+            append("<break time=\"350ms\"/>")
+            cursor = match.range.last + 1
+        }
+        append(EdgeTtsText.escapeXml(text.substring(cursor)))
     }
 
     fun parseTextMessage(payload: ByteArray): Pair<Map<String, String>, String> {
