@@ -996,6 +996,10 @@ export function useVoice({
             // its delivery/event loop cannot delay or prevent microphone startup.
             onNativeWake: async (native) => {
               const nativeText = typeof native?.text === "string" ? native.text.trim() : "";
+              // A dispatched voice turn owns the foreground session through model work
+              // and TTS. Later native silence/NO_MATCH callbacks must not reset capture
+              // flags or stopContinuousVoice (which aborts that turn's AbortController).
+              if (native?.done === true && (voiceTurnRef.current || busyRef.current)) return true;
               // The completed Android recognizer owns the last microphone session. Clear
               // stale JS flags before dispatch so neither push nor polling loses its final.
               if (native?.done === true) {

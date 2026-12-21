@@ -667,10 +667,21 @@ it("keeps the Kotlin-owned recognizer in flight and sends its final result once"
   expect(transcribe).not.toHaveBeenCalled();
 });
 
-it("recovers from an empty native wake result by reopening foreground capture once", async () => {
-  Object.defineProperty(document, "visibilityState", { configurable: true, value: "visible" });
+it("ignores a post-dispatch NO_MATCH callback while the voice turn is pending", async () => {
   props.busyRef.current = true;
   props.listeningRef.current = true;
+  await act(async () => wake.onNativeWake({
+    seq: 20, ok: false, done: true, text: "", partial: "", error: "NO_MATCH (7)", listening: false,
+  }));
+  expect(props.busyRef.current).toBe(true);
+  expect(props.listeningRef.current).toBe(true);
+  expect(voice.continuousVoice).toBe(false);
+  expect(mic.starts).toBe(0);
+  expect(props.pushWarning).not.toHaveBeenCalledWith(expect.stringContaining("NO_MATCH"));
+});
+
+it("recovers from an empty native wake result by reopening foreground capture once", async () => {
+  Object.defineProperty(document, "visibilityState", { configurable: true, value: "visible" });
   await act(async () => wake.onNativeWake({
     seq: 14, ok: false, done: true, text: "", partial: "", error: "STT_ERROR: 8 (RECOGNIZER_BUSY)", listening: false,
   }));

@@ -97,8 +97,8 @@ class StableSigningTest(unittest.TestCase):
 
     def test_android_version_bump_and_generated_gradle_sync_are_consistent(self):
         config = json.loads((module.ROOT / 'jarvis-studio-gui/src-tauri/tauri.conf.json').read_text())
-        self.assertEqual(config['version'], '3.2.23')
-        self.assertEqual(config['bundle']['android']['versionCode'], 3020054)
+        self.assertEqual(config['version'], '3.2.24')
+        self.assertEqual(config['bundle']['android']['versionCode'], 3020055)
         # Generated Android sources are intentionally frozen; CI synchronizes their version guard.
         workflow = (module.ROOT / '.github/workflows/build-apk.yml').read_text()
         self.assertIn("version_code = int(config['bundle']['android']['versionCode'])", workflow)
