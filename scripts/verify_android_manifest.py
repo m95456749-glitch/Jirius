@@ -32,8 +32,11 @@ def verify(text):
             if key in seen_components:
                 raise ValueError(f'Duplicate merged {tag} component: {name}')
             seen_components.add(key)
-            if tag != 'provider' and element.get(ANDROID + 'exported') not in ('true', 'false'):
+            exported = element.get(ANDROID + 'exported')
+            if tag != 'provider' and exported not in ('true', 'false'):
                 raise ValueError(f'{tag} {name} lacks explicit android:exported')
+            if tag == 'activity' and exported == 'true' and not element.findall('intent-filter'):
+                raise ValueError(f'Exported activity {name} has no intent-filter')
             components.append(name)
     if 'com.jarvis.phone.WakeWordService' not in components:
         raise ValueError('Missing wake microphone service')

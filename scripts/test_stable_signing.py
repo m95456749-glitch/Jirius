@@ -97,9 +97,9 @@ class StableSigningTest(unittest.TestCase):
 
     def test_android_version_bump_and_gradle_fallback_are_consistent(self):
         config = json.loads((module.ROOT / 'jarvis-studio-gui/src-tauri/tauri.conf.json').read_text())
-        self.assertEqual(config['version'], '3.2.16')
-        self.assertEqual(config['bundle']['android']['versionCode'], 3020047)
+        self.assertEqual(config['version'], '3.2.17')
+        self.assertEqual(config['bundle']['android']['versionCode'], 3020048)
         gradle = (module.ROOT / 'jarvis-studio-gui/src-tauri/gen/android/app/build.gradle.kts').read_text()
-        self.assertIn('getProperty("tauri.android.versionCode", "3020047")', gradle)
-        self.assertIn('getProperty("tauri.android.versionName", "3.2.16")', gradle)
-        self.assertIn('require(versionCode == 3020047 && versionName == "3.2.16")', gradle)
+        self.assertIn('getProperty("tauri.android.versionCode", "3020048")', gradle)
+        self.assertIn('getProperty("tauri.android.versionName", "3.2.17")', gradle)
+        self.assertIn('require(versionCode == 3020048 && versionName == "3.2.17")', gradle)
