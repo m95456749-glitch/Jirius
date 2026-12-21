@@ -292,15 +292,12 @@ jobs:
           zipalign="$build_tools/zipalign"
           apksigner="$build_tools/apksigner"
           keystore="jarvis-studio-gui/src-tauri/gen/android/signing/nex-stable-debug.keystore"
-          aligned16="${RUNNER_TEMP}/app-aligned-16.apk"
           aligned="${RUNNER_TEMP}/app-aligned-16k.apk"
           signed="${RUNNER_TEMP}/app-final-signed.apk"
           test -x "$zipalign" && test -x "$apksigner" && test -s "$keystore"
-          # Align the staged artifact before signing. The positional 16-byte pass
-          # follows the requested contract; -P 16 additionally guarantees 16-KiB
-          # page alignment for native libraries (the Android install-critical case).
-          "$zipalign" -p -f -v 16 "$NEX_APK" "$aligned16" | tee zipalign-before-sign.log
-          "$zipalign" -P 16 -f -v 4 "$aligned16" "$aligned" | tee zipalign-16k-before-sign.log
+          # One alignment pass sets 16-byte alignment for ZIP entries and 16-KiB
+          # page alignment for uncompressed native libraries. Keep this before signing.
+          "$zipalign" -P 16 -f -v 16 "$NEX_APK" "$aligned" | tee zipalign-16k-before-sign.log
           "$apksigner" sign \
             --ks "$keystore" --ks-key-alias androiddebugkey \
             --ks-pass pass:android --key-pass pass:android \
@@ -312,7 +309,7 @@ jobs:
           "$apksigner" verify --verbose --print-certs "$NEX_APK" | tee apksigner-final-verify.log
           python3 scripts/verify-stable-signing.py --apk "$NEX_APK" --apksigner "$apksigner"
           "$zipalign" -c -v 16 "$NEX_APK" | tee zipalign-final-16-byte-verify.log
-          "$zipalign" -c -P 16 -v 4 "$NEX_APK" | tee zipalign-final-verify.log
+          "$zipalign" -c -P 16 -v 16 "$NEX_APK" | tee zipalign-final-verify.log
       - name: Verify ZIP integrity, Vosk assets and minimum APK size
         shell: bash
         run: |
@@ -344,7 +341,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          "$ANDROID_HOME/build-tools/35.0.0/zipalign" -c -P 16 -v 4 "$NEX_APK" | tee zipalign-16k.log
+          "$ANDROID_HOME/build-tools/35.0.0/zipalign" -c -P 16 -v 16 "$NEX_APK" | tee zipalign-16k.log
       - name: Verify APK schemes and pinned signing certificate (read-only)
         shell: bash
         run: |
