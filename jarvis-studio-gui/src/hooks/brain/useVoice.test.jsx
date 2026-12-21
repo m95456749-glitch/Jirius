@@ -688,7 +688,7 @@ it("clears stale JS listening flags and forwards a completed native result", asy
   expect(transcribe).not.toHaveBeenCalled();
 });
 
-it("dispatches a native transcript and returns capture to the wake service after the reply", async () => {
+it("dispatches a native transcript and reopens follow-up capture after the reply", async () => {
   Object.defineProperty(document, "visibilityState", { configurable: true, value: "visible" });
   let resolveLease;
   vi.mocked(setVoiceCaptureLease).mockImplementationOnce(() => new Promise((resolve) => { resolveLease = resolve; }));
@@ -705,6 +705,7 @@ it("dispatches a native transcript and returns capture to the wake service after
     resolveLease();
     await delivery;
   });
-  expect(mic.starts).toBe(0);
-  expect(setVoiceCaptureLease).toHaveBeenLastCalledWith(false);
+  expect(mic.starts).toBe(1);
+  expect(voice.continuousVoice).toBe(true);
+  expect(setVoiceCaptureLease).toHaveBeenLastCalledWith(true);
 });

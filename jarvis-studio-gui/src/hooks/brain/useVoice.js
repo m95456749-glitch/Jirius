@@ -424,7 +424,7 @@ export function useVoice({
         }
         return;
       }
-      if (continuousRef.current && /^(?:خداحافظ|خدا حافظ|بسته شو|تمومه|فعلا کافیه|فعلا|خروج|کافیه|خسته نباشی)$/.test(farewell)) {
+      if (continuousRef.current && /^(?:فعلا خداحافظ|خداحافظ|خدا حافظ|بسته شو|تمومه|فعلا کافیه|فعلا|خروج|کافیه|خسته نباشی)$/.test(farewell)) {
         // Give a short explicit acknowledgement; sendMessage owns normal TTS completion.
         try { await sendMessage("خدانگهدار"); } catch { /* still close and release the mic */ }
         continuousRef.current = false;
@@ -478,7 +478,9 @@ export function useVoice({
       // sendMessage resolves after TTS. Keep the STT microphone closed during playback,
       // then allow the requested 150 ms acoustic tail before reopening for follow-up.
       // A chain may already have started a new recording; do not open another one.
-      if (!listeningRef.current) await new Promise(resolve => setTimeout(resolve, 150));
+      // Android needs a short HAL settle after TTS releases the capture lease; browser
+      // preview has no shared native AudioRecord and should not delay its follow-up turn.
+      if (inTauri() && !listeningRef.current) await new Promise(resolve => setTimeout(resolve, 150));
       if (!listeningRef.current && continuousRef.current && !(await startFollowUpListening())) {
         continuousRef.current = false;
         setContinuousVoice(false);
@@ -1023,13 +1025,15 @@ export function useVoice({
               // Acknowledge the completed wake on Android before delivering the turn. This
               // clears pendingNativeSpeechId/handoffPending and releases the native STT lease;
               // if this IPC fails, retained polling remains available and can retry delivery.
-              try {
-                const { invoke } = await import("@tauri-apps/api/core");
-                await invoke("plugin:phone|native_speech", {
-                  action: "cancel", id: `wake-${seq}`, language: stored.language || "fa", audio: "",
-                });
-              } catch {
-                if (seq > 0) processedWakeSeqRef.current.delete(seq);
+              if (inTauri()) {
+                try {
+                  const { invoke } = await import("@tauri-apps/api/core");
+                  await invoke("plugin:phone|native_speech", {
+                    action: "cancel", id: `wake-${seq}`, language: stored.language || "fa", audio: "",
+                  });
+                } catch {
+                  if (seq > 0) processedWakeSeqRef.current.delete(seq);
+                }
               }
               if (native.error && !recognized) throw new Error(native.error);
               if (!recognized || isNoiseTranscript(recognized)) return true;
