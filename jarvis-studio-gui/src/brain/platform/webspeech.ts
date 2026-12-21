@@ -16,8 +16,8 @@ import { bytesToBase64 } from "../tools/base64";
 import { hasGeminiTtsConsent, withGeminiTtsAuthorization } from "./geminiTtsConsent";
 import { hasEdgeTtsConsent, withEdgeTtsAuthorization } from "./edgeTtsConsent";
 import { splitTtsText, streamGeminiTtsAudio } from "../tts/geminiTts";
-import { prepareTtsText } from "../formatting";
-import { FIRST_CHUNK_WORDS, SpeechSentenceBuffer } from "../tts/sentenceBuffer";
+import { prepareTtsSegments, prepareTtsText } from "../formatting";
+import { SpeechSentenceBuffer } from "../tts/sentenceBuffer";
 import { getLanguage } from "../../i18n";
 import { speechLanguageTag, type AppLanguage } from "../language";
 
@@ -427,9 +427,8 @@ async function beginEdgeSpeechStream(
   let streamError: unknown;
   let writes: Promise<void> = Promise.resolve();
   let nativeCancel: Promise<void> | null = null;
-  // Live voice answers start speaking on the first sentence or after
-  // FIRST_CHUNK_WORDS words, whichever comes first.
-  const buffer = new SpeechSentenceBuffer(language, options.liveDeltas ? FIRST_CHUNK_WORDS : 0);
+  // Stream only at real sentence boundaries; never invent a word-count cutoff.
+  const buffer = new SpeechSentenceBuffer(language);
   let liveText = "";
 
   const authorization = withEdgeTtsAuthorization(controller.signal, async (signal) => {
@@ -583,7 +582,8 @@ async function beginEdgeSpeechStream(
 
 /** Local-only one-shot used by emergency voice controls; it never selects a cloud route. */
 export async function speakNativeLocal(text: string, language: AppLanguage = "fa"): Promise<void> {
-  const clean = prepareTtsText(text, language);
+  const segments = prepareTtsSegments(text, language);
+  const clean = segments.map((segment) => segment.text).join("");
   if (!clean) return;
   if (!inTauri()) {
     await webSpeechTTS.speak(clean, { language });
@@ -593,13 +593,17 @@ export async function speakNativeLocal(text: string, language: AppLanguage = "fa
   stopCurrent?.();
   cloudSpeechAbort?.abort();
   cloudSpeechAbort = null;
-  await queueNative(() => mine === generation ? nativeSpeak(clean, { language }) : Promise.resolve());
+  const nativeLanguage = segments.length === 1 ? segments[0]!.language : language;
+  await queueNative(() => mine === generation ? nativeSpeak(clean, { language: nativeLanguage }) : Promise.resolve());
   if (mine === generation)
     await waitForNativeSpeech(clean, mine, undefined, "local Android", estimateMs(clean));
 }
 
 export const webSpeechTTS: TextToSpeech = {
   beginStream(options: SpeechOptions, signal?: AbortSignal): Promise<SpeechTextStream | null> {
+    // Android's one-shot native queue must inspect the full response before deciding
+    // script engines; streaming early Latin/Persian prefixes can lock into one Edge voice.
+    if (androidTauri()) return Promise.resolve(null);
     return beginEdgeSpeechStream(options, signal);
   },
 
@@ -607,17 +611,17 @@ export const webSpeechTTS: TextToSpeech = {
     // The transcript can contain Markdown, emojis and locale-formatted numbers. Normalize
     // it once for speech so Edge, Gemini, Android and browser voices read the same words.
     const language = options?.language === "en" ? "en" : options?.language === "fa" ? "fa" : getLanguage();
-    const clean = prepareTtsText(text, language);
+    const segments = prepareTtsSegments(text, language);
+    const clean = segments.map((segment) => segment.text).join("");
     if (!clean) return;
+    const needsNativeScriptRouting = segments.some((segment) => segment.language !== language);
 
     // Native Android owns focus and playback. Cloud TTS is used only when explicitly
     // selected and its separate secure consent is readable and granted; otherwise replies
     // stay on-device. Gemini additionally requires the user's Gemini API key.
     if (inTauri()) {
-      // Redmi 13X release contract: Persian/device speech must never silently fall
-      // back to Android System TTS (or another provider). Require Edge → AudioTrack.
-      if (androidTauri() && options?.engine !== "edge")
-        throw new Error("Android speech requires Microsoft Edge Dilara with explicit voice consent.");
+      // Route script-mixed Android answers through the local bilingual queue so each
+      // language gets its proper voice; mono-language Edge/Gemini remains opt-in.
       const mine = ++generation;
       if (stopCurrent) stopCurrent();
       const previousCloud = cloudSpeechAbort;
@@ -628,18 +632,17 @@ export const webSpeechTTS: TextToSpeech = {
       }
       if (mine !== generation) return;
 
-      if (options?.engine === "edge") {
+      if (options?.engine === "edge" && !needsNativeScriptRouting) {
         const consented = await hasEdgeTtsConsent();
         if (mine !== generation) return;
         if (consented) {
           await speakWithEdge(clean, options, mine);
           return;
         }
-        if (androidTauri())
-          throw new Error("Microsoft Edge Dilara voice consent is required; Android System TTS fallback is disabled.");
+
       }
 
-      if (options?.engine === "gemini" && options.apiKey?.trim()) {
+      if (options?.engine === "gemini" && options.apiKey?.trim() && !needsNativeScriptRouting) {
         const consented = await hasGeminiTtsConsent();
         if (mine !== generation) return;
         if (consented) {
@@ -649,39 +652,56 @@ export const webSpeechTTS: TextToSpeech = {
       }
 
       const language = options?.language === "en" ? "en" : options?.language === "fa" ? "fa" : getLanguage();
+      const nativeLanguage = segments.length === 1 ? segments[0]!.language : language;
       await queueNative(() => mine === generation
-        ? nativeSpeak(clean, { language })
+        ? nativeSpeak(clean, { language: nativeLanguage })
         : Promise.resolve());
       if (mine !== generation) return;
       await waitForNativeSpeech(clean, mine, undefined, "Android", estimateMs(clean), options?.onFirstAudio);
       return;
     }
 
-    // Browser-preview path: the Web Speech synthesis API (works in real browsers).
+    // Browser preview also queues one utterance per script run, selecting an English
+    // voice for Latin text instead of applying the app's Persian voice to everything.
     const s = synth();
     if (!s) return;
+    const browserGeneration = ++generation;
     await new Promise<void>((resolve) => {
-      try {
-        s.cancel(); // never overlap with a previous utterance
-        const u = new SpeechSynthesisUtterance(clean);
-        const v = pickVoice(s, getLanguage());
-        if (v) u.voice = v;
-        u.rate = 0.93;
-        u.pitch = 1.02;
-        let done = false;
-        const finish = () => {
-          if (done) return;
-          done = true;
-          clearTimeout(timer);
-          resolve();
-        };
-        u.onend = finish;
-        u.onerror = finish;
-        // Safety net: if onend never fires (some WebViews/headless), resolve anyway.
-        const timer = setTimeout(finish, Math.min(45000, 2500 + clean.length * 70));
-        s.speak(u);
-      } catch {
+      let index = 0;
+      let done = false;
+      const finish = () => {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        if (stopCurrent === cancel) stopCurrent = null;
         resolve();
+      };
+      const timer = setTimeout(() => { s.cancel(); finish(); }, Math.min(45_000, 2_500 + clean.length * 70));
+      const cancel = () => { s.cancel(); finish(); };
+      stopCurrent = cancel;
+      const speakNext = () => {
+        if (done) return;
+        if (browserGeneration !== generation || index >= segments.length) { finish(); return; }
+        try {
+          const part = segments[index++];
+          const utterance = new SpeechSynthesisUtterance(part.text);
+          utterance.lang = speechLanguageTag(part.language);
+          const voice = pickVoice(s, part.language);
+          if (voice) utterance.voice = voice;
+          utterance.rate = part.language === "fa" ? 0.97 : 1.0;
+          utterance.pitch = part.language === "fa" ? 1.02 : 1.0;
+          utterance.onend = speakNext;
+          utterance.onerror = speakNext;
+          s.speak(utterance);
+        } catch {
+          speakNext();
+        }
+      };
+      try {
+        s.cancel(); // clear prior work once; subsequent script runs stay queued in order
+        speakNext();
+      } catch {
+        finish();
       }
     });
   },

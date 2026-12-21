@@ -4,6 +4,7 @@ import {
   inlineMarkdownSegments,
   isPreviewableCode,
   mathToSpeech,
+  prepareTtsSegments,
   prepareTtsText,
   previewPage,
   splitCodeFences,
@@ -23,18 +24,25 @@ describe("reply formatting", () => {
     expect(stripMarkdownForSpeech("42", "en")).toBe("forty-two");
   });
 
-  it("phoneticizes common English technology terms and uppercase abbreviations in Persian speech", () => {
-    expect(prepareTtsText("WiFi", "fa")).toBe("وای‌فای");
-    expect(prepareTtsText("ChatGPT", "fa")).toBe("چت‌جی‌پی‌تی");
+  it("splits mixed Persian and English before applying pronunciation rules", () => {
+    expect(prepareTtsSegments("سلام, ChatGPT says: API works!", "fa")).toEqual([
+      { text: "سلام, ", language: "fa" },
+      { text: "ChatGPT says: API works!", language: "en" },
+    ]);
     expect(prepareTtsText("WiFi Python OK AI ChatGPT CPU RAM Android Telegram Google Online Offline Link App SMS API", "fa"))
       .toBe("WiFi Python OK AI ChatGPT CPU RAM Android Telegram Google Online Offline Link App SMS API");
+    expect(prepareTtsSegments("سلام API 42", "fa")).toEqual([
+      { text: "سلام ", language: "fa" },
+      { text: "API 42", language: "en" },
+    ]);
   });
 
-  it("normalizes Persian half-spaces and adds natural breath-group pauses", () => {
+  it("standardizes Persian half-spaces without inventing pauses or punctuation", () => {
     expect(prepareTtsText("می شود و گفته اند در خانه اش", "fa"))
       .toBe("می‌شود و گفته‌اند در خانه‌اش");
-    expect(prepareTtsText("این جمله برای ایجاد مکث طبیعی چند کلمه دارد که ادامه دارد اما بعد مکث می‌کنیم", "fa"))
-      .toBe("این جمله برای ایجاد مکث طبیعی، چند کلمه دارد که، ادامه دارد اما، بعد مکث می‌کنیم");
+    const longText = "این جمله برای ایجاد مکث طبیعی چند کلمه دارد که ادامه دارد اما بعد مکث می‌کنیم";
+    expect(prepareTtsText(longText, "fa")).toBe(longText);
+    expect(prepareTtsText("پرسش واقعی؟ ادامهٔ پاسخ.", "fa")).toBe("پرسش واقعی؟ ادامهٔ پاسخ.");
   });
 
   it("turns paired Markdown emphasis into plain speech", () => {

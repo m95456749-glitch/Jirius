@@ -1,17 +1,20 @@
 import { describe, it, expect } from "vitest";
-import { FIRST_CHUNK_WORDS, SpeechSentenceBuffer } from "./sentenceBuffer";
+import { SpeechSentenceBuffer } from "./sentenceBuffer";
 
 describe("speech sentence buffer", () => {
-  it("releases the first seven complete words without waiting for end punctuation in live mode", () => {
-    expect(FIRST_CHUNK_WORDS).toBe(7);
-    const buffer = new SpeechSentenceBuffer("en", FIRST_CHUNK_WORDS);
-    expect(buffer.push("one two three four five six ")).toEqual([]);
-    expect(buffer.push("seven eight nine ")).toEqual(["one two three four five six seven"]);
-    expect(buffer.finish()).toEqual(["eight nine"]);
+  it("waits for real punctuation instead of cutting a sentence at a word-count threshold", () => {
+    const buffer = new SpeechSentenceBuffer("en");
+    expect(buffer.push("one two three four five six seven eight nine ")).toEqual([]);
+    expect(buffer.push("continues. ")).toEqual(["one two three four five six seven eight nine continues."]);
+    expect(buffer.finish()).toEqual([]);
   });
-  it("releases the first sentence as soon as its boundary arrives, before more words follow", () => {
-    const buffer = new SpeechSentenceBuffer("fa", FIRST_CHUNK_WORDS);
+  it("releases a sentence as soon as its real boundary arrives", () => {
+    const buffer = new SpeechSentenceBuffer("fa");
     expect(buffer.push("سلام. ")).toEqual(["سلام."]);
+  });
+  it("preserves authentic commas without adding punctuation", () => {
+    const buffer = new SpeechSentenceBuffer("en");
+    expect(buffer.push("Thanks, how are you? ")).toEqual(["Thanks, how are you?"]);
   });
   it("merges short Persian and English comma clauses across deltas", () => {
     for (const [language, prefix, suffix, expected] of [

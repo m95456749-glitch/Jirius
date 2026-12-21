@@ -95,6 +95,9 @@ class WakeWordService : Service() {
         private fun stopByUser() {
             stoppedByUser = true
             clearPendingWake()
+            instance?.releaseListeningPower()
+            instance?.releaseDetectionPower()
+            instance?.releaseNativeSpeechPower()
         }
 
         /** A detection not yet handed to the WebView, including during a cold UI resume. */
@@ -250,6 +253,26 @@ class WakeWordService : Service() {
         catch (_: RuntimeException) { }
     }
 
+    // CPU lease while the user-enabled AudioRecord listener is genuinely active.
+    // Every stop, mic handoff, startup failure and service destruction releases it.
+    private val listeningWakeLock by lazy {
+        (getSystemService(Context.POWER_SERVICE) as android.os.PowerManager)
+            .newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "$packageName:wake-listening")
+            .apply { setReferenceCounted(false) }
+    }
+    private fun acquireListeningPower() {
+        try {
+            if (enabled(this) && !isStoppedByUser && !pausedForSpeech && !listeningWakeLock.isHeld)
+                listeningWakeLock.acquire()
+        } catch (error: RuntimeException) {
+            android.util.Log.w(TAG, "Wake listener CPU lease unavailable", error)
+        }
+    }
+    private fun releaseListeningPower() {
+        try { if (listeningWakeLock.isHeld) listeningWakeLock.release() }
+        catch (_: RuntimeException) { }
+    }
+
     // Bounded (≤10 s, never renewed) CPU lease for the native wake→STT window only.
     private val nativeSpeechWakeLock by lazy {
         (getSystemService(Context.POWER_SERVICE) as android.os.PowerManager)
@@ -386,6 +409,7 @@ class WakeWordService : Service() {
                     return@launch
                 }
                 pausedForSpeech = false
+                acquireListeningPower()
                 val resumed = newManager(verifyStartupAudio = true)
                 manager = resumed
                 scheduleRecycle()
@@ -413,6 +437,7 @@ class WakeWordService : Service() {
         recycleHandler.removeCallbacks(rearmReadinessWatchdog)
         val stale = manager
         manager = null
+        releaseListeningPower()
         try { stale?.release() } catch (cleanup: Throwable) {
             android.util.Log.e(TAG, "failed to release stale wake manager", cleanup)
         }
@@ -429,8 +454,12 @@ class WakeWordService : Service() {
     /** Bounded recovery inside an already authorized microphone FGS, never a boot alarm. */
     private fun scheduleRecovery() {
         recycleHandler.removeCallbacks(recoveryRunnable)
-        if (pausedForSpeech || isStoppedByUser || !enabled(this) || instance !== this) return
-        if (recoveryAttempt >= 5) { releaseDetectionPower(); stopSelf(); return }
+        if (pausedForSpeech || isStoppedByUser || !enabled(this) || instance !== this) {
+            releaseListeningPower()
+            return
+        }
+        releaseListeningPower()
+        if (recoveryAttempt >= 5) { releaseDetectionPower(); releaseListeningPower(); stopSelf(); return }
         val delay = 1_000L shl recoveryAttempt++
         recycleHandler.postDelayed(recoveryRunnable, delay)
     }
@@ -443,6 +472,7 @@ class WakeWordService : Service() {
             current.release()
             manager = null
         }
+        acquireListeningPower()
         val candidate = newManager()
         if (candidate.start()) {
             manager = candidate
@@ -523,6 +553,7 @@ class WakeWordService : Service() {
             onReady = { _ ->
                 try {
                     if (instance === this && generation == engineGeneration && !pausedForSpeech && !isStoppedByUser) {
+                        acquireListeningPower()
                         recycleHandler.removeCallbacks(rearmReadinessWatchdog)
                         lastError = null
                         onStartResult?.also { callback -> onStartResult = null; callback(true, null) }
@@ -540,6 +571,7 @@ class WakeWordService : Service() {
                         reportRearmException(IllegalStateException(reason), exceptionType)
                     } else {
                         onStartResult?.also { callback -> onStartResult = null; callback(false, reason) }
+                        releaseListeningPower()
                         manager?.release()
                         manager = null
                         clearPendingWake() // discard an interrupted capture, never deliver it as a command
@@ -628,6 +660,7 @@ class WakeWordService : Service() {
         engineGeneration++ // ignore any readiness/failure callback queued by the old recorder
         recycleHandler.removeCallbacks(rearmReadinessWatchdog)
         releaseDetectionPower()
+        releaseListeningPower()
         recycleHandler.removeCallbacks(recycleRunnable)
         recycleHandler.removeCallbacks(recoveryRunnable)
         val old = manager
@@ -693,6 +726,7 @@ class WakeWordService : Service() {
             return START_NOT_STICKY
         }
         if (!enabled(this) || isStoppedByUser) {
+            releaseListeningPower()
             stopSelfResult(startId)
             return START_NOT_STICKY
         }
@@ -713,9 +747,11 @@ class WakeWordService : Service() {
                 onStartResult = null
                 callback(false, reason)
             }
+            releaseListeningPower()
             stopSelfResult(startId)
             return START_NOT_STICKY
         }
+        if (!pausedForSpeech) acquireListeningPower()
         if (manager == null) {
             lastError = null
             val mgr = newManager()
@@ -738,6 +774,7 @@ class WakeWordService : Service() {
                 cb?.invoke(false, mgr.lastError)
                 android.util.Log.w(TAG, "start failed → stopSelf (reason=${mgr.lastError})")
                 mgr.release()
+                releaseListeningPower()
                 stopSelf()
             }
         } else {
@@ -814,6 +851,7 @@ class WakeWordService : Service() {
             try { startForegroundCompat() }
             catch (error: RuntimeException) {
                 lastError = "Wake foreground service unavailable: ${error.message}"
+                releaseListeningPower()
                 stopSelf()
                 super.onTaskRemoved(rootIntent)
                 return
@@ -843,6 +881,7 @@ class WakeWordService : Service() {
         recycleHandler.removeCallbacks(rearmReadinessWatchdog)
         try { (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).cancel(WAKE_NOTIF_ID) } catch (_: RuntimeException) { }
         releaseDetectionPower()
+        releaseListeningPower()
         releaseNativeSpeechPower()
         acknowledgement?.release()
         acknowledgement = null

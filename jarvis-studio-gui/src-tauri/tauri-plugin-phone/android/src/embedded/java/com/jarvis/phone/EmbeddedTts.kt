@@ -230,15 +230,8 @@ class EmbeddedTts(context: Context) : EmbeddedSpeaker {
                 }
             }
             if (turn.get() == mine) {
-                // A breath of silence: the voice ends abruptly otherwise.
-                val tail = FloatArray(rate / 5)
-                var offset = 0
-                while (offset < tail.size && turn.get() == mine) {
-                    val written = track.write(tail, offset, tail.size - offset, AudioTrack.WRITE_BLOCKING)
-                    if (written <= 0) throw IllegalStateException("AudioTrack tail write failed: $written")
-                    offset += written
-                    frames[0] += written.toLong()
-                }
+                // Drain only generated speech frames. Do not append a fixed silent tail:
+                // the next language run must enter the queue without an artificial pause.
                 val until = System.currentTimeMillis() + frames[0] * 1000 / rate + 2000
                 while (
                     turn.get() == mine &&

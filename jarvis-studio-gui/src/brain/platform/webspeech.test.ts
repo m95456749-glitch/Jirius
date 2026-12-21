@@ -78,20 +78,20 @@ describe("native speech command ordering", () => {
     expect(sentences.map(([, args]) => args.text)).toEqual(["سلام؟", "آماده‌ام!"]);
   });
 
-  it("starts speaking after the first seven words when no sentence boundary has arrived yet", async () => {
+  it("does not flush a word-count fragment before actual sentence punctuation", async () => {
     native.invoke.mockResolvedValue({ ok: true, speaking: false });
     const stream = await webSpeechTTS.beginStream({ engine: "edge", language: "en", liveDeltas: true });
     native.invoke.mockClear();
-    stream!.push("one two three four five six ");
+    stream!.push("one two three four five six seven eight nine ");
     await flush();
     expect(native.invoke).not.toHaveBeenCalled();
-    stream!.push("seven eight nine ");
+    stream!.push("continues. ");
     await flush();
     expect(native.invoke).toHaveBeenCalledWith(
       "plugin:phone|edge_speech_stream",
-      expect.objectContaining({ action: "start", text: "one two three four five six seven" }),
+      expect.objectContaining({ action: "start", text: "one two three four five six seven eight nine continues." }),
     );
-    const done = stream!.finish("one two three four five six seven eight nine");
+    const done = stream!.finish("one two three four five six seven eight nine continues.");
     await vi.runAllTimersAsync();
     await done;
   });
@@ -202,6 +202,20 @@ describe("native speech command ordering", () => {
     await vi.advanceTimersByTimeAsync(150);
     await result;
     expect(finished).toBe(true);
+  });
+
+  it("routes mixed-script replies to the native bilingual queue even if Edge was selected", async () => {
+    edge.consent = true;
+    native.invoke.mockImplementation(async (name: string) =>
+      name === "plugin:phone|poll_speaking" ? { speaking: false } : { ok: true });
+    const speech = webSpeechTTS.speak("سلام, ChatGPT works!", { engine: "edge", language: "fa" });
+    await flush();
+    await vi.advanceTimersByTimeAsync(150);
+    await speech;
+    expect(native.invoke).toHaveBeenCalledWith("plugin:phone|speak", {
+      text: "سلام, ChatGPT works!", language: "fa",
+    });
+    expect(native.invoke).not.toHaveBeenCalledWith("plugin:phone|speak", expect.objectContaining({ engine: "edge" }));
   });
 
   it("reports a native playback error even after an accepted request", async () => {

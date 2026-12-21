@@ -1,19 +1,15 @@
 /**
- * Incremental, conservative sentence boundaries for streamed speech. The provider's JSON/tool
- * framing is handled before this class; its input is assistant prose only. Unbalanced Markdown
- * is held until its closing marker arrives so we never speak half of a formatting token.
+ * Incremental sentence boundaries for streamed speech. Only punctuation actually present
+ * in assistant prose can end a chunk; no fixed word-count flush adds an artificial pause.
+ * Unbalanced Markdown is held until its closing marker arrives.
  */
 
 import { prepareTtsText } from "../formatting";
 
-/** Words that still trigger the first-chunk flush when no punctuation has arrived yet. */
-export const FIRST_CHUNK_WORDS = 7;
-
 export class SpeechSentenceBuffer {
   private pending = "";
-  private emitted = false;
 
-  constructor(private readonly language: "fa" | "en", private readonly firstWords = 0) {}
+  constructor(private readonly language: "fa" | "en") {}
 
   push(delta: string): string[] {
     this.pending += delta;
@@ -26,7 +22,6 @@ export class SpeechSentenceBuffer {
 
   reset(): void {
     this.pending = "";
-    this.emitted = false;
   }
 
   private drain(final: boolean): string[] {
@@ -36,20 +31,15 @@ export class SpeechSentenceBuffer {
       while (end >= 0 && hasUnclosedMarkdown(this.pending.slice(0, end))) {
         end = nextBoundary(this.pending, final, end);
       }
-      if (end < 0 && !this.emitted && this.firstWords > 0 && !hasUnclosedMarkdown(this.pending)) {
-        const words = [...this.pending.matchAll(/\S+\s+/gu)];
-        const last = words[this.firstWords - 1];
-        if (last) end = last.index! + last[0].length;
-      }
       if (end < 0) break;
       const raw = this.pending.slice(0, end);
       const clean = prepareTtsText(raw, this.language);
-      if (clean) { chunks.push(clean); this.emitted = true; }
+      if (clean) chunks.push(clean);
       this.pending = this.pending.slice(end).replace(/^[\s]+/u, "");
     }
     if (final && this.pending) {
       const clean = prepareTtsText(this.pending, this.language);
-      if (clean) { chunks.push(clean); this.emitted = true; }
+      if (clean) chunks.push(clean);
       this.pending = "";
     }
     return chunks;
@@ -66,10 +56,6 @@ function nextBoundary(text: string, final: boolean, start = 0): number {
       return i > 0 ? i : end;
     }
     if (!".!?؟۔;؛".includes(char)) continue;
-    // A tiny comma clause ("مرسی،" / "Thanks,") should share one Edge
-    // request with what follows, including when the comma ends a network delta.
-    if ((char === "," || char === "،") &&
-        (text.slice(0, i).match(/[\p{L}\p{N}]+(?:\u200C[\p{L}\p{N}]+)*/gu)?.length ?? 0) < 4) continue;
     if (char === "." && /\d/.test(text[i - 1] ?? "") && /\d/.test(text[i + 1] ?? "")) continue;
     if (char === "." && /(?:\b(?:mr|mrs|ms|dr|prof|sr|jr|e\.g|i\.e|vs))$/i.test(text.slice(0, i + 1)))
       continue;
