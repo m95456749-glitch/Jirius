@@ -84,6 +84,7 @@ class GoldenStableTests(unittest.TestCase):
         self.assertIn('zipalign" -P 16 -f -v 16', workflow)
         self.assertIn('apksigner" sign', workflow)
         self.assertIn('--v1-signing-enabled true --v2-signing-enabled true', workflow)
+        self.assertIn('--alignment-preserved', workflow)
         self.assertIn('keytool -printcert -jarfile "$NEX_APK"', workflow)
         self.assertIn('NEX-3.2.22-3020053-stable-arm64.apk', workflow)
         self.assertIn('gh release create "$tag"', workflow)

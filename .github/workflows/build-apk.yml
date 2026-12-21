@@ -303,6 +303,7 @@ jobs:
             --ks-pass pass:android --key-pass pass:android \
             --v1-signing-enabled true --v2-signing-enabled true \
             --v3-signing-enabled true --v4-signing-enabled false \
+            --alignment-preserved \
             --out "$signed" "$aligned"
           mv "$signed" "$NEX_APK"
           "$apksigner" verify --verbose "$NEX_APK"
