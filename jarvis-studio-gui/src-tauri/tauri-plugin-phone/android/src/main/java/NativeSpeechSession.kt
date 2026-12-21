@@ -56,6 +56,7 @@ internal class NativeSpeechSession(
     private var done = true
     private var timeout: Runnable? = null
     private var languageUnavailableRetryUsed = false
+    private var recognizerStartRetryUsed = false
     private var followUpMode = false
 
     fun state(requestId: String): JSObject = JSObject().apply {
@@ -92,6 +93,7 @@ internal class NativeSpeechSession(
         this.language = language
         followUpMode = followUp
         languageUnavailableRetryUsed = false
+        recognizerStartRetryUsed = false
         try {
             if (MicrophoneOwnership.isNativeLease(ownership)) {
                 check(MicrophoneOwnership.resumeNativeStt(ownership)) { "رزرو میکروفون مکالمه قابل بازیابی نیست." }
@@ -133,7 +135,7 @@ internal class NativeSpeechSession(
         val engine = SpeechRecognizer.createSpeechRecognizer(context)
         recognizer = engine
         engine.setRecognitionListener(object : RecognitionListener {
-            private fun current() = id == mine && !done
+            private fun current() = id == mine && !done && recognizer === engine
             override fun onReadyForSpeech(params: Bundle?) {
                 if (!current()) return
                 micReady = true
@@ -186,6 +188,10 @@ internal class NativeSpeechSession(
             override fun onEvent(eventType: Int, params: Bundle?) {}
             override fun onError(code: Int) {
                 if (!current()) return
+                if (NativeSpeechPolicy.shouldRetryRecognizerStart(code, recognizerStartRetryUsed)) {
+                    retryRecognizerStart(mine, pcm, code)
+                    return
+                }
                 handler.removeCallbacks(partialFinalizeRunnable)
                 speechEndGraceRunnable?.let(handler::removeCallbacks); speechEndGraceRunnable = null
                 postSpeechWatchdog?.let(handler::removeCallbacks); postSpeechWatchdog = null
@@ -194,6 +200,7 @@ internal class NativeSpeechSession(
                     SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "SPEECH_TIMEOUT"
                     SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "NETWORK"
                     SpeechRecognizer.ERROR_AUDIO -> "AUDIO"
+                    NativeSpeechPolicy.ERROR_RECOGNIZER_BUSY -> "RECOGNIZER_BUSY"
                     SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE -> "LANG_UNAVAILABLE"
                     SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "PERMISSION"
                     else -> "STT_ERROR"
@@ -242,7 +249,13 @@ internal class NativeSpeechSession(
         renewSessionTimeout(mine)
         if (pcm == null) scheduleSilenceTimer(mine)
         android.util.Log.i(TAG, "STT_LISTENING language=${NativeSpeechPolicy.locale(language)} mode=standard")
-        engine.startListening(intent)
+        try {
+            engine.startListening(intent)
+        } catch (error: RuntimeException) {
+            if (retryRecognizerStart(requestId, pcm, NativeSpeechPolicy.ERROR_AUDIO)) return
+            finish(error.message ?: "Android speech recognizer could not start.")
+            return
+        }
         if (pcm != null) {
             val output = pipe!![1]
             Thread({
@@ -250,6 +263,34 @@ internal class NativeSpeechSession(
                 catch (_: Exception) { /* cancellation closes the pipe */ }
             }, "nex-stt-pcm").start()
         }
+    }
+
+    /** Retry the OEM audio-busy race once without ending the conversation lease. */
+    private fun retryRecognizerStart(mine: String, pcm: ByteArray?, errorCode: Int): Boolean {
+        if (!NativeSpeechPolicy.shouldRetryRecognizerStart(errorCode, recognizerStartRetryUsed)) return false
+        recognizerStartRetryUsed = true
+        micReady = false
+        handler.removeCallbacks(partialFinalizeRunnable)
+        speechEndGraceRunnable?.let(handler::removeCallbacks); speechEndGraceRunnable = null
+        postSpeechWatchdog?.let(handler::removeCallbacks); postSpeechWatchdog = null
+        timeout?.let(handler::removeCallbacks); timeout = null
+        silenceTimer?.let(handler::removeCallbacks); silenceTimer = null
+        val old = recognizer
+        recognizer = null
+        try { old?.stopListening() } catch (_: Throwable) {}
+        try { old?.cancel() } catch (_: Throwable) {}
+        try { old?.destroy() } catch (_: Throwable) {}
+        pipe?.forEach { try { it.close() } catch (_: Exception) {} }; pipe = null
+        android.util.Log.w(TAG, "STT_AUDIO_HANDOFF_RETRY code=$errorCode delay=${NativeSpeechPolicy.RECOGNIZER_BUSY_RETRY_DELAY_MS}ms")
+        handler.postDelayed({
+            if (id != mine || done) return@postDelayed
+            try {
+                beginRecognizer(mine, pcm)
+            } catch (error: Throwable) {
+                finish(error.message ?: "Android speech recognizer could not restart.")
+            }
+        }, NativeSpeechPolicy.RECOGNIZER_BUSY_RETRY_DELAY_MS)
+        return true
     }
 
     private fun renewSessionTimeout(mine: String) {

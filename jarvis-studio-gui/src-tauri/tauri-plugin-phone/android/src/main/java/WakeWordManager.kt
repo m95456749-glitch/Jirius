@@ -247,11 +247,11 @@ class WakeWordManager(
                 }
                 if (wakeDetected && isActive) {
                     val completedWakeJob = currentCoroutineContext()[Job]
-                    android.util.Log.i(TAG, "wake mic fully released; queueing UI handoff after manager exit")
                     reaper.launch {
-                        if (withTimeoutOrNull(300L) { completedWakeJob?.join(); true } != true) {
-                            android.util.Log.e(TAG, "wake handoff barrier exceeded 300ms")
-                        }
+                        // Use a short first join, then wait without a false-success timeout.
+                        // Never announce the wake while the read coroutine owns AudioRecord.
+                        val exitedQuickly = withTimeoutOrNull(200L) { completedWakeJob?.join(); true } == true
+                        if (!exitedQuickly) completedWakeJob?.join()
                         withContext(Dispatchers.Main) { onDetected(1f) }
                     }
                 }
@@ -399,19 +399,21 @@ class WakeWordManager(
         j?.cancel()
         // Unblock READ_BLOCKING off the UI thread, then wait for the IO finally.
         reaper.launch {
+            // stop() unblocks AudioRecord.READ_BLOCKING; only the reader's finally block
+            // releases the hardware handle and clears recorder. Keep this off Main.
             try { recorder?.stop() } catch (_: RuntimeException) { }
-            if (withTimeoutOrNull(300L) { j?.cancelAndJoin(); true } != true) {
-                android.util.Log.e(TAG, "AudioRecord teardown barrier exceeded 300ms")
-            }
+            j?.cancelAndJoin()
         }
     }
 
     fun awaitReleased(completed: () -> Unit) {
         val j = job ?: retiring
         reaper.launch {
-            if (withTimeoutOrNull(300L) { j?.join(); true } != true) {
-                android.util.Log.e(TAG, "AudioRecord release wait exceeded 300ms")
-            }
+            // Give the blocking-read thread the requested short join window first. A
+            // timeout is not permission to hand off: wait for its finally block to
+            // release the driver before reporting readiness.
+            val exitedQuickly = withTimeoutOrNull(200L) { j?.join(); true } == true
+            if (!exitedQuickly) j?.join()
             withContext(Dispatchers.Main) { completed() }
         }
     }

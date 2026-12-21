@@ -8,6 +8,11 @@ internal object NativeSpeechPolicy {
     const val POST_SPEECH_WATCHDOG_MS = 9000L
     const val FOLLOW_UP_SILENCE_MS = 6000L
     const val FOLLOW_UP_WATCHDOG_MS = 8000L
+    const val RECOGNIZER_BUSY_RETRY_DELAY_MS = 250L
+    const val ERROR_AUDIO = 3
+    const val ERROR_RECOGNIZER_BUSY = 8
+    fun shouldRetryRecognizerStart(errorCode: Int, retryUsed: Boolean): Boolean =
+        !retryUsed && (errorCode == ERROR_AUDIO || errorCode == ERROR_RECOGNIZER_BUSY)
     fun locale(language: String) = if (language == "en") "en-US" else "fa-IR"
     fun validateId(id: String) { require(id.isNotBlank() && id.length <= 100) }
     fun validatePcm(pcm: ByteArray, sdk: Int) {

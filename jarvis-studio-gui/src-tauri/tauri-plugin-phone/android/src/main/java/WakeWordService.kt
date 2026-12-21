@@ -314,8 +314,6 @@ class WakeWordService : Service() {
         val watchdog = Runnable {
             if (generation != conversationWatchdogGeneration || instance !== this ||
                 (!captureActive && !MicrophoneOwnership.dormant())) return@Runnable
-            android.util.Log.w(TAG, "conversation lease watchdog expired after STT; forcing native wake recovery")
-            WakeDiagnostics.watchdog(applicationContext)
             captureActive = false
             handoffPending = false
             captureRevision++
@@ -403,13 +401,12 @@ class WakeWordService : Service() {
                 manager = null
                 if (old != null) {
                     old.release()
-                    if (!old.awaitReleasedBounded(300L)) {
-                        android.util.Log.e(TAG, "[NEX: REARM_EX: TimeoutException] AR_TEARDOWN exceeded 300ms; continuing without blocking Main")
-                    }
+                    // Bounded observation only: the lease stays busy until AudioRecord's
+                    // reader-finally releases it, so the acquisition below cannot collide.
+                    old.awaitReleasedBounded(200L)
                 }
                 if (generation != rearmGeneration || isStoppedByUser || instance !== this@WakeWordService) return@launch
                 if (MicrophoneOwnership.busy()) {
-                    android.util.Log.w(TAG, "re-arm deferred: previous microphone lease still retiring")
                     delay(100L)
                     if (generation == rearmGeneration) recycleHandler.post { scheduleSpeechRearm() }
                     return@launch
