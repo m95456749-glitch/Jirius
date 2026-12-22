@@ -701,10 +701,14 @@ export const webSpeechTTS: TextToSpeech = {
             return;
           } catch (error) {
             if (mine !== generation || (error instanceof DOMException && error.name === "AbortError")) return;
+            const detail = error instanceof Error ? error.message : String(error);
+            // Do not silently route Persian into Android's often-missing/fa-less TTS.
+            // Surface the real native Edge failure so the caller can recover/report it.
+            throw new Error(`Edge TTS connection or playback failed: ${detail}`, { cause: error });
           }
         }
-        // Missing consent, network failure, or Edge service outage falls through to
-        // local Android speech rather than aborting the wake conversation.
+        // No Edge consent means this route was not attempted; a consented Edge failure
+        // above is reported instead of being hidden by Android's built-in voice.
       }
 
       if (options?.engine === "gemini" && options.apiKey?.trim() && !needsNativeScriptRouting) {

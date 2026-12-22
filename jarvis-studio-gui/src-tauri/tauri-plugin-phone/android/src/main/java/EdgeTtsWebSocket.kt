@@ -131,6 +131,8 @@ internal class EdgeTtsWebSocket {
         private const val USER_AGENT =
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
                 "(KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36 Edg/143.0.0.0"
+        // Network deadlines are deliberately much longer than AudioTrack cleanup's
+        // 500 ms bound: VPN/4G TLS + WebSocket negotiation can take several seconds.
         private const val CONNECT_TIMEOUT_MS = 15_000
         private const val HANDSHAKE_TIMEOUT_MS = 15_000
         private const val RECEIVE_TIMEOUT_MS = 90_000

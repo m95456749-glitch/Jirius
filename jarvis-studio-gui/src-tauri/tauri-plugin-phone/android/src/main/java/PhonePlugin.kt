@@ -848,7 +848,7 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
         }
     }
 
-    /** Run blocking joins off-main; native completion is not reported until both workers exit. */
+    /** Bound AudioTrack cleanup off-main; Edge network lifetime is governed by socket timeouts/cancel. */
     private fun reapSpeechWorkers(
         player: PcmSpeechPlayer?,
         edgeWorker: Thread?,
@@ -863,38 +863,23 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
             return
         }
         Thread({
-            val deadline = System.nanoTime() + 500_000_000L
             var interrupted = false
             try {
-                val playerWaitMs = ((deadline - System.nanoTime()).coerceAtLeast(0L) / 1_000_000L)
-                    .coerceAtMost(250L)
-                if (playerWaitMs > 0L) player?.awaitStopped(playerWaitMs)
-                val workerWaitMs = ((deadline - System.nanoTime()).coerceAtLeast(0L) / 1_000_000L)
-                    .coerceAtMost(250L)
-                if (workerWaitMs > 0L && edgeWorker != null && edgeWorker !== Thread.currentThread())
-                    edgeWorker.join(workerWaitMs)
+                // Player teardown is bounded; never apply this short UI/audio cleanup
+                // deadline to Edge's network worker (connect/handshake can take 15 s).
+                player?.awaitStopped(500L)
             } catch (failure: InterruptedException) {
                 interrupted = true
                 android.util.Log.w("PhonePlugin", "speech cleanup reaper interrupted; continuing bounded cleanup")
             } catch (failure: Throwable) {
                 android.util.Log.e("PhonePlugin", "speech cleanup reaper failed; continuing cleanup", failure)
             } finally {
-                // A timed-out writer must not retain a track/socket or block wake recovery.
                 try { player?.stop() } catch (_: Throwable) { }
-                if (edgeWorker?.isAlive == true) {
-                    try { edgeWorker.interrupt() } catch (_: Throwable) { }
-                    synchronized(edgeTtsLock) {
-                        if (activeEdgeTtsClient != null && edgeTtsThread === edgeWorker) {
-                            try { activeEdgeTtsClient?.cancel() } catch (_: Throwable) { }
-                        }
-                    }
+                // Cancellation is explicit in cancelEdgeTts(); a reaper timeout must
+                // never interrupt/cancel a healthy Edge handshake or synthesis request.
+                if (edgeWorker?.isAlive != true) synchronized(edgeTtsLock) {
+                    if (edgeTtsThread === edgeWorker) edgeTtsThread = null
                 }
-                if (edgeWorker?.isAlive != true) {
-                    synchronized(edgeTtsLock) {
-                        if (edgeTtsThread === edgeWorker) edgeTtsThread = null
-                    }
-                }
-                // Do not let a failed/timed-out worker suppress the state transition.
                 try { activity.runOnUiThread { onMain() } }
                 catch (failure: Throwable) {
                     android.util.Log.e("PhonePlugin", "could not post speech completion to main thread", failure)
@@ -1377,8 +1362,10 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
             if (decodedBytes == 0) throw IllegalStateException("Edge TTS returned no playable audio.")
             if (!player.finish()) throw IllegalStateException("Android PCM playback stopped before Edge TTS finished.")
         } catch (error: Throwable) {
+            android.util.Log.e("PhonePlugin", "Edge TTS synthesis failed (generation=$generation)", error)
             if (generation == speakGeneration && !voicePluginDestroyed && edgeTtsConsentGranted) {
-                val detail = error.message?.takeIf { it.isNotBlank() } ?: "The online speech service did not return playable audio."
+                val detail = error.message?.takeIf { it.isNotBlank() }
+                    ?: "${error.javaClass.simpleName}: online speech returned no playable audio."
                 activity.runOnUiThread {
                     if (generation == speakGeneration && !voicePluginDestroyed && edgeTtsConsentGranted)
                         failSpeech("Edge TTS failed: $detail")
@@ -1387,6 +1374,9 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
         } finally {
             session.close()
             if (edgeTtsSpeechQueue === input) edgeTtsSpeechQueue = null
+            synchronized(edgeTtsLock) {
+                if (edgeTtsThread === Thread.currentThread()) edgeTtsThread = null
+            }
         }
     }
 

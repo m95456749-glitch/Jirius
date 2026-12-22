@@ -393,7 +393,7 @@ describe("native speech command ordering", () => {
     expect(native.invoke).not.toHaveBeenCalledWith("plugin:phone|begin_pcm_speech", expect.anything());
   });
 
-  it("falls back locally when the consented Edge service reports an error", async () => {
+  it("surfaces the native Edge failure without falling back to unavailable Android Persian TTS", async () => {
     edge.consent = true;
     let polls = 0;
     native.invoke.mockImplementation(async (name: string) => {
@@ -404,11 +404,10 @@ describe("native speech command ordering", () => {
     const speech = webSpeechTTS.speak("سلام", { engine: "edge", language: "fa" });
     await flush();
     await vi.advanceTimersByTimeAsync(300);
-    await speech;
+    await expect(speech).rejects.toThrow("Edge TTS connection or playback failed: Edge TTS failed: offline");
     const speakCalls = native.invoke.mock.calls.filter(([name]) => name === "plugin:phone|speak");
-    expect(speakCalls).toHaveLength(2);
+    expect(speakCalls).toHaveLength(1);
     expect(speakCalls[0]?.[1]).toEqual({ text: "سلام", language: "fa", engine: "edge" });
-    expect(speakCalls[1]?.[1]).toEqual({ text: "سلام", language: "fa" });
   });
 
   it("routes STOP to the native Edge worker while synthesis or playback is active", async () => {

@@ -52,7 +52,7 @@ class GoldenStableTests(unittest.TestCase):
 
     def test_exact_release_designation_and_order(self):
         config = json.loads((ROOT / 'jarvis-studio-gui/src-tauri/tauri.conf.json').read_text())
-        self.assertEqual((config['version'], config['bundle']['android']['versionCode']), ('3.2.28', 3020059))
+        self.assertEqual((config['version'], config['bundle']['android']['versionCode']), ('3.2.29', 3020060))
         workflow = (ROOT / '.github/workflows/build-apk.yml').read_text()
         self.assertIn("bash ./gradlew :tauri-plugin-phone:testDebugUnitTest", workflow)
         self.assertIn("Tauri invokes Gradle assembleRelease", workflow)
@@ -86,8 +86,22 @@ class GoldenStableTests(unittest.TestCase):
         self.assertIn('--v1-signing-enabled true --v2-signing-enabled true', workflow)
         self.assertIn('--alignment-preserved', workflow)
         self.assertIn('keytool -printcert -jarfile "$NEX_APK"', workflow)
-        self.assertIn('NEX-3.2.28-3020059-stable-arm64.apk', workflow)
+        self.assertIn('NEX-3.2.29-3020060-stable-arm64.apk', workflow)
         self.assertIn('gh release create "$tag"', workflow)
+
+    def test_edge_network_deadline_is_independent_of_bounded_player_cleanup(self):
+        phone = (ROOT / 'jarvis-studio-gui/src-tauri/tauri-plugin-phone/android/src/main/java/PhonePlugin.kt').read_text()
+        edge = (ROOT / 'jarvis-studio-gui/src-tauri/tauri-plugin-phone/android/src/main/java/EdgeTtsWebSocket.kt').read_text()
+        webspeech = (ROOT / 'jarvis-studio-gui/src/brain/platform/webspeech.ts').read_text()
+        reaper = phone[phone.index('private fun reapSpeechWorkers'):phone.index('private fun failSpeech')]
+        self.assertIn('player?.awaitStopped(500L)', reaper)
+        self.assertNotIn('edgeWorker.interrupt()', reaper)
+        self.assertNotIn('activeEdgeTtsClient?.cancel()', reaper)
+        self.assertIn('CONNECT_TIMEOUT_MS = 15_000', edge)
+        self.assertIn('HANDSHAKE_TIMEOUT_MS = 15_000', edge)
+        self.assertIn('RECEIVE_TIMEOUT_MS = 90_000', edge)
+        self.assertIn('android.util.Log.e("PhonePlugin", "Edge TTS synthesis failed', phone)
+        self.assertIn('Edge TTS connection or playback failed:', webspeech)
 
     def test_strict_api34_build_and_native_extraction(self):
         import xml.etree.ElementTree as ET
