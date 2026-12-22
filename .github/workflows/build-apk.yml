@@ -378,7 +378,7 @@ jobs:
           aapt2="$ANDROID_HOME/build-tools/35.0.0/aapt2"
           test -x "$aapt2" || { echo "::error::aapt2 is missing: $aapt2"; exit 1; }
           "$aapt2" dump badging "$NEX_APK" | tee aapt2-badging.txt
-          grep -E "^package: name='com\\.arvo\\.app' versionCode='3020059' versionName='3\\.2\\.27'([[:space:]]|$)" aapt2-badging.txt || { echo "::error::APK badging does not match expected package/version"; exit 1; }
+          grep -E "^package: name='com\\.arvo\\.app' versionCode='3020059' versionName='3\\.2\\.28'([[:space:]]|$)" aapt2-badging.txt || { echo "::error::APK badging does not match expected package/version"; exit 1; }
           # API compatibility is enforced by verify_android_manifest.py against
           # apkanalyzer's decoded merged manifest above; retain aapt2 output as an
           # independent human-readable package/SDK diagnostic.
