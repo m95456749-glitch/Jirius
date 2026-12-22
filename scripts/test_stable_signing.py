@@ -95,15 +95,11 @@ class StableSigningTest(unittest.TestCase):
                 with self.subTest(missing=missing, value=value), self.assertRaisesRegex(ValueError, missing):
                     self.run_verifier(cert + lines)
 
-    def test_android_version_bump_and_generated_gradle_sync_are_consistent(self):
+    def test_android_version_bump_and_gradle_fallback_are_consistent(self):
         config = json.loads((module.ROOT / 'jarvis-studio-gui/src-tauri/tauri.conf.json').read_text())
         self.assertEqual(config['version'], '3.2.33')
         self.assertEqual(config['bundle']['android']['versionCode'], 3020064)
-        # Generated Android sources are intentionally frozen; CI synchronizes their version guard.
-        workflow = (module.ROOT / '.github/workflows/build-apk.yml').read_text()
-        self.assertIn("version_code = int(config['bundle']['android']['versionCode'])", workflow)
-        self.assertIn('Synchronized generated Gradle guard', workflow)
-
-
-if __name__ == '__main__':
-    unittest.main()
+        gradle = (module.ROOT / 'jarvis-studio-gui/src-tauri/gen/android/app/build.gradle.kts').read_text()
+        self.assertIn('getProperty("tauri.android.versionCode", "3020064")', gradle)
+        self.assertIn('getProperty("tauri.android.versionName", "3.2.33")', gradle)
+        self.assertIn('require(versionCode == 3020064 && versionName == "3.2.33")', gradle)

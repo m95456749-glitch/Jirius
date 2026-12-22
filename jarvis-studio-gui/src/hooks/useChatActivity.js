@@ -5,28 +5,12 @@ import { receiptOf } from "../brain/artifacts";
 import { screenshotArtifacts } from "../brain/remote/pc";
 import { finishChatToolReply, updateChatToolActivity } from "./chatToolActivity";
 export function publicChatError(error) {
-  const value = error && typeof error === "object" ? error : { message: String(error ?? "Unknown error") };
-  const message = String(value.message ?? value.error ?? error ?? "Unknown error");
-  const name = String(value.name ?? "Error");
-  const cause = value.lastError ?? value.cause;
-  const nested = cause && typeof cause === "object" ? cause : null;
-  const responseStatus = value.status ?? value.statusCode ?? nested?.status ?? nested?.statusCode;
-  const status = Number.isFinite(Number(responseStatus)) && Number(responseStatus) > 0
-    ? `, HTTP ${Number(responseStatus)}`
-    : "";
-  const detailValue = value.detail ?? nested?.detail;
-  const causeMessage = nested?.message ? `\nCaused by: ${String(nested.message)}` : "";
-  const detail = detailValue && String(detailValue) !== message
-    ? `\nDetail: ${String(detailValue)}`
-    : "";
-  const stack = typeof value.stack === "string"
-    ? `\nStack: ${value.stack.split("\n").slice(0, 5).join("\n")}`
-    : "";
-  // Keep the original exception (including provider response/cause and stack) in
-  // WebView devtools; return actionable details in the visible chat instead of
-  // collapsing every unrelated failure into one generic sentence.
-  console.error("[NEX chat request failed]", error);
-  return `Request failed (${name}${status}): ${message}${causeMessage}${detail}${stack}`;
+  const message = String(error?.message || "");
+  if (message.startsWith("Task state changed"))
+    return "Task state changed. Check its outcomes again before continuing.";
+  if (message.startsWith("Set up an AI provider"))
+    return "Set up an AI provider before continuing.";
+  return "The request ended without a confirmed result. Check its saved activity before retrying.";
 }
 
 const CARD_TOOLS = new Set(["make_artifact", "edit_artifact"]);

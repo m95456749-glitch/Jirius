@@ -177,11 +177,6 @@ export async function stopTtsForCapture(): Promise<boolean> {
   }
 }
 
-/** Idempotently stop speech and release native audio ownership after playback errors. */
-export async function stopAndReleaseSpeech(): Promise<void> {
-  if (!(await stopTtsForCapture())) throw new Error("Could not stop and release speech playback.");
-}
-
 const PCM_BATCH_BYTES = 12_000; // 250 ms of 24 kHz mono signed 16-bit PCM.
 
 function checkedResponse(response: unknown, fallback: string): void {

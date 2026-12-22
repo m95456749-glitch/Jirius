@@ -16,9 +16,6 @@ use std::sync::Mutex;
 
 use tauri::{Manager, State};
 
-pub mod memory;
-pub mod persona;
-
 // Desktop-only: spawning the Python backend process needs Command/Stdio + PathBuf,
 // and the tray/menu + the event emitter for the global-shortcut push-to-talk.
 #[cfg(desktop)]
@@ -285,12 +282,6 @@ pub fn run() {
             #[cfg(not(desktop))]
             let _ = app;
 
-            let memory_manager = memory::MemoryManager::new(app.path().app_data_dir().ok());
-            if !memory_manager.is_available() {
-                eprintln!("warning: local memory unavailable; persona prompts use the embedded baseline");
-            }
-            app.manage(memory_manager);
-
             app.manage(BackendState {
                 token,
                 child: Mutex::new(child),
@@ -377,13 +368,7 @@ pub fn run() {
 
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![
-            get_ws_token,
-            persona::commands::get_persona_config,
-            persona::commands::get_enriched_system_prompt,
-            memory::commands::store_user_fact,
-            memory::commands::save_session_summary
-        ])
+        .invoke_handler(tauri::generate_handler![get_ws_token])
         .on_window_event(|window, event| {
             // "Hide to tray on close" is desktop-only. On Android the single Activity
             // owns its own lifecycle, so we let the platform handle the window event.

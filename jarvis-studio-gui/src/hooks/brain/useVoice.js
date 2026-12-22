@@ -157,10 +157,7 @@ export function useVoice({
         if (generation !== listenGenerationRef.current) return false;
         // Await actual native AudioRecord release for EVERY foreground capture.
         await setVoiceCaptureLease(true);
-        if (generation !== listenGenerationRef.current) {
-          await setVoiceCaptureLease(false).catch(() => {});
-          return false;
-        }
+        if (generation !== listenGenerationRef.current) return false;
         micRef.current?.cancel();
         micRef.current = provider === "android"
           ? new NativeMicRecorder(stored.language, (partial) => {
@@ -999,16 +996,13 @@ export function useVoice({
             // its delivery/event loop cannot delay or prevent microphone startup.
             onNativeWake: async (native) => {
               const nativeText = typeof native?.text === "string" ? native.text.trim() : "";
-              // A dispatched voice turn owns the foreground session through model work
-              // and TTS. Later native silence/NO_MATCH callbacks must not reset capture
-              // flags or stopContinuousVoice (which aborts that turn's AbortController).
-              if (native?.done === true && (voiceTurnRef.current || busyRef.current)) return true;
+              const completedWithText = native?.done === true && nativeText.length > 0;
               // The completed Android recognizer owns the last microphone session. Clear
               // stale JS flags before dispatch so neither push nor polling loses its final.
-              if (native?.done === true) {
-                // Native STT owns this wake session even when it ends without text.
-                // Clear stale flags before either delivering the transcript or reopening
-                // the foreground recorder; otherwise the ordinary busy guard can strand it.
+              if (completedWithText) {
+                // The native wake STT result is the active turn's authoritative input.
+                // Clear stale capture/turn flags before sendHeard -> sendMessage, whose
+                // ordinary busy guard would otherwise silently discard this transcript.
                 busyRef.current = false;
                 listeningRef.current = false;
                 listenStartingRef.current = false;
@@ -1043,55 +1037,10 @@ export function useVoice({
                   if (seq > 0) processedWakeSeqRef.current.delete(seq);
                 }
               }
-              const fallbackToForegroundMic = async (reason) => {
-                const foreground = typeof document !== "undefined" && document.visibilityState === "visible";
-                const benignSilence = /(?:\bNO_MATCH\b|\bSPEECH_TIMEOUT\b)/i.test(String(reason || "")) ||
-                  /\b(?:code\s*)?7\b/.test(String(reason || ""));
-                if (reason && !benignSilence) pushWarning(`Native STT: ${reason}`);
-                if (!foreground) return true; // Hidden WebViews must not open a foreground recorder.
-                // The wake recognizer has ended. Re-enter the ordinary foreground capture
-                // path once; it releases the conversation lease before opening its recorder.
-                continuousRef.current = true;
-                bargeAvailableRef.current = true;
-                setContinuousVoice(true);
-                setLiveTranscript("");
-                setStatus("listening");
-                try {
-                  if (await wakeHandlersRef.current?.startFollowUpListening?.()) return true;
-                } catch (error) {
-                  pushWarning(`Native STT fallback failed: ${error?.message || error}`);
-                }
-                continuousRef.current = false;
-                setContinuousVoice(false);
-                setStatus("idle");
-                return true;
-              };
-              if (native.error && !recognized)
-                return await fallbackToForegroundMic(String(native.error));
-              if (!recognized || isNoiseTranscript(recognized))
-                return await fallbackToForegroundMic("No speech result; reopening the microphone once.");
-              // Shared local fast-exit gate: do not route sleep/farewell commands through
-              // deliverWakeCommand or any provider. The native recognizer was cancelled
-              // above; keep always-on wake-word mode armed and release foreground capture.
-              if (isFastExitCommand(recognized)) {
-                continuousRef.current = false;
-                setContinuousVoice(false);
-                voiceTurnRef.current = false;
-                busyRef.current = false;
-                void setVoiceCaptureLease(false).catch(() => {});
-                setLiveTranscript("");
-                setStatus("idle");
-                return true;
-              }
+              if (native.error && !recognized) throw new Error(native.error);
+              if (!recognized || isNoiseTranscript(recognized)) return true;
               setStatus("thinking");
-              try {
-                await deliverWakeRef.current?.(recognized, { heardAt: Date.now(), transcribedAt: Date.now() });
-              } catch (error) {
-                // Event and polling deliveries are observer-driven; never leave a rejected
-                // callback unhandled or let a failed reply permanently end the voice loop.
-                pushWarning(`Wake turn failed: ${error?.message || error}`);
-                await fallbackToForegroundMic();
-              }
+              await deliverWakeRef.current?.(recognized, { heardAt: Date.now(), transcribedAt: Date.now() });
               return true;
             },
             vertexSaJson: saJson,

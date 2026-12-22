@@ -27,17 +27,11 @@ describe("speech sentence buffer", () => {
       expect(buffer.finish()).toEqual([]);
     }
   });
-  it("streams a comma clause only after four words", () => {
+  it("keeps every comma clause in one request", () => {
     const buffer = new SpeechSentenceBuffer("fa");
-    expect(buffer.push("این یک مثال است، ")).toEqual(["این یک مثال است،"]);
-    expect(buffer.push("این هم ادامه دارد، ")).toEqual(["این هم ادامه دارد،"]);
-    expect(buffer.finish()).toEqual([]);
-  });
-
-  it("keeps short comma clauses buffered until a sentence boundary", () => {
-    const buffer = new SpeechSentenceBuffer("fa");
+    expect(buffer.push("این یک مثال است، ")).toEqual([]);
     expect(buffer.push("خب، ")).toEqual([]);
-    expect(buffer.push("این خوبه؟")).toEqual(["خب، این خوبه؟"]);
+    expect(buffer.finish()).toEqual(["این یک مثال است، خب،"]);
   });
 
   it("holds unfinished prose and drains the last sentence", () => {

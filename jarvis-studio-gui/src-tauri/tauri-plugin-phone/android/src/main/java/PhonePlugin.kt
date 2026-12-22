@@ -709,7 +709,6 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
     // Persist until the next speak request so the JS poll cannot miss a fast failure.
     @Volatile
     private var speechError: String? = null
-    private var edgeFallbackPending = false
 
     // ── Paired Persian and English engines ─────────────────────────────────────────────
     // The bundled Persian neural engine is optional and loaded by reflection. Persian runs
@@ -884,7 +883,6 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
 
     private fun failSpeech(message: String) {
         speechError = message
-        edgeFallbackPending = message.startsWith("Edge TTS failed:")
         cancelSpeech()
     }
 
@@ -963,7 +961,6 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
     }
 
     private fun startSpeech(text: String) {
-        edgeFallbackPending = false
         val generation = ++speakGeneration
         stopCurrentSpeech()
         pcmSpeechPlayer?.stop()
@@ -1068,7 +1065,7 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
                 pcmSpeechPlayer = null
                 pcmSpeechEngine = null
             }
-            if (generation == speakGeneration && !edgeFallbackPending) WakeWordService.resumeAfterSpeech()
+            if (generation == speakGeneration) WakeWordService.resumeAfterSpeech()
             afterWorkersClosed?.invoke()
         }
     }
@@ -1224,7 +1221,7 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
                     speaking = false
                     if (error != null) speechError = error
                     speechAudioSession?.end()
-                    if (!edgeFallbackPending) WakeWordService.resumeAfterSpeech()
+                    WakeWordService.resumeAfterSpeech()
                     try { conversational.onSpeakingFinished(android.os.SystemClock.elapsedRealtime()) } catch (_: Throwable) { }
                 }
             }

@@ -3,8 +3,7 @@ import { act, create } from "react-test-renderer";
 import { expect, it, vi } from "vitest";
 import { useChatTurns } from "./useChatTurns";
 const tts = vi.hoisted(() => ({ beginStream: vi.fn(), speak: vi.fn() }));
-const stopAndRelease = vi.hoisted(() => vi.fn(async () => {}));
-vi.mock("../../brain/platform/webspeech", () => ({ webSpeechTTS: tts, stopAndReleaseSpeech: stopAndRelease, prewarmEdgeSpeech: vi.fn() }));
+vi.mock("../../brain/platform/webspeech", () => ({ webSpeechTTS: tts, prewarmEdgeSpeech: vi.fn() }));
 vi.mock("../../brain/workflow", () => ({ WorkflowJournal: class { list() { return []; } } }));
 vi.mock("../../brain/turnTiming", () => ({ timingLine: () => "timing" }));
 vi.mock("../useChatActivity", () => ({ publicChatError: () => "Error" }));
@@ -96,35 +95,5 @@ it("releases busy/playback state if beginning the chat fails", async () => {
   expect(props.turnAbortRef.current).toBeNull();
   expect(props.setStatus).toHaveBeenLastCalledWith("idle");
   expect(props.brainRef.current.ask).not.toHaveBeenCalled();
-  await act(async () => tree.unmount());
-});
-
-it.each(["typed", "voice"])("keeps the %s turn alive when TTS playback fails", async (mode) => {
-  const generated = deferred();
-  let request, api;
-  const ref = current => ({ current });
-  const props = {
-    brainRef: ref({ ask: vi.fn((...args) => { request = args[4]; return generated.promise; }) }),
-    busyRef: ref(false), userInteractedRef: ref(false), mutedRef: ref(false),
-    voiceMarksRef: ref(mode === "voice" ? { heardAt: 1, transcribedAt: 2 } : null),
-    phoneTaskStopRef: ref(false), turnAbortRef: ref(null), storedRef: ref({ tts: "edge", language: "fa", ttsVoice: "fa-IR-DilaraNeural" }),
-    pcRef: ref(null), pcCommandRef: ref(null), setStatus: vi.fn(), pushWarning: vi.fn(), sendConfig: vi.fn(),
-    beginChat: async () => ({ request: {}, showReply: vi.fn(), finish: async () => {} }),
-  };
-  tts.beginStream.mockResolvedValue(null);
-  tts.speak.mockRejectedValueOnce(new Error("Edge connection reset"));
-  stopAndRelease.mockClear();
-  function Harness() { api = useChatTurns(props); return null; }
-  let tree, work;
-  await act(async () => { tree = create(createElement(Harness)); });
-  await act(async () => { work = api.sendMessage("سلام"); await Promise.resolve(); });
-  await act(async () => { request.onReplyApproved("جواب کوتاه"); generated.resolve("جواب کوتاه"); });
-  await act(async () => { await work; });
-  expect(tts.speak).toHaveBeenCalled();
-  expect(stopAndRelease).toHaveBeenCalled();
-  expect(props.pushWarning).toHaveBeenCalledWith(expect.stringContaining("Speech playback failed"));
-  expect(props.busyRef.current).toBe(false);
-  expect(props.turnAbortRef.current).toBeNull();
-  expect(props.setStatus).toHaveBeenLastCalledWith("idle");
   await act(async () => tree.unmount());
 });

@@ -80,11 +80,9 @@ describe("isFastExitCommand", () => {
   it.each(["خاموش شو", "بسته شو", "برو بخواب", "بخواب", "دیگه باهات کاری ندارم", "کاری ندارم", "خداحافظ", "خدافظ", "فعلاً کافیه", "فعلا کافیه", "تمومه", "ساکت شو", "خروج"])("matches %s", (phrase) => {
     expect(isFastExitCommand(phrase)).toBe(true);
   });
-  it("matches requested local exit phrases", () => {
+  it("matches punctuation but not incidental mentions", () => {
     expect(isFastExitCommand("خداحافظ! ")).toBe(true);
-    expect(isFastExitCommand("ساکت باش" )).toBe(true);
-    expect(isFastExitCommand("قطع کن" )).toBe(true);
-    expect(isFastExitCommand("لطفاً دربارهٔ هواشناسی بگو")).toBe(false);
+    expect(isFastExitCommand("لطفاً بگو خاموش شو یعنی چی")).toBe(false);
   });
 });
 

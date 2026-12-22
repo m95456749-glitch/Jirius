@@ -55,12 +55,6 @@ function nextBoundary(text: string, final: boolean, start = 0): number {
       while (end < text.length && (text[end] === "\n" || text[end] === "\r")) end++;
       return i > 0 ? i : end;
     }
-    if (char === "," || char === "،") {
-      const end = i + 1;
-      const words = text.slice(0, i).trim().split(/\s+/u).filter(Boolean).length;
-      if (words >= 4 && (end === text.length || /\s/u.test(text[end]!))) return end;
-      continue;
-    }
     if (!".!?؟۔;؛".includes(char)) continue;
     if (char === "." && /\d/.test(text[i - 1] ?? "") && /\d/.test(text[i + 1] ?? "")) continue;
     if (char === "." && /(?:\b(?:mr|mrs|ms|dr|prof|sr|jr|e\.g|i\.e|vs))$/i.test(text.slice(0, i + 1)))

@@ -400,10 +400,6 @@ export async function chatOverLadder(
     if (!isRetryable(err)) throw err;
     if (benchRoute(route, err)) skipModels.add(route.model);
     const status = err instanceof ProviderError ? err.status : 0;
-    // Authorization/payment failures apply to this model across sibling keys.
-    // Bench the route, then move on immediately instead of replaying the same
-    // rejected model with another key or waiting for a later pass.
-    if (status === 401 || status === 402 || status === 403) skipModels.add(route.model);
     if (status === 0 || status >= 500) downThisPass.add(route.model);
   }
 

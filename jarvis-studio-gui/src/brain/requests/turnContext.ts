@@ -13,7 +13,6 @@
  * `lateSystem`), so for them the text is what it always was.
  */
 
-import { invoke } from "@tauri-apps/api/core";
 import type { BrainConfig } from "../config";
 import type { ChatMessage, ToolDeclaration } from "../types";
 import { groupsFor, recentToolGroups, toolPalette, turnPalette, toSpec } from "../tools/registry";
@@ -24,7 +23,6 @@ import { isCompatProvider } from "../providers/openaiCompat";
 import { taskGuidanceFor } from "../taskGuidance";
 import { skillPromptFor } from "../skillStore";
 import { conversationObjective, withToolTrace } from "../conversation";
-import { emotionalMomentum } from "../conversation/emotionalMomentum";
 import { fileNote } from "../attachments";
 import type { ChatRequestContext } from "../index";
 import { buildSystemPrompt, userContext } from "./systemPrompt";
@@ -94,9 +92,6 @@ export async function buildTurnRequest(
 ): Promise<TurnRequest> {
   const { memory, platform } = ctx;
   const file = request?.file;
-  // Load the Rust-embedded persona and fast local memory alongside other turn setup.
-  // If this is a browser build, or local memory is unavailable, retain the existing prompt.
-  const enrichedPersonaP = invoke<string>("get_enriched_system_prompt").catch(() => "");
   // With a Vertex key, recall is an embedding round trip: start it now, alongside the
   // tool-availability and history reads, not after them.
   const factsP = scope
@@ -124,7 +119,6 @@ export async function buildTurnRequest(
         request ? [request.userId, request.replyId] : undefined,
       )
     : [];
-  const mood = emotionalMomentum.observeUser(text);
   const objective = conversationObjective([...history, { role: "user", content: text }]);
   const streamWithoutTools =
     Boolean(request?.onReplyDelta) &&
@@ -137,12 +131,10 @@ export async function buildTurnRequest(
         new Set([...groupsFor(objective), ...recentToolGroups(history), ...(scope?.groups ?? [])]),
       );
   const facts = await factsP;
-  const enrichedPersona = await enrichedPersonaP;
   const requestNote = (
     (facts.length ? `\n\n${userContext(facts)}` : "") +
     (request?.spoken && !config.conversationMode ? SPOKEN_REQUEST : "") +
     (request?.companionNote ? `\n\n${request.companionNote}` : "") +
-    `\n\nACTIVE CONVERSATIONAL MOOD: ${mood}. Preserve this warm continuity across turns; immediately suppress playful reactions and laughter if the user's topic is serious or somber.` +
     (objective !== text
       ? `\n\nPENDING SETUP REQUEST\n${JSON.stringify({ objective, follow_up: text })}\nCheck this original objective against new tool evidence; the acknowledgment alone proves no phone action.`
       : "") +
@@ -162,7 +154,6 @@ export async function buildTurnRequest(
       role: "system",
       content:
         buildSystemPrompt(config, [], deps.remote != null, deps.tv != null, !!scope) +
-        (enrichedPersona ? `\n\nNEX EMBEDDED PERSONA AND MEMORY\n${enrichedPersona}` : "") +
         (history.length ? CONVERSATION_CONTEXT : ""),
     },
     ...withToolTrace(history, tools),

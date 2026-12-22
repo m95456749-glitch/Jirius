@@ -112,14 +112,12 @@ export async function dispatch(spec: ActionSpec, deps: DispatchDeps): Promise<To
     }
     return result;
   } catch (error) {
-    const detail = String((error as { message?: unknown } | null)?.message ?? error ?? "Unknown error");
-    console.error(`[NEX tool dispatch failed] tool=${activity.tool} type=${spec.type}`, error);
     emitToolActivity(
       deps.onToolActivity,
       activity,
       ran && hasSideEffect(spec) ? "unconfirmed" : ran ? "failed" : "not_run",
       {
-        summary: `${ran && hasSideEffect(spec) ? "Outcome unconfirmed" : "Execution failed"} for ${activity.tool}: ${detail}`,
+        summary: "Execution ended without a confirmed result.",
         elapsedMs: Math.max(0, Date.now() - started),
       },
     );

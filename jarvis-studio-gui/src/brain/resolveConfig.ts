@@ -7,7 +7,7 @@
 import type { BrainConfig } from "./config";
 import { modelClassFor } from "./modelPolicy";
 
-export const GROQ_DEFAULT = "llama-3.3-70b-versatile";
+export const GROQ_DEFAULT = "openai/gpt-oss-120b";
 // Confirmed live on this account 2026-09-22 (Settings model discovery). Google
 // retires ids on a schedule: 2.0-flash and 2.0-flash-lite both 404'd that day with
 // "no longer available. Please update your code to use models/gemini-3.6-flash".

@@ -18,7 +18,7 @@ function memKV(): KV {
 function cfg(overrides: Partial<BrainConfig> = {}): BrainConfig {
   return {
     tier: "groq",
-    model: "llama-3.3-70b-versatile",
+    model: "openai/gpt-oss-120b",
     autoModel: true,
     keys: { groq: ["test-key"] },
     autoSwitchModels: false,
@@ -30,13 +30,13 @@ describe("Auto model routes", () => {
   it("uses the dumb Groq route only for simple turns", () => {
     expect(routesFor(cfg(), "dumb")[0]).toMatchObject({
       provider: "groq",
-      model: "llama-3.1-8b-instant",
+      model: "openai/gpt-oss-20b",
     });
   });
 
   it("uses the strongest available Groq route for smart and very-smart turns", () => {
-    expect(routesFor(cfg(), "smart")[0]?.model).toBe("llama-3.3-70b-versatile");
-    expect(routesFor(cfg(), "very-smart")[0]?.model).toBe("llama-3.3-70b-versatile");
+    expect(routesFor(cfg(), "smart")[0]?.model).toBe("openai/gpt-oss-120b");
+    expect(routesFor(cfg(), "very-smart")[0]?.model).toBe("openai/gpt-oss-120b");
   });
 
   it("does not override an explicitly selected model", () => {

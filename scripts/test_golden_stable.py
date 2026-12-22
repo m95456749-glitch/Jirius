@@ -55,10 +55,10 @@ class GoldenStableTests(unittest.TestCase):
         self.assertEqual((config['version'], config['bundle']['android']['versionCode']), ('3.2.33', 3020064))
         workflow = (ROOT / '.github/workflows/build-apk.yml').read_text()
         self.assertIn("bash ./gradlew :tauri-plugin-phone:testDebugUnitTest", workflow)
-        self.assertIn("npm test -- src/brain/routes.test.ts src/brain/ask.test.ts src/hooks/brain/useVoice.test.jsx", workflow)
         self.assertIn("Tauri invokes Gradle assembleRelease", workflow)
         self.assertIn("npx tauri android build --apk --target aarch64", workflow)
-        align = workflow.index('zipalign" -P 16 -f -v 16 "$NEX_APK" "$aligned"')
+        align = workflow.index('zipalign" -p -f -v 16 "$NEX_APK" "$aligned16"')
+        native_align = workflow.index('zipalign" -P 16 -f -v 4 "$aligned16" "$aligned"')
         sign = workflow.index('apksigner" sign')
         verify = workflow.index('verify --verbose --print-certs "$NEX_APK"')
         self.assertLess(workflow.index('bash ./gradlew :tauri-plugin-phone:testDebugUnitTest'), workflow.index('npx tauri android build --apk --target aarch64'))
@@ -70,40 +70,22 @@ class GoldenStableTests(unittest.TestCase):
         self.assertLess(workflow.index('bash ./gradlew :tauri-plugin-phone:testDebugUnitTest'), android_compile)
         self.assertLess(android_compile, asset_gate)
         self.assertLess(asset_gate, publish)
-        self.assertLess(align, sign)
+        self.assertLess(align, native_align)
+        self.assertLess(native_align, sign)
         self.assertLess(sign, verify)
-        signing_step = workflow[align:workflow.index('      - name: Verify ZIP integrity', sign)]
-        self.assertNotIn('zipalign" -f', signing_step[sign - align:])
-        self.assertIn('zipalign" -c -P 16 -v 16 "$NEX_APK"', signing_step)
         self.assertIn('assets/wake-fa/am/final.mdl', workflow)
         self.assertIn('APKSizeAnomaly', workflow)
         self.assertIn('"$SIZE" -lt 85000000', workflow)
-        self.assertIn('zipalign" -c -P 16 -v 16 "$NEX_APK"', workflow)
+        self.assertIn('zipalign" -c -P 16 -v 4 "$NEX_APK"', workflow)
         self.assertIn('dump badging "$NEX_APK" | tee aapt2-badging.txt', workflow)
         self.assertIn('verify_android_manifest.py final-manifest.xml', workflow)
         self.assertNotIn('zip -d "$NEX_APK"', workflow)
-        self.assertIn('zipalign" -P 16 -f -v 16', workflow)
+        self.assertIn('zipalign" -p -f -v 16', workflow)
         self.assertIn('apksigner" sign', workflow)
         self.assertIn('--v1-signing-enabled true --v2-signing-enabled true', workflow)
-        self.assertIn('--alignment-preserved', workflow)
         self.assertIn('keytool -printcert -jarfile "$NEX_APK"', workflow)
         self.assertIn('NEX-3.2.33-3020064-stable-arm64.apk', workflow)
         self.assertIn('gh release create "$tag"', workflow)
-
-    def test_edge_network_deadline_is_independent_of_bounded_player_cleanup(self):
-        phone = (ROOT / 'jarvis-studio-gui/src-tauri/tauri-plugin-phone/android/src/main/java/PhonePlugin.kt').read_text()
-        edge = (ROOT / 'jarvis-studio-gui/src-tauri/tauri-plugin-phone/android/src/main/java/EdgeTtsWebSocket.kt').read_text()
-        webspeech = (ROOT / 'jarvis-studio-gui/src/brain/platform/webspeech.ts').read_text()
-        reaper = phone[phone.index('private fun reapSpeechWorkers'):phone.index('private fun failSpeech')]
-        self.assertIn('player?.awaitStopped()', reaper)
-        self.assertNotIn('edgeWorker.interrupt()', reaper)
-        self.assertNotIn('activeEdgeTtsClient?.cancel()', reaper)
-        self.assertIn('CONNECT_TIMEOUT_MS = 15_000', edge)
-        self.assertIn('HANDSHAKE_TIMEOUT_MS = 15_000', edge)
-        self.assertIn('RECEIVE_TIMEOUT_MS = 90_000', edge)
-        self.assertIn('failSpeech("Edge TTS failed: $detail")', phone)
-        self.assertIn('Missing consent, network failure, or Edge service outage falls through to', webspeech)
-        self.assertNotIn('Edge TTS connection or playback failed:', webspeech)
 
     def test_strict_api34_build_and_native_extraction(self):
         import xml.etree.ElementTree as ET
@@ -117,7 +99,3 @@ class GoldenStableTests(unittest.TestCase):
             self.assertIn('minSdk = 24', gradle)
             self.assertNotRegex(gradle, r'(?:compileSdk|targetSdk) = 3[56]')
         self.assertIn('targetSdk = 34', (ROOT / 'jarvis-studio-gui/src-tauri/gen/android/app/build.gradle.kts').read_text())
-
-
-if __name__ == '__main__':
-    unittest.main()

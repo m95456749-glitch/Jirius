@@ -423,12 +423,7 @@ describe("explicit foreground voice conversation (mocked engines)", () => {
     await act(async () => voice.startContinuousVoice());
     await speakerStops();
     expect(voice.continuousVoice).toBe(false);
-    if (phrase === "خسته نباشی") {
-      expect(props.sendMessage).toHaveBeenCalledWith("خدانگهدار");
-    } else {
-      expect(speakNativeLocal).toHaveBeenCalledWith("به سلامت، کاری داشتی بگو نکس", "fa");
-      expect(props.sendMessage).not.toHaveBeenCalled();
-    }
+    expect(props.sendMessage).toHaveBeenCalledWith("خدانگهدار");
     expect(mic.starts).toBe(1);
   });
   it.each(["خاموش شو", "برو بخواب", "فعلاً کافیه", "تمومه", "خدافظ"])("takes the local no-AI fast exit for %s", async (phrase) => {
@@ -567,8 +562,7 @@ describe("visible wake continuation", () => {
     await act(async () => voice.startContinuousVoice());
     heard = "فعلاً";
     await speakerStops();
-    expect(speakNativeLocal).toHaveBeenCalledWith("به سلامت، کاری داشتی بگو نکس", "fa");
-    expect(props.sendMessage).not.toHaveBeenCalled();
+    expect(props.sendMessage).toHaveBeenCalledWith("خدانگهدار");
     expect(voice.continuousVoice).toBe(false);
   });
 });
@@ -671,42 +665,6 @@ it("keeps the Kotlin-owned recognizer in flight and sends its final result once"
   expect(mic.starts).toBe(0);
   expect(props.sendMessage).toHaveBeenCalledWith("چراغ را روشن کن");
   expect(transcribe).not.toHaveBeenCalled();
-});
-
-it("ignores a post-dispatch NO_MATCH callback while the voice turn is pending", async () => {
-  props.busyRef.current = true;
-  props.listeningRef.current = true;
-  await act(async () => wake.onNativeWake({
-    seq: 20, ok: false, done: true, text: "", partial: "", error: "NO_MATCH (7)", listening: false,
-  }));
-  expect(props.busyRef.current).toBe(true);
-  expect(props.listeningRef.current).toBe(true);
-  expect(voice.continuousVoice).toBe(false);
-  expect(mic.starts).toBe(0);
-  expect(props.pushWarning).not.toHaveBeenCalledWith(expect.stringContaining("NO_MATCH"));
-});
-
-it("reopens foreground capture quietly after benign NO_MATCH silence", async () => {
-  Object.defineProperty(document, "visibilityState", { configurable: true, value: "visible" });
-  await act(async () => wake.onNativeWake({
-    seq: 15, ok: false, done: true, text: "", partial: "", error: "NO_MATCH (7)", listening: false,
-  }));
-  expect(props.pushWarning).not.toHaveBeenCalled();
-  expect(mic.starts).toBe(1);
-  expect(voice.continuousVoice).toBe(true);
-});
-
-it("recovers from an empty native wake result by reopening foreground capture once", async () => {
-  Object.defineProperty(document, "visibilityState", { configurable: true, value: "visible" });
-  await act(async () => wake.onNativeWake({
-    seq: 14, ok: false, done: true, text: "", partial: "", error: "STT_ERROR: 8 (RECOGNIZER_BUSY)", listening: false,
-  }));
-  expect(props.busyRef.current).toBe(false);
-  expect(props.listeningRef.current).toBe(true);
-  expect(props.pushWarning).toHaveBeenCalledWith(expect.stringContaining("STT_ERROR: 8"));
-  expect(mic.starts).toBe(1);
-  expect(voice.continuousVoice).toBe(true);
-  expect(props.sendMessage).not.toHaveBeenCalled();
 });
 
 it("forwards native wake final text without requiring a selected JS STT recorder", async () => {

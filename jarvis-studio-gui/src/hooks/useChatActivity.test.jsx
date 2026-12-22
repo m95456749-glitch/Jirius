@@ -1,22 +1,11 @@
 import { useRef, useState } from "react";
 import { act, create } from "react-test-renderer";
 import { afterEach, expect, it, vi } from "vitest";
-import { publicChatError, useChatActivity } from "./useChatActivity";
+import { useChatActivity } from "./useChatActivity";
 import { PersistentStore } from "../brain/memory/store";
 import { toolActivity } from "../brain/toolActivity";
 import { ChatActivityStore } from "../brain/chatActivityStore";
 afterEach(() => vi.unstubAllGlobals());
-it("surfaces the original chat failure, HTTP status and stack instead of a generic message", () => {
-  const error = Object.assign(new Error("Invalid API key"), { name: "ProviderError", status: 401, detail: "provider rejected credential" });
-  const log = vi.spyOn(console, "error").mockImplementation(() => {});
-  const message = publicChatError(error);
-  expect(message).toContain("ProviderError");
-  expect(message).toContain("HTTP 401");
-  expect(message).toContain("Invalid API key");
-  expect(message).toContain("Stack:");
-  expect(log).toHaveBeenCalledWith("[NEX chat request failed]", error);
-  log.mockRestore();
-});
 async function setup() {
   const values = new Map();
   vi.stubGlobal("localStorage", {

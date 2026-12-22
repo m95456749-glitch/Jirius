@@ -217,9 +217,7 @@ internal class NativeSpeechSession(
                     retryWithoutOfflinePreference(mine, pcm)
                     return
                 }
-                // The final state is also surfaced by the WebView diagnostic banner;
-                // retain Android's numeric code so OEM audio failures are actionable.
-                finish("$errorName ($code)")
+                finish(errorName)
             }
             override fun onResults(results: Bundle?) {
                 if (!current()) return

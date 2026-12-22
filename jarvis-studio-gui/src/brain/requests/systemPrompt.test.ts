@@ -36,7 +36,7 @@ describe("buildSystemPrompt", () => {
     expect(prompt).toContain("عمق را با دقت و بینش نشان بده");
     expect(prompt).toContain("Use open_application");
     expect(prompt).toContain("volume_up/volume_down");
-    for (const phrase of ["قربونت", "رفیق", "دوست من", "شنوندهٔ فعال", "معذرت‌خواهی بی‌مورد", "هرگز ادعا نکن انسان واقعی هستی"])
+    for (const phrase of ["جان دلم", "قربونت", "رفیق", "شنوندهٔ فعال", "معذرت‌خواهی بی‌مورد", "هرگز ادعا نکن انسان واقعی هستی"])
       expect(prompt).toContain(phrase);
     expect(prompt).toContain("TOOL POLICY");
     expect(prompt).toContain("SAFETY AND TRUST");
@@ -50,7 +50,7 @@ describe("buildSystemPrompt", () => {
     expect(prompt).not.toContain("لحن فارسی");
     // The companion persona itself is always present, in both languages.
     expect(prompt).toContain("PERSIAN COMPANION PERSONA");
-    expect(prompt).toContain("warm, natural, colloquial Tehrani");
+    expect(prompt).toContain("warm, colloquial Tehrani friend");
     expect(prompt).toContain("LANGUAGE (English)");
     expect(prompt).toContain("SAFETY AND TRUST");
   });
@@ -59,11 +59,8 @@ describe("buildSystemPrompt", () => {
     const prompt = buildSystemPrompt(cfg, [], false, false, true);
     expect(prompt).toContain("PERSIAN COMPANION PERSONA");
     expect(prompt).toContain("فارسی محاوره‌ای و تهرانی صمیمی");
-    // Ban the habitual address; keep direct, natural Tehrani warmth instead.
-    expect(prompt).toContain("هرگز کاربر را «رفیق» یا «دوست من» خطاب نکن");
-    expect(prompt).toContain("«جانم» یا «قربونت»");
-    expect(prompt).not.toContain("Assistant: اوه، پس آروم بگیر رفیق");
-    expect(prompt).not.toContain("شب تو هم بخیر رفیق");
+    // Warm address terms the user asked for.
+    for (const phrase of ["رفیق", "جان دلم", "عزیز"]) expect(prompt).toContain(phrase);
     // The explicit bans, quoted so the model can refuse to reproduce them.
     for (const banned of [
       "من یک مدل زبانی هستم",
@@ -74,11 +71,9 @@ describe("buildSystemPrompt", () => {
       expect(prompt).toContain(banned);
     }
     expect(prompt).toContain("ABSOLUTE BAN");
-    // Strict spoken brevity and few-shot Tehran register are present in the shared prompt.
-    expect(prompt).toContain("STRICT reply limit: 1–2 short sentences and no more than 15 whitespace-separated words total");
-    expect(prompt).toContain("سلام! قربونت، تو خوبی؟ چه خبرا؟");
-    expect(prompt).toContain("«رفیق» or «دوست من»");
-    expect(prompt).toContain("یک یا دو جملهٔ کوتاه و حداکثر پانزده کلمه");
+    // Default brevity: 1–3 short sentences, spoken and warm.
+    expect(prompt).toContain("1–3 short, natural spoken sentences");
+    expect(prompt).toContain("یک تا سه جملهٔ کوتاه");
     // The persona never overrides the safety/tool contract.
     expect(prompt).toContain("tool results stay the source of truth");
     expect(prompt).toContain("SAFETY AND TRUST");

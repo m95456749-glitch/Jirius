@@ -18,9 +18,6 @@ tauri = { version = "2", features = ["tray-icon"] }
 # send the User-Agent that Nominatim/Overpass require — both of which a WebView fetch
 # cannot do. Supported on Android + desktop; the JS side is @tauri-apps/plugin-http.
 tauri-plugin-http = "2"
-rusqlite = { version = "0.31", features = ["bundled"] }
-serde = { version = "1.0", features = ["derive"] }
-serde_json = "1.0"
 
 # Phase 2: on-phone app control via Android's AccessibilityService (local plugin).
 # Android-only behaviour; the desktop impl returns "unavailable" so the build still
