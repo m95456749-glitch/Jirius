@@ -2,6 +2,9 @@ package com.jarvis.phone
 
 import android.content.Context
 import android.content.Intent
+import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+import android.media.AudioManager
 import android.media.AudioFormat
 import android.os.Build
 import android.os.Bundle
@@ -42,6 +45,14 @@ internal class NativeSpeechSession(
         }
     }
     private var recognizer: SpeechRecognizer? = null
+    private val audioManager by lazy { context.getSystemService(Context.AUDIO_SERVICE) as AudioManager }
+    private var focusRequest: AudioFocusRequest? = null
+    private val focusListener = AudioManager.OnAudioFocusChangeListener { change ->
+        if (change == AudioManager.AUDIOFOCUS_LOSS) {
+            handler.post { if (!done) finish("Audio focus was lost during speech recognition.") }
+        }
+    }
+    private var legacyFocusHeld = false
     private var pipe: Array<ParcelFileDescriptor>? = null
     private var id = ""
     /** The id JS polls by. The service starts a session under its own wake id, then
@@ -113,9 +124,44 @@ internal class NativeSpeechSession(
         }
     }
 
+    /** Request transient focus for each recognizer instance; OEM speech services can
+     * otherwise retain a stale focus grant across continuous listen/think/speak turns. */
+    private fun requestRecognitionFocus(): Boolean {
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+            val request = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
+                .setAudioAttributes(AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_ASSISTANT)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                    .build())
+                .setAcceptsDelayedFocusGain(false)
+                .setOnAudioFocusChangeListener(focusListener, handler)
+                .build()
+            focusRequest = request
+            val granted = audioManager.requestAudioFocus(request) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+            if (!granted) abandonRecognitionFocus()
+            return granted
+        }
+        legacyFocusHeld = audioManager.requestAudioFocus(
+            focusListener, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT,
+        ) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+        if (!legacyFocusHeld) abandonRecognitionFocus()
+        return legacyFocusHeld
+    }
+
+    private fun abandonRecognitionFocus() {
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+            focusRequest?.let { try { audioManager.abandonAudioFocusRequest(it) } catch (_: RuntimeException) { } }
+        } else if (legacyFocusHeld) {
+            try { audioManager.abandonAudioFocus(focusListener) } catch (_: RuntimeException) { }
+        }
+        focusRequest = null
+        legacyFocusHeld = false
+    }
+
     /** Build the intent, create the recognizer and start listening — main thread only. */
     private fun beginRecognizer(requestId: String, pcm: ByteArray?) {
         val mine = requestId
+        check(requestRecognitionFocus()) { "Android audio focus was not granted for recognition." }
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             putExtra(RecognizerIntent.EXTRA_LANGUAGE, NativeSpeechPolicy.locale(language))
@@ -277,6 +323,7 @@ internal class NativeSpeechSession(
         silenceTimer?.let(handler::removeCallbacks); silenceTimer = null
         val old = recognizer
         recognizer = null
+        abandonRecognitionFocus()
         try { old?.stopListening() } catch (_: Throwable) {}
         try { old?.cancel() } catch (_: Throwable) {}
         try { old?.destroy() } catch (_: Throwable) {}
@@ -340,6 +387,7 @@ internal class NativeSpeechSession(
         silenceTimer?.let(handler::removeCallbacks); silenceTimer = null
         postSpeechWatchdog?.let(handler::removeCallbacks); postSpeechWatchdog = null
         val old = recognizer; recognizer = null
+        abandonRecognitionFocus()
         try { old?.stopListening() } catch (_: Throwable) {}
         try { old?.cancel() } catch (_: Throwable) {}
         try { old?.destroy() } catch (_: Throwable) {}
@@ -395,6 +443,7 @@ internal class NativeSpeechSession(
         silenceTimer?.let(handler::removeCallbacks); silenceTimer = null
         postSpeechWatchdog?.let(handler::removeCallbacks); postSpeechWatchdog = null
         val old = recognizer; recognizer = null
+        abandonRecognitionFocus()
         // On HyperOS explicitly stop capture, then cancel/destroy the service object.
         // finish() marks the session done first, so callbacks caused by stop are ignored.
         try { old?.stopListening() } catch (_: Throwable) {}

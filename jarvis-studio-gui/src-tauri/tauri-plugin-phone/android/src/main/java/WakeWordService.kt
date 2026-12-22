@@ -792,7 +792,11 @@ class WakeWordService : Service() {
         // A system restart may restore an already user-enabled service. Android can
         // still reject microphone/FGS access: the guarded start above stops without
         // a restart loop. Force-stop, permission revocation and OEM kills are not bypassed.
-        return if (manager != null) START_STICKY else START_NOT_STICKY
+        // Once the microphone foreground-service start was authorized, ask Android to
+        // recreate this service after process reclaim. onStartCommand revalidates the
+        // persisted user opt-in and foreground-service permission before reopening audio.
+        // Explicit user stop and startup failure still call stopSelf()/return NOT_STICKY above.
+        return START_STICKY
     }
 
     private fun startForegroundCompat() {
