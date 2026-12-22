@@ -56,6 +56,8 @@ class GoldenStableTests(unittest.TestCase):
         workflow = (ROOT / '.github/workflows/build-apk.yml').read_text()
         self.assertIn("bash ./gradlew :tauri-plugin-phone:testDebugUnitTest", workflow)
         self.assertIn("npm test -- src/brain/routes.test.ts src/brain/ask.test.ts src/hooks/brain/useVoice.test.jsx", workflow)
+        voice_test = (ROOT / 'jarvis-studio-gui/src/hooks/brain/useVoice.test.jsx').read_text()
+        self.assertIn('speakNativeLocal).toHaveBeenCalledWith', voice_test)
         self.assertIn("Tauri invokes Gradle assembleRelease", workflow)
         self.assertIn("npx tauri android build --apk --target aarch64", workflow)
         align = workflow.index('zipalign" -P 16 -f -v 16 "$NEX_APK" "$aligned"')
