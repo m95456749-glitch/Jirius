@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 
 /// Groq's fast/cheap tier — the last thing to try before giving up on Groq.
 /// Matches the desktop app's `_AUTO_FAST_GROQ`.
-const GROQ_FAST: &str = "openai/gpt-oss-20b";
+const GROQ_FAST: &str = "llama-3.1-8b-instant";
 
 /// The built-in defaults, which live in `resolveConfig.ts` (the facade passes them).
 #[derive(Debug, Clone, Deserialize)]

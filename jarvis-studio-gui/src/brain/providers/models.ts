@@ -35,6 +35,7 @@ const GROQ_MODELS_URL = "https://api.groq.com/openai/v1/models";
 /** Curated Groq free-tier chat models when the live /models call fails. */
 const GROQ_FREE_FALLBACK: ModelOpt[] = [
   { value: "llama-3.3-70b-versatile", label: "Llama 3.3 70B Versatile — capable chat (availability/quota varies)" },
+  { value: "llama-3.1-8b-instant", label: "Llama 3.1 8B Instant — fast fallback (availability/quota varies)" },
   { value: "openai/gpt-oss-120b", label: "GPT-OSS 120B — deep reasoning (free)" },
   { value: "openai/gpt-oss-20b", label: "GPT-OSS 20B — fast (free)" },
 ];

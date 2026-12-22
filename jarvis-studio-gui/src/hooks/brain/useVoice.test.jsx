@@ -680,6 +680,16 @@ it("ignores a post-dispatch NO_MATCH callback while the voice turn is pending", 
   expect(props.pushWarning).not.toHaveBeenCalledWith(expect.stringContaining("NO_MATCH"));
 });
 
+it("reopens foreground capture quietly after benign NO_MATCH silence", async () => {
+  Object.defineProperty(document, "visibilityState", { configurable: true, value: "visible" });
+  await act(async () => wake.onNativeWake({
+    seq: 15, ok: false, done: true, text: "", partial: "", error: "NO_MATCH (7)", listening: false,
+  }));
+  expect(props.pushWarning).not.toHaveBeenCalled();
+  expect(mic.starts).toBe(1);
+  expect(voice.continuousVoice).toBe(true);
+});
+
 it("recovers from an empty native wake result by reopening foreground capture once", async () => {
   Object.defineProperty(document, "visibilityState", { configurable: true, value: "visible" });
   await act(async () => wake.onNativeWake({

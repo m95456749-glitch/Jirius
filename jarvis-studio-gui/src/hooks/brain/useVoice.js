@@ -1045,7 +1045,9 @@ export function useVoice({
               }
               const fallbackToForegroundMic = async (reason) => {
                 const foreground = typeof document !== "undefined" && document.visibilityState === "visible";
-                if (reason) pushWarning(`Native STT: ${reason}`);
+                const benignSilence = /(?:\bNO_MATCH\b|\bSPEECH_TIMEOUT\b)/i.test(String(reason || "")) ||
+                  /\b(?:code\s*)?7\b/.test(String(reason || ""));
+                if (reason && !benignSilence) pushWarning(`Native STT: ${reason}`);
                 if (!foreground) return true; // Hidden WebViews must not open a foreground recorder.
                 // The wake recognizer has ended. Re-enter the ordinary foreground capture
                 // path once; it releases the conversation lease before opening its recorder.

@@ -160,7 +160,7 @@ pub fn is_retryable(err: &ErrorFacts) -> bool {
     let status = err.status();
     if status != 0.0 {
         return [
-            408.0, 409.0, 413.0, 422.0, 429.0, 401.0, 403.0, 404.0, 410.0,
+            408.0, 409.0, 413.0, 422.0, 429.0, 401.0, 402.0, 403.0, 404.0, 410.0,
         ]
         .contains(&status)
             || status >= 500.0;
@@ -247,6 +247,9 @@ mod tests {
         assert!(!is_rate_limit_signal(&provider(503.0, "groq 503", None)));
         assert!(!is_rate_limit_signal(&plain("network timeout")));
         assert!(is_retryable(&provider(503.0, "groq 503", None)));
+        assert!(is_retryable(&provider(402.0, "payment required", None)));
+        assert!(is_retryable(&provider(401.0, "unauthorized", None)));
+        assert!(is_retryable(&provider(403.0, "forbidden", None)));
         assert!(is_retryable(&plain("Failed to fetch")));
     }
 
