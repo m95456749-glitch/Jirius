@@ -150,6 +150,22 @@ describe("onDispatched", () => {
     expect(result.data).toBeDefined();
   });
 
+  it("preserves the actual tool exception in activity and logs the exact tool name", async () => {
+    const deps = makeDeps(undefined);
+    const failure = new Error("IPC command not found");
+    const activity = vi.fn();
+    deps.onToolActivity = activity;
+    deps.platform.clock.setTimer = vi.fn(async () => { throw failure; });
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    await expect(dispatch({ type: "clock", do: "timer", seconds: 60 }, deps)).rejects.toBe(failure);
+    expect(activity.mock.calls.at(-1)?.[0]).toMatchObject({
+      state: expect.stringMatching(/^(failed|unconfirmed)$/),
+      summary: expect.stringContaining("IPC command not found"),
+    });
+    expect(log).toHaveBeenCalledWith(expect.stringContaining("type=clock"), failure);
+    log.mockRestore();
+  });
+
   it("never lets a broken observer fail the action it observes", async () => {
     const boom = vi.fn(() => {
       throw new Error("panel exploded");
