@@ -402,9 +402,10 @@ describe("native speech command ordering", () => {
       return { ok: true };
     });
     const speech = webSpeechTTS.speak("سلام", { engine: "edge", language: "fa" });
+    const failure = expect(speech).rejects.toThrow("Edge TTS connection or playback failed: Edge TTS failed: offline");
     await flush();
     await vi.advanceTimersByTimeAsync(300);
-    await expect(speech).rejects.toThrow("Edge TTS connection or playback failed: Edge TTS failed: offline");
+    await failure;
     const speakCalls = native.invoke.mock.calls.filter(([name]) => name === "plugin:phone|speak");
     expect(speakCalls).toHaveLength(1);
     expect(speakCalls[0]?.[1]).toEqual({ text: "سلام", language: "fa", engine: "edge" });

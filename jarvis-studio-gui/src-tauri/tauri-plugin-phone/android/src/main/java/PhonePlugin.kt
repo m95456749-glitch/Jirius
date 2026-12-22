@@ -1362,13 +1362,17 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
             if (decodedBytes == 0) throw IllegalStateException("Edge TTS returned no playable audio.")
             if (!player.finish()) throw IllegalStateException("Android PCM playback stopped before Edge TTS finished.")
         } catch (error: Throwable) {
-            android.util.Log.e("PhonePlugin", "Edge TTS synthesis failed (generation=$generation)", error)
-            if (generation == speakGeneration && !voicePluginDestroyed && edgeTtsConsentGranted) {
-                val detail = error.message?.takeIf { it.isNotBlank() }
-                    ?: "${error.javaClass.simpleName}: online speech returned no playable audio."
-                activity.runOnUiThread {
-                    if (generation == speakGeneration && !voicePluginDestroyed && edgeTtsConsentGranted)
-                        failSpeech("Edge TTS failed: $detail")
+            if (error is InterruptedException) {
+                android.util.Log.i("PhonePlugin", "Edge TTS synthesis cancelled (generation=$generation)")
+            } else {
+                android.util.Log.e("PhonePlugin", "Edge TTS synthesis failed (generation=$generation)", error)
+                if (generation == speakGeneration && !voicePluginDestroyed && edgeTtsConsentGranted) {
+                    val detail = error.message?.takeIf { it.isNotBlank() }
+                        ?: "${error.javaClass.simpleName}: online speech returned no playable audio."
+                    activity.runOnUiThread {
+                        if (generation == speakGeneration && !voicePluginDestroyed && edgeTtsConsentGranted)
+                            failSpeech("Edge TTS failed: $detail")
+                    }
                 }
             }
         } finally {

@@ -634,6 +634,17 @@ export async function speakNativeLocal(text: string, language: AppLanguage = "fa
     await waitForNativeSpeech(clean, mine, undefined, "local Android", estimateMs(clean));
 }
 
+/** Cut current playback and await Android's stop completion so AudioFocus is released. */
+export function stopAndReleaseSpeech(): Promise<void> {
+  generation++;
+  cloudSpeechAbort?.abort();
+  cloudSpeechAbort = null;
+  if (stopCurrent) stopCurrent();
+  try { synth()?.cancel(); } catch { /* ignore */ }
+  if (!inTauri()) return Promise.resolve();
+  return queueNative(() => invoke("plugin:phone|stop_speaking").catch(() => {})).then(() => {});
+}
+
 export const webSpeechTTS: TextToSpeech = {
   beginStream(options: SpeechOptions, signal?: AbortSignal): Promise<SpeechTextStream | null> {
     // Android's one-shot native queue must inspect the full response before deciding
@@ -777,16 +788,7 @@ export const webSpeechTTS: TextToSpeech = {
   },
 
   stop(): Promise<void> {
-    generation++;
-    cloudSpeechAbort?.abort();
-    cloudSpeechAbort = null;
-    if (inTauri()) void queueNative(() => invoke("plugin:phone|stop_speaking").catch(() => {}));
-    if (stopCurrent) stopCurrent(); // cut the native "speaking" wait short
-    try {
-      synth()?.cancel();
-    } catch {
-      /* ignore */
-    }
+    void stopAndReleaseSpeech();
     return Promise.resolve();
   },
 };

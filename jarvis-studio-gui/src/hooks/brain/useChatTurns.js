@@ -6,7 +6,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { WorkflowJournal } from "../../brain/workflow";
-import { webSpeechTTS } from "../../brain/platform/webspeech";
+import { stopAndReleaseSpeech, webSpeechTTS } from "../../brain/platform/webspeech";
 import { timingLine } from "../../brain/turnTiming";
 import { fileKind, PDF_CAP, textFile } from "../../brain/attachments";
 import { publicChatError } from "../useChatActivity";
@@ -282,11 +282,21 @@ export function useChatTurns({
         try {
           await speech;
         } catch (error) {
-          if (voice) throw error; // foreground voice session must stop rather than re-open silently
+          // TTS is optional output, never a failed conversation turn. Native playback
+          // errors can leave AudioFocus held; issue an idempotent STOP before follow-up
+          // capture so the voice loop continues regardless of speaker/network failure.
+          console.warn("Speech playback failed; continuing conversation:", error);
+          try { await stopAndReleaseSpeech(); } catch (stopError) {
+            console.warn("Could not release speech playback cleanly:", stopError);
+          }
           pushWarning("Speech playback failed: " + (error?.message || error));
         }
       } finally {
-        if (!preparationUsed) await (await preparedEdge)?.cancel();
+        if (!preparationUsed) {
+          try { await (await preparedEdge)?.cancel(); } catch (error) {
+            console.warn("Could not close unused speech stream:", error);
+          }
+        }
         if (turnAbortRef.current === stop) turnAbortRef.current = null;
         busyRef.current = false;
         setStatus("idle");

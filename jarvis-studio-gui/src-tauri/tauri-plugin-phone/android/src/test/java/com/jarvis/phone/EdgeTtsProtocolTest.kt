@@ -37,8 +37,25 @@ class EdgeTtsProtocolTest {
         assertTrue(message.contains("rate='+5%'"))
         assertTrue(message.contains("pitch='+6%'"))
         assertTrue(message.contains("می‌روم؛ خانه‌ام"))
-        val other = EdgeTtsProtocol.ssmlMessage("id", "en-US-AriaNeural", "Hello", "now")
+        val other = EdgeTtsProtocol.ssmlMessage("id", "en-US-EmmaMultilingualNeural", "Hello", "now")
         assertTrue(other.contains("rate='+5%'"))
+    }
+
+    @Test
+    fun retryFallbackUsesAValidPlainSpeakEnvelopeWithoutProsodyAttributes() {
+        val message = EdgeTtsProtocol.ssmlMessage(
+            "id", "fa-IR-DilaraNeural", "سلام & <خوبی؟>\u0001", "now",
+            prosody = Prosody(rate = "-6%", pitch = "+2Hz"), plainEnvelope = true,
+        )
+        val xml = message.substringAfter("\r\n\r\n")
+        assertFalse(xml.contains("<prosody"))
+        assertTrue(xml.contains("<speak"))
+        assertTrue(xml.contains("سلام &amp; &lt;خوبی؟&gt;"))
+        val parsed = javax.xml.parsers.DocumentBuilderFactory.newInstance()
+            .apply { isNamespaceAware = true }
+            .newDocumentBuilder()
+            .parse(org.xml.sax.InputSource(java.io.StringReader(xml)))
+        assertEquals("speak", parsed.documentElement.localName)
     }
 
     @Test

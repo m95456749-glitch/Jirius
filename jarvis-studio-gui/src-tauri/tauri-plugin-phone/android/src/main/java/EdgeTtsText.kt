@@ -41,13 +41,26 @@ internal object EdgeTtsText {
         else appendBoundedWords(text, chunks).takeIf(String::isNotEmpty)?.let(chunks::add)
     }
 
-    /** XML 1.0 escaping, applied only when constructing SSML. */
-    fun escapeXml(text: String): String = text
+    /** XML 1.0 escaping, applied only when constructing SSML. Invalid control/surrogate
+     * code points are dropped so arbitrary user text can never produce malformed XML. */
+    fun escapeXml(text: String): String = xml10Safe(text)
         .replace("&", "&amp;")
         .replace("<", "&lt;")
         .replace(">", "&gt;")
         .replace("\"", "&quot;")
         .replace("'", "&apos;")
+
+    private fun xml10Safe(text: String): String = buildString(text.length) {
+        var offset = 0
+        while (offset < text.length) {
+            val codePoint = Character.codePointAt(text, offset)
+            val valid = codePoint == 0x9 || codePoint == 0xA || codePoint == 0xD ||
+                codePoint in 0x20..0xD7FF || codePoint in 0xE000..0xFFFD ||
+                codePoint in 0x10000..0x10FFFF
+            if (valid) appendCodePoint(codePoint)
+            offset += Character.charCount(codePoint)
+        }
+    }
 
     internal fun escapedByteLength(text: String): Int =
         escapeXml(text).toByteArray(StandardCharsets.UTF_8).size
