@@ -423,7 +423,12 @@ describe("explicit foreground voice conversation (mocked engines)", () => {
     await act(async () => voice.startContinuousVoice());
     await speakerStops();
     expect(voice.continuousVoice).toBe(false);
-    expect(props.sendMessage).toHaveBeenCalledWith("خدانگهدار");
+    if (phrase === "خسته نباشی") {
+      expect(props.sendMessage).toHaveBeenCalledWith("خدانگهدار");
+    } else {
+      expect(speakNativeLocal).toHaveBeenCalledWith("به سلامت، کاری داشتی بگو نکس", "fa");
+      expect(props.sendMessage).not.toHaveBeenCalled();
+    }
     expect(mic.starts).toBe(1);
   });
   it.each(["خاموش شو", "برو بخواب", "فعلاً کافیه", "تمومه", "خدافظ"])("takes the local no-AI fast exit for %s", async (phrase) => {
@@ -562,7 +567,8 @@ describe("visible wake continuation", () => {
     await act(async () => voice.startContinuousVoice());
     heard = "فعلاً";
     await speakerStops();
-    expect(props.sendMessage).toHaveBeenCalledWith("خدانگهدار");
+    expect(speakNativeLocal).toHaveBeenCalledWith("به سلامت، کاری داشتی بگو نکس", "fa");
+    expect(props.sendMessage).not.toHaveBeenCalled();
     expect(voice.continuousVoice).toBe(false);
   });
 });
