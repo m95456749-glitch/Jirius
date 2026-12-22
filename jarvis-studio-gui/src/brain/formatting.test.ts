@@ -43,6 +43,8 @@ describe("reply formatting", () => {
     const longText = "این جمله برای ایجاد مکث طبیعی چند کلمه دارد که ادامه دارد اما بعد مکث می‌کنیم";
     expect(prepareTtsText(longText, "fa")).toBe(longText);
     expect(prepareTtsText("پرسش واقعی؟ ادامهٔ پاسخ.", "fa")).toBe("پرسش واقعی؟ ادامهٔ پاسخ.");
+    expect(prepareTtsText("ببین... می‌خواهم بگویم خوب است", "fa"))
+      .toBe("ببین [micro-pause] می‌خوام بگم خوبه");
   });
 
   it("turns paired Markdown emphasis into plain speech", () => {

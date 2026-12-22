@@ -71,9 +71,11 @@ describe("buildSystemPrompt", () => {
       expect(prompt).toContain(banned);
     }
     expect(prompt).toContain("ABSOLUTE BAN");
-    // Default brevity: 1–3 short sentences, spoken and warm.
-    expect(prompt).toContain("1–3 short, natural spoken sentences");
-    expect(prompt).toContain("یک تا سه جملهٔ کوتاه");
+    // Strict spoken brevity and few-shot Tehran register are present in the shared prompt.
+    expect(prompt).toContain("STRICT reply limit: 1–2 short sentences and no more than 15 whitespace-separated words total");
+    expect(prompt).toContain("سلام! قربونت، تو خوبی؟ چه خبرا؟");
+    expect(prompt).toContain("خوبه که حس‌هات خوبه رفیق");
+    expect(prompt).toContain("یک یا دو جملهٔ کوتاه و حداکثر پانزده کلمه");
     // The persona never overrides the safety/tool contract.
     expect(prompt).toContain("tool results stay the source of truth");
     expect(prompt).toContain("SAFETY AND TRUST");

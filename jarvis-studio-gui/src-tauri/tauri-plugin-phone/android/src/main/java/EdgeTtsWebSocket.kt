@@ -46,7 +46,7 @@ internal object EdgeTtsProtocol {
     ): String {
         val parts = voice.split('-')
         val locale = if (parts.size >= 2) "${parts[0]}-${parts[1]}" else "en-US"
-        val chosen = ProsodyProfile.ssmlAttributes(prosody ?: Prosody(rate = "-7%", pitch = "+1Hz"))
+        val chosen = ProsodyProfile.ssmlAttributes(prosody ?: Prosody(rate = "+5%", pitch = "+6%"))
         val ssml = "<speak version='1.0' xmlns='http://www.w3.org/2001/10/synthesis' " +
             "xml:lang='$locale'><voice name='$voice'><prosody pitch='${chosen.pitch}' " +
             "rate='${chosen.rate}' volume='${chosen.volume}'>" +
@@ -59,11 +59,12 @@ internal object EdgeTtsProtocol {
 
     /** Replace only recognized prosody markers with native SSML pauses; all other text is escaped. */
     internal fun toSsmlBody(text: String): String = buildString {
-        val token = Regex("\\[(?:chuckle|breath|pause)]", RegexOption.IGNORE_CASE)
+        val token = Regex("\\[(?:chuckle|breath|pause|micro-pause)]", RegexOption.IGNORE_CASE)
         var cursor = 0
         for (match in token.findAll(text)) {
             append(EdgeTtsText.escapeXml(text.substring(cursor, match.range.first)))
-            append("<break time=\"350ms\"/>")
+            val pause = if (match.value.equals("[micro-pause]", ignoreCase = true)) "250ms" else "350ms"
+            append("<break time=\"$pause\"/>")
             cursor = match.range.last + 1
         }
         append(EdgeTtsText.escapeXml(text.substring(cursor)))

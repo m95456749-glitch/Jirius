@@ -6,6 +6,8 @@
  * parsing here means the visible and spoken versions cannot drift apart.
  */
 
+import { naturalizePersianSpeech } from "./tts/persianNaturalizer";
+
 export type MathSegment = {
   kind: "math";
   /** The TeX between the delimiters. */
@@ -633,7 +635,9 @@ export function prepareTtsSegments(text: string, language: "fa" | "en"): TtsText
       : segment.text;
     return {
       language: segment.language,
-      text: segment.language === "fa" ? normalizePersianTts(normalized) : normalized,
+      text: segment.language === "fa"
+        ? naturalizePersianSpeech(normalizePersianTts(normalized))
+        : normalized,
     };
   }).filter((segment) => segment.text.length > 0);
 }
