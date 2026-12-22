@@ -848,7 +848,7 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
         }
     }
 
-    /** Bound AudioTrack cleanup off-main; Edge network lifetime is governed by socket timeouts/cancel. */
+    /** Run blocking joins off-main; native completion is not reported until both workers exit. */
     private fun reapSpeechWorkers(
         player: PcmSpeechPlayer?,
         edgeWorker: Thread?,
@@ -863,29 +863,18 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
             return
         }
         Thread({
-            var interrupted = false
             try {
-                // Player teardown is bounded; never apply this short UI/audio cleanup
-                // deadline to Edge's network worker (connect/handshake can take 15 s).
-                player?.awaitStopped(500L)
-            } catch (failure: InterruptedException) {
-                interrupted = true
-                android.util.Log.w("PhonePlugin", "speech cleanup reaper interrupted; continuing bounded cleanup")
-            } catch (failure: Throwable) {
-                android.util.Log.e("PhonePlugin", "speech cleanup reaper failed; continuing cleanup", failure)
-            } finally {
-                try { player?.stop() } catch (_: Throwable) { }
-                // Cancellation is explicit in cancelEdgeTts(); a reaper timeout must
-                // never interrupt/cancel a healthy Edge handshake or synthesis request.
-                if (edgeWorker?.isAlive != true) synchronized(edgeTtsLock) {
-                    if (edgeTtsThread === edgeWorker) edgeTtsThread = null
-                }
-                try { activity.runOnUiThread { onMain() } }
-                catch (failure: Throwable) {
-                    android.util.Log.e("PhonePlugin", "could not post speech completion to main thread", failure)
-                }
-                if (interrupted) Thread.currentThread().interrupt()
+                player?.awaitStopped()
+                if (edgeWorker != null && edgeWorker !== Thread.currentThread()) edgeWorker.join()
+            } catch (interrupted: InterruptedException) {
+                Thread.currentThread().interrupt()
+                android.util.Log.w("PhonePlugin", "speech cleanup reaper was interrupted")
+                return@Thread
             }
+            synchronized(edgeTtsLock) {
+                if (edgeTtsThread === edgeWorker) edgeTtsThread = null
+            }
+            activity.runOnUiThread { onMain() }
         }, "arvo-speech-reaper").apply {
             isDaemon = true
             start()
@@ -1362,25 +1351,16 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
             if (decodedBytes == 0) throw IllegalStateException("Edge TTS returned no playable audio.")
             if (!player.finish()) throw IllegalStateException("Android PCM playback stopped before Edge TTS finished.")
         } catch (error: Throwable) {
-            if (error is InterruptedException) {
-                android.util.Log.i("PhonePlugin", "Edge TTS synthesis cancelled (generation=$generation)")
-            } else {
-                android.util.Log.e("PhonePlugin", "Edge TTS synthesis failed (generation=$generation)", error)
-                if (generation == speakGeneration && !voicePluginDestroyed && edgeTtsConsentGranted) {
-                    val detail = error.message?.takeIf { it.isNotBlank() }
-                        ?: "${error.javaClass.simpleName}: online speech returned no playable audio."
-                    activity.runOnUiThread {
-                        if (generation == speakGeneration && !voicePluginDestroyed && edgeTtsConsentGranted)
-                            failSpeech("Edge TTS failed: $detail")
-                    }
+            if (generation == speakGeneration && !voicePluginDestroyed && edgeTtsConsentGranted) {
+                val detail = error.message?.takeIf { it.isNotBlank() } ?: "The online speech service did not return playable audio."
+                activity.runOnUiThread {
+                    if (generation == speakGeneration && !voicePluginDestroyed && edgeTtsConsentGranted)
+                        failSpeech("Edge TTS failed: $detail")
                 }
             }
         } finally {
             session.close()
             if (edgeTtsSpeechQueue === input) edgeTtsSpeechQueue = null
-            synchronized(edgeTtsLock) {
-                if (edgeTtsThread === Thread.currentThread()) edgeTtsThread = null
-            }
         }
     }
 

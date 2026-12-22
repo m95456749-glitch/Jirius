@@ -43,37 +43,18 @@ internal object EdgeTtsProtocol {
         text: String,
         timestamp: String,
         prosody: Prosody? = null,
-        plainEnvelope: Boolean = false,
     ): String {
-        require(voice in setOf("fa-IR-DilaraNeural", "fa-IR-FaridNeural", "en-US-EmmaMultilingualNeural")) {
-            "Unsupported Edge TTS voice."
-        }
         val parts = voice.split('-')
-        val locale = "${parts[0]}-${parts[1]}"
-        val body = toSsmlBody(text)
-        val content = if (plainEnvelope) body else {
-            val chosen = ProsodyProfile.ssmlAttributes(prosody ?: Prosody.NEUTRAL)
-            "<prosody pitch='${chosen.pitch}' rate='${chosen.rate}' volume='${chosen.volume}'>$body</prosody>"
-        }
+        val locale = if (parts.size >= 2) "${parts[0]}-${parts[1]}" else "en-US"
+        val chosen = ProsodyProfile.ssmlAttributes(prosody ?: Prosody(rate = "-7%", pitch = "+1Hz"))
         val ssml = "<speak version='1.0' xmlns='http://www.w3.org/2001/10/synthesis' " +
-            "xml:lang='$locale'><voice name='$voice'>$content</voice></speak>"
+            "xml:lang='$locale'><voice name='$voice'><prosody pitch='${chosen.pitch}' " +
+            "rate='${chosen.rate}' volume='${chosen.volume}'>" +
+            "${EdgeTtsText.escapeXml(text)}</prosody></voice></speak>"
         return "X-RequestId:$requestId\r\n" +
             "Content-Type:application/ssml+xml\r\n" +
             "X-Timestamp:${timestamp}Z\r\n" +
             "Path:ssml\r\n\r\n$ssml"
-    }
-
-    /** Replace only recognized prosody markers with native SSML pauses; all other text is escaped. */
-    internal fun toSsmlBody(text: String): String = buildString {
-        val token = Regex("\\[(?:chuckle|breath|pause|micro-pause)]", RegexOption.IGNORE_CASE)
-        var cursor = 0
-        for (match in token.findAll(text)) {
-            append(EdgeTtsText.escapeXml(text.substring(cursor, match.range.first)))
-            val pause = if (match.value.equals("[micro-pause]", ignoreCase = true)) "250ms" else "350ms"
-            append("<break time=\"$pause\"/>")
-            cursor = match.range.last + 1
-        }
-        append(EdgeTtsText.escapeXml(text.substring(cursor)))
     }
 
     fun parseTextMessage(payload: ByteArray): Pair<Map<String, String>, String> {
@@ -137,8 +118,6 @@ internal class EdgeTtsWebSocket {
         private const val USER_AGENT =
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
                 "(KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36 Edg/143.0.0.0"
-        // Network deadlines are deliberately much longer than AudioTrack cleanup's
-        // 500 ms bound: VPN/4G TLS + WebSocket negotiation can take several seconds.
         private const val CONNECT_TIMEOUT_MS = 15_000
         private const val HANDSHAKE_TIMEOUT_MS = 15_000
         private const val RECEIVE_TIMEOUT_MS = 90_000
@@ -162,7 +141,7 @@ internal class EdgeTtsWebSocket {
             val now = System.currentTimeMillis()
             synchronized(warmLock) {
                 val existing = warmSession
-                if (existing != null && !existing.isCancelled && now - warmAt <= WARM_TTL_MS) return
+                if (existing != null && !existing.cancelled && now - warmAt <= WARM_TTL_MS) return
                 warmSession = null
                 if (existing != null) existing.cancel()
             }
@@ -194,7 +173,7 @@ internal class EdgeTtsWebSocket {
                 current to warmAt
             }
             if (session == null) return null
-            if (session.isCancelled || System.currentTimeMillis() - at > WARM_TTL_MS) {
+            if (session.cancelled || System.currentTimeMillis() - at > WARM_TTL_MS) {
                 session.cancel()
                 return null
             }
@@ -223,13 +202,11 @@ internal class EdgeTtsWebSocket {
         val serverDateMillis: Long?,
     ) : IOException("Edge TTS WebSocket handshake returned HTTP $status.")
 
-    private class PrematureTurnClosureException(message: String) : EOFException(message)
-
     private val lock = Any()
     /** Serializes connect/turn work on the pooled session; cancel() never takes it. */
     private val session = Any()
     private val random = SecureRandom()
-    @Volatile private var isCancelled = false
+    @Volatile private var cancelled = false
     @Volatile private var activeSocket: Socket? = null
     private var sessionConnection: Connection? = null
     private var sessionConfigSent = false
@@ -238,7 +215,7 @@ internal class EdgeTtsWebSocket {
     fun warmUp(voice: String, isCurrent: () -> Boolean) {
         requireAllowedVoice(voice)
         synchronized(session) {
-            if (isCancelled || sessionConnection != null) return
+            if (cancelled || sessionConnection != null) return
             ensureActive(isCurrent)
             ensureSessionLocked(isCurrent)
         }
@@ -261,21 +238,13 @@ internal class EdgeTtsWebSocket {
                 val reused = sessionConnection != null
                 try {
                     ensureSessionLocked(isCurrent)
-                    // If an active turn is dropped, reconnect exactly once. The retry
-                    // deliberately uses a plain SSML envelope, covering services that
-                    // close on otherwise valid prosody attributes.
-                    return synthesizeTurn(
-                        text, allowedVoice, isCurrent, prosody,
-                        plainEnvelope = attempt == 1,
-                    )
+                    return synthesizeTurn(text, allowedVoice, isCurrent, prosody)
                 } catch (error: InterruptedException) {
                     closePooledSocketLocked()
                     throw error
                 } catch (error: IOException) {
                     closePooledSocketLocked()
-                    ensureActive(isCurrent) // intentional STOP/new turn is never surfaced as network failure
-                    val retryableDrop = reused || error is EOFException || error is java.net.SocketException
-                    if (attempt == 0 && retryableDrop) continue
+                    if (attempt == 0 && reused) continue
                     throw error
                 }
             }
@@ -285,7 +254,7 @@ internal class EdgeTtsWebSocket {
 
     /** Immediately close a blocked connection. The instance is single-use after cancel(). */
     fun cancel() {
-        isCancelled = true
+        cancelled = true
         closeActiveSocket()
     }
 
@@ -333,7 +302,6 @@ internal class EdgeTtsWebSocket {
         voice: String,
         isCurrent: () -> Boolean,
         prosody: Prosody? = null,
-        plainEnvelope: Boolean = false,
     ): ByteArray {
         val connection = sessionConnection
             ?: throw IOException("Edge TTS has no open connection.")
@@ -342,7 +310,7 @@ internal class EdgeTtsWebSocket {
             sessionConfigSent = true
         }
         val requestId = compactUuid()
-        sendText(connection, EdgeTtsProtocol.ssmlMessage(requestId, voice, text, edgeTimestamp(), prosody, plainEnvelope))
+        sendText(connection, EdgeTtsProtocol.ssmlMessage(requestId, voice, text, edgeTimestamp(), prosody))
 
         val audio = ByteArrayOutputStream()
         var turnEnded = false
@@ -497,11 +465,8 @@ internal class EdgeTtsWebSocket {
             val frame = readFrame(connection.input)
             when (frame.opcode) {
                 8 -> {
-                    // cancel()/STOP/new-turn close is an expected control path, not a
-                    // synthesis failure. Check cancellation before reporting peer closure.
-                    ensureActive(isCurrent)
                     try { sendFrame(connection.output, 8, frame.payload) } catch (_: Throwable) { }
-                    throw PrematureTurnClosureException("Edge TTS closed before the synthesis turn ended.")
+                    throw EOFException("Edge TTS closed before the synthesis turn ended.")
                 }
                 9 -> sendFrame(connection.output, 10, frame.payload)
                 10 -> Unit
@@ -574,13 +539,13 @@ internal class EdgeTtsWebSocket {
     }
 
     private fun ensureActive(isCurrent: () -> Boolean) {
-        if (isCancelled || Thread.currentThread().isInterrupted || !isCurrent())
+        if (cancelled || Thread.currentThread().isInterrupted || !isCurrent())
             throw InterruptedException("Edge TTS was stopped.")
     }
 
     private fun registerSocket(socket: Socket) {
         synchronized(lock) {
-            if (isCancelled) {
+            if (cancelled) {
                 try { socket.close() } catch (_: Throwable) { }
                 throw InterruptedException("Edge TTS was stopped.")
             }
@@ -590,7 +555,7 @@ internal class EdgeTtsWebSocket {
 
     private fun adoptTlsSocket(previous: Socket, tls: SSLSocket) {
         synchronized(lock) {
-            if (isCancelled) {
+            if (cancelled) {
                 try { tls.close() } catch (_: Throwable) { }
                 throw InterruptedException("Edge TTS was stopped.")
             }
