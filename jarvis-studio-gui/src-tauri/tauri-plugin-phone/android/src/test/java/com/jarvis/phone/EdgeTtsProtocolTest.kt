@@ -42,14 +42,16 @@ class EdgeTtsProtocolTest {
     }
 
     @Test
-    fun retryFallbackUsesAValidPlainSpeakEnvelopeWithoutProsodyAttributes() {
+    fun ssmlWrapsEscapedTextInTheRequestedProsodyEnvelope() {
         val message = EdgeTtsProtocol.ssmlMessage(
             "id", "fa-IR-DilaraNeural", "سلام & <خوبی؟>\u0001", "now",
-            prosody = Prosody(rate = "-6%", pitch = "+2Hz"), plainEnvelope = true,
+            prosody = Prosody(rate = "-6%", pitch = "+2Hz"),
         )
         val xml = message.substringAfter("\r\n\r\n")
-        assertFalse(xml.contains("<prosody"))
+        assertTrue(xml.contains("<prosody"))
         assertTrue(xml.contains("<speak"))
+        assertTrue(xml.contains("rate='-6%'"))
+        assertTrue(xml.contains("pitch='+2Hz'"))
         assertTrue(xml.contains("سلام &amp; &lt;خوبی؟&gt;"))
         val parsed = javax.xml.parsers.DocumentBuilderFactory.newInstance()
             .apply { isNamespaceAware = true }
