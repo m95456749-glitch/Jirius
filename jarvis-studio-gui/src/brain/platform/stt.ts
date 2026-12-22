@@ -491,7 +491,7 @@ export function isFastExitCommand(text: string): boolean {
     .replace(/\s+/g, " ")
     .trim()
     .replace(/^فعلاً/u, "فعلا");
-  return FAST_EXIT_COMMANDS.has(normalized);
+  return FAST_EXIT_COMMANDS.has(normalized) || /(بخواب|خاموش شو|ساکت شو|ساکت باش|خداحافظ|بای|قطع کن|فعلا)/i.test(normalized);
 }
 
 /**

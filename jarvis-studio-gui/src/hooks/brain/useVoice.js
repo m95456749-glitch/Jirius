@@ -1065,6 +1065,19 @@ export function useVoice({
                 return await fallbackToForegroundMic(String(native.error));
               if (!recognized || isNoiseTranscript(recognized))
                 return await fallbackToForegroundMic("No speech result; reopening the microphone once.");
+              // Shared local fast-exit gate: do not route sleep/farewell commands through
+              // deliverWakeCommand or any provider. The native recognizer was cancelled
+              // above; keep always-on wake-word mode armed and release foreground capture.
+              if (isFastExitCommand(recognized)) {
+                continuousRef.current = false;
+                setContinuousVoice(false);
+                voiceTurnRef.current = false;
+                busyRef.current = false;
+                void setVoiceCaptureLease(false).catch(() => {});
+                setLiveTranscript("");
+                setStatus("idle");
+                return true;
+              }
               setStatus("thinking");
               try {
                 await deliverWakeRef.current?.(recognized, { heardAt: Date.now(), transcribedAt: Date.now() });
