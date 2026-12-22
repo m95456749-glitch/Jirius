@@ -203,6 +203,9 @@ jobs:
       - name: Install frontend dependencies
         working-directory: jarvis-studio-gui
         run: npm ci
+      - name: Run routing and voice regressions
+        working-directory: jarvis-studio-gui
+        run: npm test -- src/brain/routes.test.ts src/brain/ask.test.ts src/hooks/brain/useVoice.test.jsx
       - name: Build frontend assets for Android
         working-directory: jarvis-studio-gui
         run: npm run build
