@@ -863,18 +863,44 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
             return
         }
         Thread({
+            val deadline = System.nanoTime() + 500_000_000L
+            var interrupted = false
             try {
-                player?.awaitStopped()
-                if (edgeWorker != null && edgeWorker !== Thread.currentThread()) edgeWorker.join()
-            } catch (interrupted: InterruptedException) {
-                Thread.currentThread().interrupt()
-                android.util.Log.w("PhonePlugin", "speech cleanup reaper was interrupted")
-                return@Thread
+                val playerWaitMs = ((deadline - System.nanoTime()).coerceAtLeast(0L) / 1_000_000L)
+                    .coerceAtMost(250L)
+                if (playerWaitMs > 0L) player?.awaitStopped(playerWaitMs)
+                val workerWaitMs = ((deadline - System.nanoTime()).coerceAtLeast(0L) / 1_000_000L)
+                    .coerceAtMost(250L)
+                if (workerWaitMs > 0L && edgeWorker != null && edgeWorker !== Thread.currentThread())
+                    edgeWorker.join(workerWaitMs)
+            } catch (failure: InterruptedException) {
+                interrupted = true
+                android.util.Log.w("PhonePlugin", "speech cleanup reaper interrupted; continuing bounded cleanup")
+            } catch (failure: Throwable) {
+                android.util.Log.e("PhonePlugin", "speech cleanup reaper failed; continuing cleanup", failure)
+            } finally {
+                // A timed-out writer must not retain a track/socket or block wake recovery.
+                try { player?.stop() } catch (_: Throwable) { }
+                if (edgeWorker?.isAlive == true) {
+                    try { edgeWorker.interrupt() } catch (_: Throwable) { }
+                    synchronized(edgeTtsLock) {
+                        if (activeEdgeTtsClient != null && edgeTtsThread === edgeWorker) {
+                            try { activeEdgeTtsClient?.cancel() } catch (_: Throwable) { }
+                        }
+                    }
+                }
+                if (edgeWorker?.isAlive != true) {
+                    synchronized(edgeTtsLock) {
+                        if (edgeTtsThread === edgeWorker) edgeTtsThread = null
+                    }
+                }
+                // Do not let a failed/timed-out worker suppress the state transition.
+                try { activity.runOnUiThread { onMain() } }
+                catch (failure: Throwable) {
+                    android.util.Log.e("PhonePlugin", "could not post speech completion to main thread", failure)
+                }
+                if (interrupted) Thread.currentThread().interrupt()
             }
-            synchronized(edgeTtsLock) {
-                if (edgeTtsThread === edgeWorker) edgeTtsThread = null
-            }
-            activity.runOnUiThread { onMain() }
         }, "arvo-speech-reaper").apply {
             isDaemon = true
             start()

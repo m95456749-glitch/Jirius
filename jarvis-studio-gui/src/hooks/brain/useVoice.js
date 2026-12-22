@@ -157,7 +157,10 @@ export function useVoice({
         if (generation !== listenGenerationRef.current) return false;
         // Await actual native AudioRecord release for EVERY foreground capture.
         await setVoiceCaptureLease(true);
-        if (generation !== listenGenerationRef.current) return false;
+        if (generation !== listenGenerationRef.current) {
+          await setVoiceCaptureLease(false).catch(() => {});
+          return false;
+        }
         micRef.current?.cancel();
         micRef.current = provider === "android"
           ? new NativeMicRecorder(stored.language, (partial) => {
