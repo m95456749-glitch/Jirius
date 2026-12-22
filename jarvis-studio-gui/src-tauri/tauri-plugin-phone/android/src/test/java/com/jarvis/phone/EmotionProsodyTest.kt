@@ -24,8 +24,8 @@ class EmotionProsodyTest {
         val reading = EmotionDetector.detect("قبول شدم! خیلی خوشحالم!")
         assertEquals(Emotion.HAPPY, reading.emotion)
         val prosody = ProsodyProfile.forReading(reading)
-        assertEquals("+5%", prosody.rate)
-        assertEquals("+6%", prosody.pitch)
+        assertEquals("-6%", prosody.rate)
+        assertEquals("+2Hz", prosody.pitch)
     }
 
     @Test
@@ -76,29 +76,28 @@ class EmotionProsodyTest {
         val message = EdgeTtsProtocol.ssmlMessage(
             requestId = "id",
             voice = "fa-IR-DilaraNeural",
-            text = "خوبی؟ عالی! خب [micro-pause] بگو، باشه؟",
+            text = "خوبی؟ عالی! خب... بگو، باشه؟",
             timestamp = "now",
             prosody = prosody,
         )
         assertTrue(message.contains("name='fa-IR-DilaraNeural'"))
-        assertTrue(message.contains("rate='+5%'"))
-        assertTrue(message.contains("pitch='+6%'"))
-        assertTrue(message.contains("<break time=\"250ms\"/>"))
-        assertTrue(message.contains("خوبی؟ عالی! خب "))
+        assertTrue(message.contains("rate='-6%'"))
+        assertTrue(message.contains("pitch='+2Hz'"))
+        assertTrue(message.contains("خوبی؟ عالی! خب... بگو، باشه؟"))
     }
 
     @Test
     fun nullProsodyUsesTheNaturalUnhurriedBaseline() {
         val message = EdgeTtsProtocol.ssmlMessage("id", "fa-IR-DilaraNeural", "سلام", "now")
-        assertTrue(message.contains("rate='+5%'"))
-        assertTrue(message.contains("pitch='+6%'"))
+        assertTrue(message.contains("rate='-7%'"))
+        assertTrue(message.contains("pitch='+1Hz'"))
         assertTrue(message.contains("volume='+0%'"))
     }
 
     @Test
     fun malformedProsodyIsClampedToSafeBounds() {
         val clamped = ProsodyProfile.ssmlAttributes(Prosody(rate = "+999%", pitch = "-999Hz", volume = "+999%"))
-        assertEquals("+5%", clamped.rate)
+        assertEquals("-6%", clamped.rate)
         assertEquals("+1Hz", clamped.pitch)
         assertEquals("+20%", clamped.volume)
     }
@@ -109,10 +108,9 @@ class EmotionProsodyTest {
         for (emotion in Emotion.values()) {
             val prosody = ProsodyProfile.ssmlAttributes(ProsodyProfile.forReading(EmotionReading(emotion, 0.8f, false)))
             assertTrue(prosody.rate.endsWith("%"))
-            assertTrue(prosody.pitch.endsWith("Hz") || prosody.pitch.endsWith("%"))
-            assertTrue(prosody.rate.removeSuffix("%").toInt() in -8..5)
-            if (prosody.pitch.endsWith("Hz")) assertTrue(prosody.pitch.removeSuffix("Hz").toInt() in 1..6)
-            else assertTrue(prosody.pitch.removeSuffix("%").toInt() in -6..6)
+            assertTrue(prosody.pitch.endsWith("Hz"))
+            assertTrue(prosody.rate.removeSuffix("%").toInt() in -8..-6)
+            assertTrue(prosody.pitch.removeSuffix("Hz").toInt() in 1..2)
             seen += prosody
         }
         // SAD, HAPPY, ANGRY, ANXIOUS, FOCUSED, NEUTRAL are all distinct shapes.

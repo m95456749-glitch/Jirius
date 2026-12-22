@@ -46,29 +46,11 @@ internal object EdgeTtsProtocol {
     ): String {
         val parts = voice.split('-')
         val locale = if (parts.size >= 2) "${parts[0]}-${parts[1]}" else "en-US"
-        val chosen = ProsodyProfile.ssmlAttributes(prosody ?: Prosody(rate = "+5%", pitch = "+6%"))
-        // Convert only our explicit pause control tokens into SSML; escape all remaining
-        // user text and attribute values so input cannot inject markup.
-        val pauseToken = Regex("""\[micro-pause\]|\[pause\]|\[breath\]|\[chuckle\]""")
-        val body = buildString {
-            var cursor = 0
-            pauseToken.findAll(text).forEach { match ->
-                append(EdgeTtsText.escapeXml(text.substring(cursor, match.range.first)))
-                when (match.value) {
-                    "[micro-pause]" -> append("<break time=\"250ms\"/>")
-                    "[pause]", "[breath]" -> append("<break time=\"350ms\"/>")
-                    "[chuckle]" -> Unit // Non-verbal markers are never spoken literally.
-                }
-                cursor = match.range.last + 1
-            }
-            append(EdgeTtsText.escapeXml(text.substring(cursor)))
-        }
-        val safeVoice = EdgeTtsText.escapeXml(voice)
-        val safeLocale = EdgeTtsText.escapeXml(locale)
+        val chosen = ProsodyProfile.ssmlAttributes(prosody ?: Prosody(rate = "-7%", pitch = "+1Hz"))
         val ssml = "<speak version='1.0' xmlns='http://www.w3.org/2001/10/synthesis' " +
-            "xml:lang='$safeLocale'><voice name='$safeVoice'><prosody pitch='${chosen.pitch}' " +
+            "xml:lang='$locale'><voice name='$voice'><prosody pitch='${chosen.pitch}' " +
             "rate='${chosen.rate}' volume='${chosen.volume}'>" +
-            "$body</prosody></voice></speak>"
+            "${EdgeTtsText.escapeXml(text)}</prosody></voice></speak>"
         return "X-RequestId:$requestId\r\n" +
             "Content-Type:application/ssml+xml\r\n" +
             "X-Timestamp:${timestamp}Z\r\n" +

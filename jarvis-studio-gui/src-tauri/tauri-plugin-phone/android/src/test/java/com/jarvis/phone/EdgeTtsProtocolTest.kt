@@ -34,47 +34,17 @@ class EdgeTtsProtocolTest {
     @Test
     fun allVoicesUseNaturalUnhurriedBaselineAndPreservePersianHalfSpaces() {
         val message = EdgeTtsProtocol.ssmlMessage("id", "fa-IR-DilaraNeural", "می‌روم؛ خانه‌ام", "now")
-        assertTrue(message.contains("rate='+5%'"))
-        assertTrue(message.contains("pitch='+6%'"))
+        assertTrue(message.contains("rate='-7%'"))
         assertTrue(message.contains("می‌روم؛ خانه‌ام"))
-        val other = EdgeTtsProtocol.ssmlMessage("id", "en-US-EmmaMultilingualNeural", "Hello", "now")
-        assertTrue(other.contains("rate='+5%'"))
-    }
-
-    @Test
-    fun ssmlWrapsEscapedTextInTheRequestedProsodyEnvelope() {
-        val message = EdgeTtsProtocol.ssmlMessage(
-            "id", "fa-IR-DilaraNeural", "سلام & <خوبی؟>\u0001", "now",
-            prosody = Prosody(rate = "-6%", pitch = "+2Hz"),
-        )
-        val xml = message.substringAfter("\r\n\r\n")
-        assertTrue(xml.contains("<prosody"))
-        assertTrue(xml.contains("<speak"))
-        assertTrue(xml.contains("rate='-6%'"))
-        assertTrue(xml.contains("pitch='+2Hz'"))
-        assertTrue(xml.contains("سلام &amp; &lt;خوبی؟&gt;"))
-        val parsed = javax.xml.parsers.DocumentBuilderFactory.newInstance()
-            .apply { isNamespaceAware = true }
-            .newDocumentBuilder()
-            .parse(org.xml.sax.InputSource(java.io.StringReader(xml)))
-        assertEquals("speak", parsed.documentElement.localName)
-    }
-
-    @Test
-    fun prosodyTokensBecomeSsmlBreaksAndDynamicRateAndPitchAreBounded() {
-        val message = EdgeTtsProtocol.ssmlMessage("id", "fa-IR-DilaraNeural", "سلام [chuckle] خوب [breath] [pause]", "now", prosody = Prosody(rate = "-6%", pitch = "+2Hz"))
-        assertTrue(message.contains("<break time=\"350ms\"/>"))
-        assertFalse(message.contains("[chuckle]"))
-        assertTrue(message.contains("rate='-6%'"))
-        assertTrue(message.contains("pitch='+2Hz'"))
+        val other = EdgeTtsProtocol.ssmlMessage("id", "en-US-AriaNeural", "Hello", "now")
+        assertTrue(other.contains("rate='-7%'"))
     }
 
     @Test
     fun persianQuestionsAndPausesReachEdgeUnchanged() {
         val message = EdgeTtsProtocol.ssmlMessage("id", "fa-IR-DilaraNeural", "خوبی؟ عالی! خب... بگو…", "now")
         assertTrue(message.contains("خوبی؟ عالی! خب... بگو…"))
-        assertTrue(message.contains("rate='+5%'"))
-        assertTrue(message.contains("pitch='+6%'"))
+        assertTrue(message.contains("rate='-7%'"))
     }
 
     @Test

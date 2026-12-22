@@ -6,39 +6,42 @@ package com.jarvis.phone
  * pair so Dilara sounds warm for sadness, brighter for excitement, steady for focus, and
  * natural otherwise. No other voice is ever requested; the system TTS is never a fallback.
  *
- * Values are bounded strings, including the conversational baseline (+5% rate, +6% pitch),
- * so malformed readings can never emit invalid SSML. Pure JVM — no Android imports.
+ * Values are bounded strings ("-7%", "-8%", "+1Hz", "+4Hz") so a hand-written or
+ * malformed reading can never emit invalid SSML. Pure JVM — no Android imports.
  */
 data class Prosody(val rate: String, val pitch: String, val volume: String = "+0%") {
     companion object {
-        /** Bright, warm conversational baseline passed as bounded SSML prosody attributes. */
-        val NEUTRAL = Prosody(rate = "+5%", pitch = "+6%")
+        /** Calm 0.93x speech and a slight pitch lift for natural conversational playback. */
+        val NEUTRAL = Prosody(rate = "-7%", pitch = "+1Hz")
     }
 }
 
 object ProsodyProfile {
-    /** Bound SSML attributes while allowing the requested conversational +5% / +6% baseline. */
+    /** Keep playback inside 0.92–0.94 rate and a gentle +1–2 Hz pitch lift. */
     private const val MIN_RATE = -8
-    private const val MAX_RATE = 5
+    private const val MAX_RATE = -6
     private const val MIN_PITCH = 1
-    private const val MAX_PITCH = 6
+    private const val MAX_PITCH = 2
 
     /**
-     * The prosody for [reading]. Neutral replies use the warm conversational baseline;
-     * emotional readings may gently adjust it while remaining inside bounded SSML ranges.
+     * The prosody for [reading]. The neutral case returns the exact historic Edge values
+     * so an emotion-free reply synthesizes identically to before this change.
      */
     fun forReading(reading: EmotionReading): Prosody = when (reading.emotion) {
-        Emotion.NEUTRAL -> Prosody.NEUTRAL
+        Emotion.NEUTRAL -> {
+            // A brief greeting or yes/no still reads slightly brisker, as conversation does.
+            if (reading.brevity) Prosody(rate = "-6%", pitch = "+2Hz") else Prosody.NEUTRAL
+        }
         // Softer, slower, lower: comfort for sadness, never a cartoon sad voice.
         Emotion.SAD -> Prosody(rate = "-8%", pitch = "+1Hz", volume = "-4%")
         // Brighter within the requested unhurried range, with a gentle pitch lift.
-        Emotion.HAPPY -> Prosody(rate = "+5%", pitch = "+6%", volume = "+4%")
+        Emotion.HAPPY -> Prosody(rate = "-6%", pitch = "+2Hz", volume = "+4%")
         // Calm and steady: de-escalate anger rather than mirror it.
         Emotion.ANGRY -> Prosody(rate = "-7%", pitch = "+1Hz", volume = "-2%")
         // Reassuring, even pacing for worry.
         Emotion.ANXIOUS -> Prosody(rate = "-8%", pitch = "+1Hz", volume = "-3%")
         // Efficient and focused: a touch quicker, still within the calm range.
-        Emotion.FOCUSED -> Prosody(rate = "+4%", pitch = "+5%")
+        Emotion.FOCUSED -> Prosody(rate = "-6%", pitch = "+1Hz")
     }
 
     /**
@@ -58,7 +61,7 @@ object ProsodyProfile {
     /** Build the SSML prosody attribute string for [rate]/[pitch]/[volume] after clamping. */
     fun ssmlAttributes(prosody: Prosody): Prosody = Prosody(
         rate = percent(prosody.rate, MIN_RATE, MAX_RATE),
-        pitch = pitch(prosody.pitch),
+        pitch = hertz(prosody.pitch, MIN_PITCH, MAX_PITCH),
         volume = percent(prosody.volume, -20, 20),
     )
 
@@ -71,14 +74,9 @@ object ProsodyProfile {
         return "${if (clamped >= 0) "+" else ""}$clamped%"
     }
 
-    private fun pitch(value: String): String {
-        val relative = PERCENT.matchEntire(value)?.groupValues?.get(1)?.toIntOrNull()
-        if (relative != null) {
-            val clamped = relative.coerceIn(-MAX_PITCH, MAX_PITCH)
-            return "${if (clamped >= 0) "+" else ""}$clamped%"
-        }
-        val parsed = HERTZ.matchEntire(value)?.groupValues?.get(1)?.toIntOrNull() ?: MIN_PITCH
-        val clamped = parsed.coerceIn(MIN_PITCH, MAX_PITCH)
+    private fun hertz(value: String, min: Int, max: Int): String {
+        val parsed = HERTZ.matchEntire(value)?.groupValues?.get(1)?.toIntOrNull() ?: 0
+        val clamped = parsed.coerceIn(min, max)
         return "${if (clamped >= 0) "+" else ""}${clamped}Hz"
     }
 }

@@ -10,11 +10,6 @@
  */
 
 import { invoke } from "@tauri-apps/api/core";
-import { processProsodyStream } from "../../utils/prosodyFilter";
-import { AcousticStitcher } from "../audio/acousticStitcher";
-import { emotionalMomentum } from "../conversation/emotionalMomentum";
-import { naturalizePersian } from "./persianNaturalizer";
-import { prosodyForMood } from "./prosodyMapper";
 import type { SpeechOptions, SpeechTextStream, TextToSpeech } from "./index";
 import { inTauri } from "../tools/httpClient";
 import { bytesToBase64 } from "../tools/base64";
@@ -25,12 +20,6 @@ import { prepareTtsSegments, prepareTtsText } from "../formatting";
 import { SpeechSentenceBuffer } from "../tts/sentenceBuffer";
 import { getLanguage } from "../../i18n";
 import { speechLanguageTag, type AppLanguage } from "../language";
-
-function emitProsodyTokens(tokens: string[]): void {
-  if (tokens.length && typeof window !== "undefined") {
-    window.dispatchEvent(new CustomEvent("nex:prosody", { detail: { tokens } }));
-  }
-}
 
 /** The native TTS engine's language state, as pollSpeaking reports it. */
 export interface TtsStatus {
@@ -70,7 +59,6 @@ async function nativeSpeak(text: string, options: SpeechOptions = {}): Promise<v
 // "speaking" status (and anything gated on it, like the phone-control STOP banner)
 // disappear early on longer replies whose real duration ran past the guess.
 let stopCurrent: (() => void) | null = null;
-let browserAcousticStitcher: AcousticStitcher | null = null;
 let cloudSpeechAbort: AbortController | null = null;
 /** Bumped by every stop() (and every speak()). A STOP that lands while the native speak
  *  call is still in flight finds no `stopCurrent` to cut short, and the wait that started
@@ -439,27 +427,9 @@ async function beginEdgeSpeechStream(
   let streamError: unknown;
   let writes: Promise<void> = Promise.resolve();
   let nativeCancel: Promise<void> | null = null;
-  let prosodyCarry = "";
   // Stream only at real sentence boundaries; never invent a word-count cutoff.
   const buffer = new SpeechSentenceBuffer(language);
   let liveText = "";
-  const pushProsodySafeDelta = (delta: string) => {
-    const combined = prosodyCarry + delta;
-    let held = 0;
-    for (const token of ["[chuckle]", "[pause]", "[breath]"]) {
-      for (let size = 1; size < token.length; size++) {
-        if (combined.endsWith(token.slice(0, size))) held = Math.max(held, size);
-      }
-    }
-    const safe = held ? combined.slice(0, -held) : combined;
-    prosodyCarry = held ? combined.slice(-held) : "";
-    const processed = processProsodyStream(safe);
-    emitProsodyTokens(processed.detectedTokens);
-    const chunk = processed.cleanTextForTTS
-      ? `${/^\s/.test(safe) ? " " : ""}${processed.cleanTextForTTS}${/\s$/.test(safe) ? " " : ""}`
-      : "";
-    for (const sentence of buffer.push(chunk)) enqueue(sentence);
-  };
 
   const authorization = withEdgeTtsAuthorization(controller.signal, async (signal) => {
     authorizedSignal = signal;
@@ -557,32 +527,27 @@ async function beginEdgeSpeechStream(
       if (finished || cancelled || !delta) return false;
       if (!options.liveDeltas) return false;
       liveText += delta;
-      pushProsodySafeDelta(delta);
+      for (const chunk of buffer.push(delta)) enqueue(chunk);
       return true;
     },
     reset() {
       if (finished || cancelled) return;
       if (liveText) { void cancelStream(); return; }
       buffer.reset();
-      prosodyCarry = "";
     },
     async finish(finalText: string) {
       if (finished || cancelled) return;
       const final = finalText.trim();
       // The caller supplies the final, displayed, reviewed answer, never speculative
       // text. Rebuild from that authoritative answer even after a route/reset/recheck.
-      const prosody = processProsodyStream(finalText);
-      const clean = prepareTtsText(prosody.cleanTextForTTS, language);
+      const clean = prepareTtsText(finalText, language);
       if (options.liveDeltas && liveText) {
         if (!final.startsWith(liveText.trim())) {
           await cancelStream();
           throw new Error("Streamed answer was revised; playback stopped without replay.");
         }
-        const tail = processProsodyStream(prosodyCarry + final.slice(liveText.length));
-        emitProsodyTokens(tail.detectedTokens);
-        for (const chunk of buffer.push(prepareTtsText(tail.cleanTextForTTS, language))) enqueue(chunk);
+        for (const chunk of buffer.push(final.slice(liveText.length))) enqueue(chunk);
       } else {
-        emitProsodyTokens(prosody.detectedTokens);
         buffer.reset();
         for (const chunk of buffer.push(clean)) enqueue(chunk);
       }
@@ -634,17 +599,6 @@ export async function speakNativeLocal(text: string, language: AppLanguage = "fa
     await waitForNativeSpeech(clean, mine, undefined, "local Android", estimateMs(clean));
 }
 
-/** Cut current playback and await Android's stop completion so AudioFocus is released. */
-export function stopAndReleaseSpeech(): Promise<void> {
-  generation++;
-  cloudSpeechAbort?.abort();
-  cloudSpeechAbort = null;
-  if (stopCurrent) stopCurrent();
-  try { synth()?.cancel(); } catch { /* ignore */ }
-  if (!inTauri()) return Promise.resolve();
-  return queueNative(() => invoke("plugin:phone|stop_speaking").catch(() => {})).then(() => {});
-}
-
 export const webSpeechTTS: TextToSpeech = {
   beginStream(options: SpeechOptions, signal?: AbortSignal): Promise<SpeechTextStream | null> {
     // Android's one-shot native queue must inspect the full response before deciding
@@ -654,26 +608,6 @@ export const webSpeechTTS: TextToSpeech = {
   },
 
   async speak(text: string, options?: SpeechOptions): Promise<void> {
-    text = naturalizePersian(text, emotionalMomentum.mood);
-    if (!inTauri() && /\\[(?:chuckle|breath|pause)\\]/iu.test(text)) {
-      const mine = ++generation;
-      browserAcousticStitcher?.abort();
-      const stitcher = new AcousticStitcher(async (chunk, signal) => {
-        if (signal.aborted || mine !== generation) throw new DOMException("Cancelled", "AbortError");
-        await webSpeechTTS.speak(chunk, options);
-      });
-      browserAcousticStitcher = stitcher;
-      stopCurrent?.();
-      stopCurrent = () => stitcher.abort();
-      await stitcher.enqueue(text).finally(() => {
-        if (browserAcousticStitcher === stitcher) browserAcousticStitcher = null;
-        if (stopCurrent) stopCurrent = null;
-      });
-      return;
-    }
-    const prosody = processProsodyStream(text);
-    emitProsodyTokens(prosody.detectedTokens);
-    text = prosody.cleanTextForTTS;
     // The transcript can contain Markdown, emojis and locale-formatted numbers. Normalize
     // it once for speech so Edge, Gemini, Android and browser voices read the same words.
     const language = options?.language === "en" ? "en" : options?.language === "fa" ? "fa" : getLanguage();
@@ -712,14 +646,10 @@ export const webSpeechTTS: TextToSpeech = {
             return;
           } catch (error) {
             if (mine !== generation || (error instanceof DOMException && error.name === "AbortError")) return;
-            const detail = error instanceof Error ? error.message : String(error);
-            // Do not silently route Persian into Android's often-missing/fa-less TTS.
-            // Surface the real native Edge failure so the caller can recover/report it.
-            throw new Error(`Edge TTS connection or playback failed: ${detail}`, { cause: error });
           }
         }
-        // No Edge consent means this route was not attempted; a consented Edge failure
-        // above is reported instead of being hidden by Android's built-in voice.
+        // Missing consent, network failure, or Edge service outage falls through to
+        // local Android speech rather than aborting the wake conversation.
       }
 
       if (options?.engine === "gemini" && options.apiKey?.trim() && !needsNativeScriptRouting) {
@@ -768,9 +698,8 @@ export const webSpeechTTS: TextToSpeech = {
           utterance.lang = speechLanguageTag(part.language);
           const voice = pickVoice(s, part.language);
           if (voice) utterance.voice = voice;
-          const mappedProsody = prosodyForMood(emotionalMomentum.mood);
-          utterance.rate = mappedProsody.rate;
-          utterance.pitch = mappedProsody.pitch;
+          utterance.rate = part.language === "fa" ? 0.97 : 1.0;
+          utterance.pitch = part.language === "fa" ? 1.02 : 1.0;
           utterance.onend = speakNext;
           utterance.onerror = speakNext;
           s.speak(utterance);
@@ -788,7 +717,16 @@ export const webSpeechTTS: TextToSpeech = {
   },
 
   stop(): Promise<void> {
-    void stopAndReleaseSpeech();
+    generation++;
+    cloudSpeechAbort?.abort();
+    cloudSpeechAbort = null;
+    if (inTauri()) void queueNative(() => invoke("plugin:phone|stop_speaking").catch(() => {}));
+    if (stopCurrent) stopCurrent(); // cut the native "speaking" wait short
+    try {
+      synth()?.cancel();
+    } catch {
+      /* ignore */
+    }
     return Promise.resolve();
   },
 };

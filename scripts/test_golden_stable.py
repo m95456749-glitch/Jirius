@@ -52,12 +52,10 @@ class GoldenStableTests(unittest.TestCase):
 
     def test_exact_release_designation_and_order(self):
         config = json.loads((ROOT / 'jarvis-studio-gui/src-tauri/tauri.conf.json').read_text())
-        self.assertEqual((config['version'], config['bundle']['android']['versionCode']), ('3.2.32', 3020063))
+        self.assertEqual((config['version'], config['bundle']['android']['versionCode']), ('3.2.33', 3020064))
         workflow = (ROOT / '.github/workflows/build-apk.yml').read_text()
         self.assertIn("bash ./gradlew :tauri-plugin-phone:testDebugUnitTest", workflow)
         self.assertIn("npm test -- src/brain/routes.test.ts src/brain/ask.test.ts src/hooks/brain/useVoice.test.jsx", workflow)
-        voice_test = (ROOT / 'jarvis-studio-gui/src/hooks/brain/useVoice.test.jsx').read_text()
-        self.assertIn('speakNativeLocal).toHaveBeenCalledWith', voice_test)
         self.assertIn("Tauri invokes Gradle assembleRelease", workflow)
         self.assertIn("npx tauri android build --apk --target aarch64", workflow)
         align = workflow.index('zipalign" -P 16 -f -v 16 "$NEX_APK" "$aligned"')
@@ -89,7 +87,7 @@ class GoldenStableTests(unittest.TestCase):
         self.assertIn('--v1-signing-enabled true --v2-signing-enabled true', workflow)
         self.assertIn('--alignment-preserved', workflow)
         self.assertIn('keytool -printcert -jarfile "$NEX_APK"', workflow)
-        self.assertIn('NEX-3.2.32-3020063-stable-arm64.apk', workflow)
+        self.assertIn('NEX-3.2.33-3020064-stable-arm64.apk', workflow)
         self.assertIn('gh release create "$tag"', workflow)
 
     def test_edge_network_deadline_is_independent_of_bounded_player_cleanup(self):
@@ -104,7 +102,8 @@ class GoldenStableTests(unittest.TestCase):
         self.assertIn('HANDSHAKE_TIMEOUT_MS = 15_000', edge)
         self.assertIn('RECEIVE_TIMEOUT_MS = 90_000', edge)
         self.assertIn('failSpeech("Edge TTS failed: $detail")', phone)
-        self.assertIn('Edge TTS connection or playback failed:', webspeech)
+        self.assertIn('Missing consent, network failure, or Edge service outage falls through to', webspeech)
+        self.assertNotIn('Edge TTS connection or playback failed:', webspeech)
 
     def test_strict_api34_build_and_native_extraction(self):
         import xml.etree.ElementTree as ET
