@@ -69,6 +69,16 @@ internal class NativeSpeechArgs {
     var id: String = ""
     var language: String = "fa"
     var audio: String = ""
+    var followUp: Boolean = false
+}
+
+@InvokeArg
+internal class CompanionArgs {
+    /** "observe" (read the user's text/emotion), "remember", "context", "state", "policy",
+     *  "barge", "turn". Unknown actions are rejected. */
+    var action: String = ""
+    var text: String = ""
+    var kind: String = "fact"
 }
 
 @InvokeArg
@@ -539,13 +549,51 @@ class GestureStartArgs {
 
 @TauriPlugin(permissions = [Permission(alias = "microphone", strings = [android.Manifest.permission.RECORD_AUDIO])])
 class PhonePlugin(private val activity: Activity) : Plugin(activity) {
-
     companion object {
+        @Volatile
+        var currentActivity: Activity? = null
+            private set
+        @Volatile
+        private var currentPlugin: PhonePlugin? = null
         const val REMINDER_CHANNEL_ID = "jarvis_reminders"
         private const val EDGE_TTS_CONSENT_NAME = "edgeTtsConsent"
         private const val EDGE_TTS_CONSENT_VERSION = "edge-tts-transcript-v1"
         private val VERIFICATION_RECEIPT =
             Regex("^aura\\.verify\\.v1:(model|deterministic):[a-f0-9]{64}$")
+
+        /** Native wake completion enters the same Activity-backed SpeechRecognizer here,
+         *  with no JavaScript/Tauri command required to start recording. */
+        @JvmStatic
+        fun startNativeSpeechDirect(activity: Activity) {
+            val main = android.os.Handler(android.os.Looper.getMainLooper())
+            val start = Runnable {
+                val liveActivity = currentActivity?.takeUnless { it.isFinishing || it.isDestroyed }
+                    ?: activity.takeUnless { it.isFinishing || it.isDestroyed }
+                if (liveActivity == null) {
+                    return@Runnable
+                }
+                val plugin = currentPlugin
+                if (plugin == null || plugin.activity !== liveActivity) {
+                    return@Runnable
+                }
+                currentActivity = liveActivity
+                plugin.startNativeSpeechDirectOnMain(liveActivity)
+            }
+            val handoff = Runnable {
+                WakeWordService.pauseForSpeech {
+                    // A joined recorder teardown is the hard barrier; HyperOS also needs
+                    // a brief device-side settle before SpeechRecognizer takes the mic.
+                    main.postDelayed(start, 150L)
+                }
+            }
+            if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) handoff.run()
+            else main.post(handoff)
+        }
+    }
+
+    init {
+        currentActivity = activity
+        currentPlugin = this
     }
 
     // An exception escaping a launch would kill the process (and the wake word and STOP
@@ -582,10 +630,19 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
     private val autonomyDao by lazy { AutonomyTaskDatabase.get(activity).tasks() }
     private val deviceIdentity by lazy { DeviceIdentityManager(activity.applicationContext) }
     private val secureSecrets by lazy { SecureSecretStore(activity.applicationContext) }
+    /** Pillar 1: conversational turn state, emotion, prosody and persistent companion
+     *  memory. Pillar 2: thermal-aware resource policy. Everything runs off the UI thread.
+     *  Held via Lazy so onDestroy can tell whether it was ever created before shutting it
+     *  down (never construct it just to dispose of it). */
+    private val conversationalLazy = lazy { ConversationalEngine(activity.applicationContext) }
+    private val conversational by conversationalLazy
     private val tvAdb by lazy { TvAdb(activity.applicationContext) }
 
     override fun load(webView: WebView) {
         super.load(webView)
+        nativeSpeechWebView = webView
+        currentActivity = activity
+        currentPlugin = this
         AppUpdates.initialize(activity)
         AppUpdates.listener = { trigger("app-update", JSObject()) }
         createReminderChannel()
@@ -654,11 +711,9 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
     private var speechError: String? = null
     private var edgeFallbackPending = false
 
-    // ── Built-in Persian voice (optional — see scripts/fetch-tts-fa.mjs) ──────────────
-    // The engine is compiled into the plugin only when the voice was fetched, so it is reached
-    // by reflection: a build without it leaves every code path below on the system engine, which
-    // is exactly today's behaviour. Persian runs of a reply go to the neural voice; Latin runs
-    // (and the whole of an English reply) stay on the system engine, which pronounces them.
+    // ── Paired Persian and English engines ─────────────────────────────────────────────
+    // The bundled Persian neural engine is optional and loaded by reflection. Persian runs
+    // use it; Latin runs use Android's native en-US/en-GB voice, sequentially in one session.
     @Volatile private var embedded: EmbeddedSpeaker? = null
     private var embeddedLookedUp = false
     @Volatile private var voicePluginDestroyed = false
@@ -696,12 +751,24 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
 
     private fun ensureTts() {
         ensureEmbedded()
-        ttsInitializationFinished = true
-        pendingSpeak?.let { startSpeech(it) }
-        pendingSpeak = null
+        if (tts != null || ttsInitializationFinished) return
+        tts = TextToSpeech(activity.applicationContext) { status ->
+            activity.runOnUiThread {
+                ttsReady = status == TextToSpeech.SUCCESS
+                ttsInitializationFinished = true
+                tts?.setOnUtteranceProgressListener(object : android.speech.tts.UtteranceProgressListener() {
+                    override fun onStart(utteranceId: String?) { speaking = true }
+                    override fun onDone(utteranceId: String?) { activity.runOnUiThread { advanceSystemSpeech(utteranceId) } }
+                    @Deprecated("Deprecated by Android")
+                    override fun onError(utteranceId: String?) { activity.runOnUiThread { failSystemSpeech(utteranceId, "English system voice failed.") } }
+                    override fun onError(utteranceId: String?, errorCode: Int) { activity.runOnUiThread { failSystemSpeech(utteranceId, "English system voice failed ($errorCode).") } }
+                })
+                pendingSpeak?.let { pendingSpeak = null; startSpeech(it) }
+            }
+        }
     }
 
-    /** Optional bundled Persian engine; never initialize Android System TTS. */
+    /** Optional bundled Persian neural engine, paired with the phone's native English voice. */
     @Synchronized
     private fun ensureEmbedded() {
         if (voicePluginDestroyed || embeddedLookedUp) return
@@ -843,8 +910,8 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
         val engine = tts ?: return
         configuredTtsLanguage = language
         try {
-            engine.setSpeechRate(0.92f)
-            engine.setPitch(0.86f)
+            engine.setSpeechRate(0.93f)
+            engine.setPitch(1.02f)
             val wanted = if (language == "fa") Locale("fa", "IR") else Locale.UK
             val availability = try {
                 engine.isLanguageAvailable(wanted)
@@ -866,33 +933,35 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
         }
     }
 
-    /** The best available voice for [lang]: a calm male/enhanced one, then the country. */
+    /** Prefer the highest-quality available voice for [lang], then locale and latency. */
     private fun pickTtsVoice(engine: TextToSpeech, lang: String) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.LOLLIPOP) return
         val voices = engine.voices ?: return
         val pool = voices.filter { v -> (v.locale?.language ?: "") == lang }
         // Never select a voice of another language just because the desired pool is empty.
         val candidates = pool
-        val country = if (lang == "fa") "IR" else "GB"
-        val picked = candidates.firstOrNull { v ->
-            val n = v.name.lowercase()
-            (n.contains("male") || n.contains("daniel") || n.contains("david") || n.contains("ryan"))
-                && !n.contains("female")
-        } ?: candidates.firstOrNull { v ->
-            val n = v.name.lowercase()
-            n.contains("network") || n.contains("neural") || n.contains("enhanced")
-        } ?: candidates.firstOrNull { v ->
-            (v.locale?.country ?: "").equals(country, ignoreCase = true)
-        } ?: candidates.firstOrNull()
+        val country = engine.language?.country?.takeIf { it.isNotBlank() }
+            ?: if (lang == "fa") "IR" else "US"
+        val picked = candidates.maxWithOrNull(
+            compareBy<android.speech.tts.Voice> { it.quality }
+                .thenBy { (it.locale?.country ?: "").equals(country, ignoreCase = true) }
+                .thenBy {
+                    val name = it.name.lowercase()
+                    name.contains("neural") || name.contains("enhanced") || name.contains("premium")
+                }
+                .thenBy { -it.latency },
+        )
         if (picked != null) engine.voice = picked
     }
 
-    /**
-     * Speak a whole reply as a sequence of script runs, each with the voice that reads it best:
-     * Persian runs on the built-in neural voice, Latin runs ("Groq", "API", "Redmi") on the phone's
-     * own engine. An English reply ([ttsLanguage] == "en") is left whole for the system engine, so
-     * English is unchanged.
-     */
+    /** Keep speech focus across all Persian-neural and native-English chunks in one reply. */
+    private fun getSpeechAudioSession(): SpeechAudioSession {
+        return speechAudioSession ?: SpeechAudioSession(AndroidSpeechAudioBackend(activity)) {
+            // Callbacks are on main. An interrupted reply is not a completed reply.
+            failSpeech("Audio playback was interrupted.")
+        }.also { speechAudioSession = it }
+    }
+
     private fun startSpeech(text: String) {
         edgeFallbackPending = false
         val generation = ++speakGeneration
@@ -900,12 +969,7 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
         pcmSpeechPlayer?.stop()
         pcmSpeechPlayer = null
         WakeWordService.pauseForSpeech()
-        val session = speechAudioSession ?: try {
-            SpeechAudioSession(AndroidSpeechAudioBackend(activity)) {
-                // Callbacks are on main. An interrupted reply is not a completed reply.
-                failSpeech("Audio playback was interrupted.")
-            }.also { speechAudioSession = it }
-        } catch (_: Exception) {
+        val session = try { getSpeechAudioSession() } catch (_: Exception) {
             failSpeech("Could not initialize Android audio playback.")
             return
         }
@@ -927,29 +991,50 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
             return
         }
         val part = parts[index]
-        if (part.persian && embeddedReady()) {
-            embedded?.speak(part.text) { finished, error ->
-                // The engine reports back on its own worker thread.
+        if (part.persian) {
+            val voice = embedded
+            if (voice == null || !embeddedReady()) {
+                failSpeech("Built-in Persian voice unavailable.")
+                return
+            }
+            voice.speak(part.text, 0.97f) { finished, error ->
                 activity.runOnUiThread {
                     if (generation != speakGeneration) return@runOnUiThread
                     when {
-                        error != null -> systemSpeak(part.text, persian = true) {
-                            playParts(generation, parts, index + 1)
-                        }
+                        error != null -> failSpeech("Built-in Persian voice playback failed: $error")
                         finished -> playParts(generation, parts, index + 1)
                         else -> failSpeech("Persian voice playback stopped before completion.")
                     }
                 }
             }
-        } else {
-            systemSpeak(part.text, persian = part.persian) { playParts(generation, parts, index + 1) }
+            return
         }
-    }
 
-    /** One run through the phone's own engine; [next] runs on the main thread once it is done. */
-    @Suppress("UNUSED_PARAMETER")
-    private fun systemSpeak(text: String, persian: Boolean, next: () -> Unit) {
-        failSpeech("Android System TTS is disabled. Select Dilara (Edge) with cloud voice consent.")
+        // Latin-script runs use a real English locale/voice; the system language is not
+        // changed. Queue one segment at a time on the same AudioFocus session.
+        val engine = tts
+        if (engine == null || !ttsReady) {
+            failSpeech("English system voice is unavailable.")
+            return
+        }
+        val us = Locale.US
+        val gb = Locale.UK
+        val englishLocale = listOf(us, gb).firstOrNull { locale ->
+            try { engine.isLanguageAvailable(locale) >= TextToSpeech.LANG_AVAILABLE }
+            catch (_: Exception) { false }
+        }
+        if (englishLocale == null) {
+            failSpeech("No en-US or en-GB system voice is installed.")
+            return
+        }
+        engine.language = englishLocale
+        engine.setSpeechRate(1.0f)
+        pickTtsVoice(engine, "en")
+        val utteranceId = "nex-en-${++systemUtteranceCounter}"
+        systemUtteranceId = utteranceId
+        systemAdvance = { playParts(generation, parts, index + 1) }
+        val result = engine.speak(part.text, TextToSpeech.QUEUE_FLUSH, null, utteranceId)
+        if (result == TextToSpeech.ERROR) failSpeech("English system voice rejected the segment.")
     }
 
     /** Silence whatever is playing and invalidate the current sequence. */
@@ -970,6 +1055,7 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
         val generation = ++speakGeneration
         localAcknowledgement?.release()
         localAcknowledgement = null
+        EdgeTtsWebSocket.closeWarmSession()
         val edgeWorker = cancelEdgeTts()
         val player = pcmSpeechPlayer
         pendingSpeak = null
@@ -1092,15 +1178,38 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
             "cancel" -> activity.runOnUiThread {
                 cancelSpeech { invoke.resolve(result(true, "Edge TTS stream cancelled")) }
             }
+            "prewarm" -> prewarmEdgeTts(args, invoke)
             else -> invoke.resolve(result(false, "Unknown Edge TTS stream action."))
+        }
+    }
+
+    /** Open the Edge TLS/WebSocket session while the user is still finishing their sentence.
+     *  Nothing is sent (consent is checked here and again before any synthesis); a failure
+     *  is silent — the worker opens its own connection when the first sentence arrives. */
+    private fun prewarmEdgeTts(args: EdgeSpeechStreamArgs, invoke: Invoke) {
+        activity.runOnUiThread {
+            if (voicePluginDestroyed || activity.isFinishing || activity.isDestroyed ||
+                edgeTtsSpeechQueue != null || pcmSpeechEngine == "edge" || !refreshEdgeTtsConsent()) {
+                invoke.resolve(result(true, "Edge TTS pre-warm skipped"))
+                return@runOnUiThread
+            }
+            val language = if (args.language == "en") "en" else "fa"
+            val voice = when {
+                language == "en" -> "en-US-EmmaMultilingualNeural"
+                args.voice == "fa-IR-FaridNeural" -> "fa-IR-FaridNeural"
+                else -> "fa-IR-DilaraNeural"
+            }
+            val generation = speakGeneration
+            Thread({ EdgeTtsWebSocket.prewarm(voice) {
+                generation == speakGeneration && !voicePluginDestroyed && edgeTtsConsentGranted
+            } }, "arvo-edge-prewarm").apply { isDaemon = true }.start()
+            invoke.resolve(result(true, "Edge TTS pre-warm started"))
         }
     }
 
     /** Create the same bounded 24 kHz PCM player used by Gemini and Edge. Main thread only. */
     private fun createPcmSpeechPlayer(generation: Int, engine: String): PcmSpeechPlayer {
-        val session = speechAudioSession ?: SpeechAudioSession(AndroidSpeechAudioBackend(activity)) {
-            failSpeech("Audio playback was interrupted.")
-        }.also { speechAudioSession = it }
+        val session = getSpeechAudioSession()
         if (!session.begin()) throw IllegalStateException("Android audio focus was not granted.")
 
         lateinit var player: PcmSpeechPlayer
@@ -1116,6 +1225,7 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
                     if (error != null) speechError = error
                     speechAudioSession?.end()
                     if (!edgeFallbackPending) WakeWordService.resumeAfterSpeech()
+                    try { conversational.onSpeakingFinished(android.os.SystemClock.elapsedRealtime()) } catch (_: Throwable) { }
                 }
             }
         }
@@ -1123,6 +1233,7 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
         pcmSpeechPlayer = player
         pcmSpeechEngine = engine
         speaking = true
+        try { conversational.onSpeakingStarted(android.os.SystemClock.elapsedRealtime()) } catch (_: Throwable) { }
         return player
     }
 
@@ -1199,6 +1310,9 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
         player: PcmSpeechPlayer,
         generation: Int,
     ) {
+        // One TLS + WebSocket session for every sentence of this reply: the first sentence
+        // pays the handshake, the rest reuse it (or take one opened while listening).
+        val session = EdgeTtsWebSocket.takeWarmSession() ?: EdgeTtsWebSocket()
         try {
             var decodedBytes = 0
             while (true) {
@@ -1206,18 +1320,22 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
                 val text = input.take() ?: break
                 val segments = EdgeTtsText.split(text)
                 if (segments.isEmpty()) continue
+                // Emotional prosody: only Dilara's Persian reply is modulated (rate/pitch),
+                // never another voice and never the system engine. A neutral reading keeps
+                // the calibrated 0.93x baseline. A hot device skips the extra work.
+                val prosody = if (voice == ProsodyProfile.PERSIAN_VOICE) {
+                    try { conversational.prosodyFor() } catch (_: Throwable) { null }
+                } else null
                 for (segment in segments) {
                     ensureEdgeSpeechCurrent(generation)
-                    val client = EdgeTtsWebSocket()
-                    if (!registerEdgeTtsClient(client, generation))
+                    if (!registerEdgeTtsClient(session, generation))
                         throw InterruptedException("Edge TTS was stopped before connecting.")
                     val mp3 = try {
-                        client.synthesize(segment, voice) {
+                        session.synthesize(segment, voice, {
                             generation == speakGeneration && !voicePluginDestroyed && edgeTtsConsentGranted
-                        }
+                        }, prosody)
                     } finally {
-                        clearEdgeTtsClient(client)
-                        client.cancel()
+                        clearEdgeTtsClient(session)
                     }
                     ensureEdgeSpeechCurrent(generation)
                     val pauseLimiter = if (segment.contains(',') || segment.contains('،')) PcmPauseLimiter() else null
@@ -1244,6 +1362,7 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
                 }
             }
         } finally {
+            session.close()
             if (edgeTtsSpeechQueue === input) edgeTtsSpeechQueue = null
         }
     }
@@ -1479,10 +1598,22 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
 
     @Command
     fun startWakeWord(invoke: Invoke) {
+        // Bind the live UI context before the native service can start its wake/STT chain.
         val args = invoke.parseArgs(WakeWordStartArgs::class.java)
         args.captureActive?.let {
             activity.runOnUiThread {
+                if (it) {
+                    val focusGranted = try { getSpeechAudioSession().beginConversation() } catch (_: Exception) { false }
+                    if (!focusGranted) {
+                        invoke.resolve(result(false, "Android audio focus was not granted for the conversation."))
+                        return@runOnUiThread
+                    }
+                }
                 WakeWordService.setCaptureActive(it) {
+                    if (!it) {
+                        nativeSpeech.releaseConversationLease()
+                        speechAudioSession?.endConversation()
+                    }
                     invoke.resolve(result(true, "Wake AudioRecord released; voice lease updated"))
                 }
             }
@@ -1512,9 +1643,28 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
         // (no hasListener gate — a stale/dead channel just no-ops) so a mis-reported
         // hasListener can't silently swallow the wake. Set BEFORE launch() since
         // startForegroundService() returns before the first detection can race in.
+        //
+        // A detection ALSO goes out on "wake-entry": the JS wake listener
+        // (brain/platform/wakeword.ts -> addPluginListener("phone", "wake-entry")) reacts by
+        // polling the durable handoff at once instead of waiting for its next timer tick,
+        // which Android may throttle while the WebView is hidden — so a wake on the lock
+        // screen opens the Android recognizer without a tap. The event is only an
+        // accelerator: poll_wake_word stays the source of truth (CLAUDE.md rule 4), so a
+        // dropped channel loses nothing. "wake-detected" is kept for older callers.
         WakeWordService.onDetected = {
-            android.util.Log.i("JarvisWW", "wake-detected → JS (hasListener=${hasListener("wake-detected")})")
+            android.util.Log.i(
+                "JarvisWW",
+                "wake-detected → JS (hasListener=${hasListener("wake-detected")}, wake-entry=${hasListener("wake-entry")})",
+            )
             trigger("wake-detected", JSObject())
+            // WakeWordService already called AssistInbox.surfaceForWake and publishWakeEntry
+            // before this callback; MainActivity.takeWakeAndLightScreen brings the task up
+            // and holds a bounded KEEP_SCREEN_ON lease for the entry.
+            try {
+                trigger("wake-entry", JSObject())
+            } catch (e: RuntimeException) {
+                android.util.Log.w("JarvisWW", "wake-entry trigger failed: ${e.message}")
+            }
         }
 
         if (WakeWordService.isListening) {
@@ -1606,6 +1756,21 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
         res.put("stoppedByUser", WakeWordService.isStoppedByUser)
         res.put("pausedForSpeech", WakeWordService.isPausedForSpeech)
         res.put("nativeHandoff", WakeWordService.nativeHandoff)
+        // Native teardown clears pendingNativeSpeechId immediately. Preserve one completed
+        // wake result for this poll so a dropped Tauri event still has a durable JS fallback.
+        val completedWake = completedNativeWakeState
+        if (completedWake != null) {
+            res.put("nativeSpeech", completedWake)
+            completedNativeWakeState = null
+        } else {
+            pendingNativeSpeechId?.takeIf { it.startsWith("wake-") }?.let { wakeId ->
+                val startError = directWakeSpeechError
+                res.put("nativeSpeech", (if (startError == null) nativeSpeech.state(wakeId) else JSObject().apply {
+                    put("id", wakeId); put("ok", false); put("done", true); put("text", ""); put("partial", ""); put("error", startError)
+                }).apply { put("seq", seq) })
+            }
+        }
+        // JS observes the native-owned recognizer result here; JS events never start or gate recording.
         // Once the command after the wake has ended, a poll also carries the clip (wake +
         // command, up to ~18 s / ~770 KB, sent once) for wakeword.ts to transcribe.
         WakeWordService.takePreRoll(seq)?.let {
@@ -1789,6 +1954,11 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
     }
 
     override fun onDestroy() {
+        if (currentPlugin === this) {
+            currentPlugin = null
+            if (currentActivity === activity) currentActivity = null
+        }
+        WakeWordService.onDetected = null
         val releaseDetachedCapture = WakeWordService.detachedClientCleanup()
         activity.runOnUiThread { pendingNativeSpeechId = null; nativeSpeech.destroy() }
         AppUpdates.listener = null
@@ -1805,9 +1975,12 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
             tts?.shutdown()
         } catch (_: Exception) {
         }
+        // Closing the plugin is a complete conversation exit; release any retained focus.
+        speechAudioSession?.endConversation()
         // Embedded and streamed voices own their own AudioTrack and worker threads.
         // cancelSpeech's independent reaper waits for streamed workers before reopening wake word.
         speechAudioSession = null
+        try { if (conversationalLazy.isInitialized()) conversational.shutdown() } catch (_: Throwable) { }
         synchronized(this) {
             try {
                 embedded?.shutdown()
@@ -1842,15 +2015,211 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
      * the panel still updates.
      */
     private var pendingNativeSpeechId: String? = null
+    @Volatile private var nativeSpeechWebView: WebView? = null
+    private fun safeNativeSpeechResult(text: String, seq: Int, sessionId: String) {
+        try {
+            val quoted = JSONObject.quote(text)
+            val quotedId = JSONObject.quote(sessionId)
+            nativeSpeechWebView?.post {
+                try { nativeSpeechWebView?.evaluateJavascript("window.dispatchEvent(new CustomEvent('native-speech-result',{detail:{text:$quoted,seq:$seq,id:$quotedId}}))", null) }
+                catch (_: RuntimeException) { }
+            }
+        } catch (_: RuntimeException) { }
+    }
+    @Volatile private var completedNativeWakeState: JSObject? = null
+    private var directWakeSpeechError: String? = null
     private val nativeSpeech by lazy {
-        NativeSpeechSession(activity.applicationContext) { trigger("native-speech-partial", it) }
+        NativeSpeechSession(
+            activity,
+            partial = { state ->
+                trigger("native-speech-partial", state)
+                val interimText = state.optString("partial")
+                if (interimText.isNotBlank()) trigger("nex:stt_interim", JSObject().apply { put("interimText", interimText) })
+            },
+            onRms = { rmsdB ->
+                try { trigger("nex:audio_level", JSObject().apply { put("rms", rmsdB.toDouble()) }) }
+                catch (_: RuntimeException) { }
+            },
+            onReady = { state ->
+                if (pendingNativeSpeechId?.startsWith("wake-") == true) {
+                    WakeWordService.nativeSpeechStarted()
+                }
+                try { trigger("native-speech-ready", state) } catch (_: RuntimeException) { }
+            },
+            onFinish = { state ->
+                val sessionId = state.optString("id")
+                if (sessionId.startsWith("wake-")) {
+                    val seq = sessionId.removePrefix("wake-").toIntOrNull() ?: WakeWordService.wakeSeq.get()
+                    state.put("seq", seq)
+                    // Keep a detached final snapshot before clearing the live session id:
+                    // event delivery is immediate; pollWakeWord can still recover a dropped event.
+                    completedNativeWakeState = JSObject().apply {
+                        put("id", sessionId); put("seq", seq); put("ok", state.optBoolean("ok"))
+                        put("done", true); put("text", state.optString("text")); put("partial", state.optString("partial"))
+                        put("listening", false); put("error", state.optString("error"))
+                    }
+                    // The STT ownership lease is already released by dispose() before onFinish.
+                }
+                pendingNativeSpeechId = null
+                directWakeSpeechError = null
+                if (sessionId.startsWith("wake-")) WakeWordService.nativeSpeechFinished()
+                else WakeWordService.consumeHandoff()
+                try { trigger("native-speech-finished", state) } catch (_: RuntimeException) { }
+                val finalText = state.optString("text").trim()
+                if (finalText.isNotEmpty()) {
+                    try { trigger("nex:stt_final", JSObject().apply { put("finalText", finalText) }) }
+                    catch (_: RuntimeException) { }
+
+                    val sessionId = state.optString("id")
+                    val payload = JSObject().apply {
+                        put("text", finalText); put("seq", state.optInt("seq")); put("id", sessionId)
+                    }
+                    try { trigger("native-speech-result", payload) } catch (_: RuntimeException) { }
+                    safeNativeSpeechResult(finalText, state.optInt("seq"), sessionId)
+                }
+            },
+        )
+    }
+
+    /** Resolve an Invoke with a plain map (the pure builders in CompanionBridge). */
+    private fun resolveMap(invoke: Invoke, data: Map<String, Any?>) {
+        invoke.resolve(JSObject().apply { data.forEach { (key, value) -> put(key, value) } })
+    }
+
+    /**
+     * Pillar 1 + 2 bridge: the conversational engine.
+     *   observe  – read the user's last words (emotion/prosody), returns the reading + cue.
+     *   remember – persist a compact fact/preference/summary in the local Room memory.
+     *   context  – return the compact memory block to inject into the model note.
+     *   state    – current conversation state and thermal tier (policy).
+     *   turn     – drive the turn-taking machine ("wake", "speech_start", "speech_end",
+     *              "speak_start", "speak_finished", "barge_in").
+     *   barge    – start/stop the native barge-in monitor while NEX speaks.
+     */
+    @Command
+    fun companion(invoke: Invoke) {
+        val args = invoke.parseArgs(CompanionArgs::class.java)
+        val kind = CompanionBridge.kind(args.kind)
+        when (args.action) {
+            "observe" -> {
+                val reading = conversational.observeUserText(args.text.take(2_000))
+                conversational.onSpeechEnded(android.os.SystemClock.elapsedRealtime())
+                resolveMap(invoke, CompanionBridge.observe(reading, conversational.prosodyFor(), conversational.conversationalPromptNote()))
+            }
+            "remember" -> launchCommand(invoke) {
+                val ok = conversational.remember(args.text.take(400), kind)
+                resolveMap(invoke, CompanionBridge.remember(ok))
+            }
+            "context" -> launchCommand(invoke) {
+                val block = conversational.memoryContext(args.text.take(2_000))
+                resolveMap(invoke, CompanionBridge.context(block))
+            }
+            "state" -> {
+                val reply = CompanionBridge.state(
+                    conversational.state,
+                    conversational.conversationActive,
+                    conversational.thermalReading(),
+                    conversational.policy(),
+                ).toMutableMap()
+                reply["bargeCount"] = conversational.bargeCount
+                reply["bargePending"] = conversational.bargePending(android.os.SystemClock.elapsedRealtime())
+                resolveMap(invoke, reply)
+            }
+            "turn" -> {
+                val now = android.os.SystemClock.elapsedRealtime()
+                val state: ConversationState = when (args.text) {
+                    "wake" -> conversational.onWakeOrTap(now)
+                    "speech_start" -> conversational.onSpeechStarted(now)
+                    "speech_end" -> conversational.onSpeechEnded(now)
+                    "speak_start" -> conversational.onSpeakingStarted(now)
+                    "speak_finished" -> conversational.onSpeakingFinished(now)
+                    "barge_in" -> conversational.onBargeIn(now)
+                    "barge_clear" -> { conversational.clearBarge(); conversational.state }
+                    else -> conversational.state
+                }
+                resolveMap(invoke, CompanionBridge.turn(state, conversational.awaitingExpired(now)))
+            }
+            "barge" -> {
+                if (args.text == "stop") {
+                    conversational.stopBargeIn()
+                    resolveMap(invoke, CompanionBridge.barge(false))
+                } else {
+                    val started = conversational.startBargeIn(
+                        onBarge = { trigger("companion-barge-in", JSObject()) },
+                        onSpeechStarted = { trigger("companion-speech-start", JSObject()) },
+                        onSpeechEnded = { trigger("companion-speech-end", JSObject()) },
+                        onError = { message -> trigger("companion-barge-error", JSObject().apply { put("message", message) }) },
+                    )
+                    resolveMap(invoke, CompanionBridge.barge(started))
+                }
+            }
+            else -> resolveMap(invoke, CompanionBridge.error("Unknown companion action."))
+        }
+    }
+
+    /** Shared session initialization used after mic-release acknowledgement by both
+     *  the manual command and the direct native wake callback. Main looper only. */
+    private fun startNativeSpeechSession(requestId: String, language: String, pcm: ByteArray?, followUp: Boolean = false) {
+        check(android.os.Looper.myLooper() == android.os.Looper.getMainLooper())
+        check(!voicePluginDestroyed) { "Voice plugin closed" }
+        check(secureSecrets.get("cloudAudioConsentAndroid") == "audio-transcription-v1") {
+            "اجازهٔ جداگانهٔ Android Native را در تنظیمات صدا فعال کنید."
+        }
+        val provider = secureSecrets.get("cloudAudioProvider")
+        check(provider == "android" || provider == "groq" || provider == "google") {
+            "مقصد تشخیص گفتار تغییر کرده است."
+        }
+        check(ContextCompat.checkSelfPermission(activity, android.Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+            "مجوز میکروفون لازم است."
+        }
+        NativeSpeechPolicy.validateId(requestId)
+        nativeSpeech.start(requestId, language, pcm, followUp)
+    }
+
+    /** Main-looper-only native wake entry. No JS/Tauri request is needed to start. */
+    private fun startNativeSpeechDirectOnMain(liveActivity: Activity) {
+        check(android.os.Looper.myLooper() == android.os.Looper.getMainLooper())
+        try {
+            check(!liveActivity.isFinishing && !liveActivity.isDestroyed) {
+                "Foreground voice Activity is no longer available."
+            }
+            val previousId = pendingNativeSpeechId
+            check(previousId == null || previousId.startsWith("wake-") && nativeSpeech.state(previousId).optBoolean("done")) {
+                "Native microphone handoff already pending"
+            }
+            val id = "wake-${WakeWordService.wakeSeq.get()}"
+            directWakeSpeechError = null
+            // Janam's MediaPlayer completion callback is the only caller of this path.
+            // Let Android's external SpeechRecognizer service manage audio focus itself.
+            // The manager job joined and released AudioRecord before this callback; the shared
+            // initializer acquires NativeSpeechSession's arbiter lease before startListening.
+            startNativeSpeechSession(id, "fa", null)
+            pendingNativeSpeechId = id
+        } catch (error: Exception) {
+            val message = error.message ?: "Android STT unavailable"
+            val failedId = "wake-${WakeWordService.wakeSeq.get()}"
+            val seq = failedId.removePrefix("wake-").toIntOrNull() ?: WakeWordService.wakeSeq.get()
+            val failedState = JSObject().apply {
+                put("id", failedId); put("seq", seq); put("ok", false); put("done", true)
+                put("text", ""); put("partial", ""); put("listening", false); put("error", message)
+            }
+            completedNativeWakeState = failedState
+            pendingNativeSpeechId = null
+            directWakeSpeechError = null
+            WakeWordService.nativeSpeechFinished()
+            try { trigger("native-speech-finished", failedState) } catch (_: RuntimeException) { }
+            android.util.Log.e("PhonePlugin", "DIRECT_WAKE_STT_START_FAILED: $message", error)
+        }
     }
 
     @Command
     fun nativeSpeech(invoke: Invoke) {
         val args = invoke.parseArgs(NativeSpeechArgs::class.java)
-        activity.runOnUiThread {
+        android.os.Handler(android.os.Looper.getMainLooper()).post {
             try {
+                // Wake-word handoff uses this same command as the manual mic button. The
+                // service has already stopped AudioRecord and paused its manager; this
+                // Activity-scoped command is now the sole owner that opens SpeechRecognizer.
                 if (args.action == "start" || args.action == "audio") {
                     check(secureSecrets.get("cloudAudioConsentAndroid") == "audio-transcription-v1") {
                         "اجازهٔ جداگانهٔ Android Native را در تنظیمات صدا فعال کنید."
@@ -1871,18 +2240,20 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
                         try {
                             check(pendingNativeSpeechId == args.id) { "Native microphone handoff cancelled" }
                             pendingNativeSpeechId = null
-                            check(!voicePluginDestroyed) { "Voice plugin closed" }
-                            check(secureSecrets.get("cloudAudioConsentAndroid") == "audio-transcription-v1") { "اجازهٔ Android لغو شد." }
-                            nativeSpeech.start(args.id, args.language, pcm)
+                            startNativeSpeechSession(args.id, args.language, pcm, args.followUp)
                             if (args.action == "start") WakeWordService.consumeHandoff()
                             invoke.resolve(nativeSpeech.state(args.id))
                         } catch (e: Exception) { invoke.reject(e.message ?: "Android STT unavailable") }
                     }
-                    return@runOnUiThread
+                    return@post
                 } else when (args.action) {
                     "stop" -> nativeSpeech.stop(args.id)
                     "cancel" -> {
-                        if (pendingNativeSpeechId == args.id) pendingNativeSpeechId = null
+                        if (pendingNativeSpeechId == args.id) {
+                            pendingNativeSpeechId = null
+                            directWakeSpeechError = null
+                            if (args.id.startsWith("wake-")) WakeWordService.nativeSpeechFinished()
+                        }
                         nativeSpeech.cancel(args.id)
                     }
                     "poll" -> Unit
