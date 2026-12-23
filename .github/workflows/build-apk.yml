@@ -261,7 +261,7 @@ jobs:
         shell: bash
         run: |
           set -Eeuo pipefail
-          trap 'status=$?; echo "::error title=APK alignment/signing failed::line ${LINENO}, exit ${status}"; exit "$status"' ERR
+          trap 'status=$?; echo "::error title=APK alignment/signing failed::line ${LINENO}, command ${BASH_COMMAND}, exit ${status}"; exit "$status"' ERR
           build_tools="$ANDROID_HOME/build-tools/35.0.0"
           zipalign="$build_tools/zipalign"
           apksigner="$build_tools/apksigner"
