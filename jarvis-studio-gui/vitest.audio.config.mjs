@@ -20,6 +20,7 @@ export default defineConfig({ test: { include: [
   'src/brain/tts/sentenceBuffer.test.ts',
   'src/brain/persianCommands.test.ts',
   'src/brain/formatting.test.ts',
+  'src/brain/requests/personaEngine.test.ts',
   'src/brain/requests/systemPrompt.test.ts',
   'src/brain/requests/turnContext.test.ts',
 ] } });

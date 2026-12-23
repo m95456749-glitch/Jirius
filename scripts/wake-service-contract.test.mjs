@@ -199,9 +199,9 @@ test('janam handoff starts on the main loop immediately after driver release', (
 });
 test('voice endpointing and HyperOS recognizer retry thresholds are explicit', () => {
   const policy = readFileSync(java + 'NativeSpeechPolicy.kt', 'utf8');
-  assert.match(policy, /COMPLETE_SILENCE_MS = 4500L/);
-  assert.match(policy, /POSSIBLY_COMPLETE_SILENCE_MS = 4500L/);
-  assert.match(policy, /MINIMUM_INPUT_MS = 6000L/);
+  assert.match(policy, /COMPLETE_SILENCE_MS = 5500L/);
+  assert.match(policy, /POSSIBLY_COMPLETE_SILENCE_MS = 5500L/);
+  assert.match(policy, /MINIMUM_INPUT_MS = 7500L/);
   assert.match(policy, /RECOGNIZER_BUSY_RETRY_DELAY_MS = 250L/);
   assert.match(policy, /ERROR_AUDIO = 3/);
   assert.match(policy, /ERROR_RECOGNIZER_BUSY = 8/);
@@ -212,6 +212,7 @@ test('voice endpointing and HyperOS recognizer retry thresholds are explicit', (
   assert.match(speech, /EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, NativeSpeechPolicy\.COMPLETE_SILENCE_MS/);
   assert.match(speech, /EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, NativeSpeechPolicy\.POSSIBLY_COMPLETE_SILENCE_MS/);
   assert.match(speech, /EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, NativeSpeechPolicy\.MINIMUM_INPUT_MS/);
+  assert.match(speech, /else NativeSpeechPolicy\.COMPLETE_SILENCE_MS/);
 });
 test('manual-path STT retries audio-busy errors once without dropping the session', () => {
   const speech = readFileSync(java + 'NativeSpeechSession.kt', 'utf8');

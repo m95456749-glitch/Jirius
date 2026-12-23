@@ -376,7 +376,7 @@ internal class NativeSpeechSession(
                 finish("")
             }
         }
-        val delayMs = if (followUpMode) NativeSpeechPolicy.FOLLOW_UP_SILENCE_MS else 5_000L
+        val delayMs = if (followUpMode) NativeSpeechPolicy.FOLLOW_UP_SILENCE_MS else NativeSpeechPolicy.COMPLETE_SILENCE_MS
         handler.postDelayed(silenceTimer!!, delayMs)
     }
 
