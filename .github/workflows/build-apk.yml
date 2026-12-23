@@ -266,22 +266,13 @@ jobs:
           zipalign="$build_tools/zipalign"
           apksigner="$build_tools/apksigner"
           keystore="jarvis-studio-gui/src-tauri/gen/android/signing/nex-stable-debug.keystore"
-          normalized="${RUNNER_TEMP}/app-normalized-before-sign.apk"
-          v1signed="${RUNNER_TEMP}/app-v1-signed.apk"
           aligned="${RUNNER_TEMP}/app-aligned-16k.apk"
           signed="${RUNNER_TEMP}/app-final-signed.apk"
-          jarsigner="$(command -v jarsigner)"
-          test -x "$zipalign" && test -x "$apksigner" && test -x "$jarsigner" && test -s "$keystore"
-          # Remove stale signatures and move non-runtime META-INF metadata while
-          # retaining META-INF/services. Re-sign the whole JAR (including service
-          # descriptors), align once, then add APK v2/v3 while preserving that v1 signature.
-          # No APK bytes are rewritten after apksigner finishes.
-          python3 scripts/prepare-apk-for-signing.py --input "$NEX_APK" --output "$normalized"
-          "$jarsigner" -keystore "$keystore" -storepass android -keypass android \
-            -digestalg SHA-256 -sigalg SHA256withRSA \
-            -signedjar "$v1signed" "$normalized" androiddebugkey
-          "$zipalign" -P 16 -f -v 16 "$v1signed" "$aligned" | tee zipalign-before-sign.log
-          if ! "$apksigner" sign --append-signature \
+          test -x "$zipalign" && test -x "$apksigner" && test -s "$keystore"
+          # Align the raw release APK exactly once, then replace its generated
+          # signature with one clean apksigner v1/v2/v3 signing pass.
+          "$zipalign" -P 16 -f -v 16 "$NEX_APK" "$aligned" | tee zipalign-before-sign.log
+          if ! "$apksigner" sign \
             --ks "$keystore" --ks-key-alias androiddebugkey \
             --ks-pass pass:android --key-pass pass:android \
             --v1-signing-enabled true --v2-signing-enabled true \
