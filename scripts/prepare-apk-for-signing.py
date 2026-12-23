@@ -2,11 +2,11 @@
 """Remove stale JAR signing records and move non-runtime META-INF metadata before APK signing.
 
 No content is discarded except signatures from the Gradle-produced intermediate APK;
-those signatures are replaced by apksigner after the final alignment pass. Service
-provider descriptors stay at META-INF/services because Android/Java ServiceLoader may
-need them at runtime. Other META-INF payloads (licenses/notices/build metadata) are
-retained under assets/nex-meta-inf so apksigner's v1 verifier has no unsigned metadata
-entries in its reserved signature directory.
+a fresh JAR signature is created before zipalign, then apksigner adds APK v2/v3 while
+preserving v1. Service provider descriptors stay at META-INF/services because Java
+ServiceLoader may need them at runtime. Other META-INF payloads (licenses/notices/build
+metadata) are retained under assets/nex-meta-inf so there are no unsigned metadata
+entries in the JAR signature namespace.
 """
 import argparse
 from pathlib import Path
