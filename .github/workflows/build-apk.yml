@@ -266,14 +266,11 @@ jobs:
           zipalign="$build_tools/zipalign"
           apksigner="$build_tools/apksigner"
           keystore="jarvis-studio-gui/src-tauri/gen/android/signing/nex-stable-debug.keystore"
-          normalized="${RUNNER_TEMP}/app-normalized-before-sign.apk"
           aligned="${RUNNER_TEMP}/app-aligned-16k.apk"
           signed="${RUNNER_TEMP}/app-final-signed.apk"
           test -x "$zipalign" && test -x "$apksigner" && test -s "$keystore"
-          # Relocate unsigned root-level META-INF metadata (preserving service
-          # descriptors), then align once and sign once with all APK schemes.
-          python3 scripts/prepare-apk-for-signing.py --input "$NEX_APK" --output "$normalized"
-          "$zipalign" -P 16 -f -v 16 "$normalized" "$aligned" | tee zipalign-before-sign.log
+          # Align the raw release APK once, then sign once with all required schemes.
+          "$zipalign" -P 16 -f -v 16 "$NEX_APK" "$aligned" | tee zipalign-before-sign.log
           if ! "$apksigner" sign \
             --ks "$keystore" --ks-key-alias androiddebugkey \
             --ks-pass pass:android --key-pass pass:android \

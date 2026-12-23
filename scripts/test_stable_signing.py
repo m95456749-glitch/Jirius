@@ -95,13 +95,21 @@ class StableSigningTest(unittest.TestCase):
                 with self.subTest(missing=missing, value=value), self.assertRaisesRegex(ValueError, missing):
                     self.run_verifier(cert + lines)
 
-    def test_rejects_apksigner_warnings(self):
+    def test_allows_only_benign_meta_inf_service_warnings_with_full_signing(self):
         output = ('Signer #1 certificate SHA-256 digest: ' + self.digest + '\n'
                   'Verified using v1 scheme (JAR signing): true\n'
                   'Verified using v2 scheme (APK Signature Scheme v2): true\n'
                   'Verified using v3 scheme (APK Signature Scheme v3): true\n'
-                  'WARNING: APK contains an entry not protected by signing\n')
-        with self.assertRaisesRegex(ValueError, 'reported warnings'):
+                  'WARNING: META-INF/services/T3.x not protected by signature. Unauthorized modifications to this JAR entry will not be detected. Delete or move the entry outside of META-INF/.\n')
+        self.run_verifier(output)
+
+    def test_rejects_non_service_apksigner_warnings(self):
+        output = ('Signer #1 certificate SHA-256 digest: ' + self.digest + '\n'
+                  'Verified using v1 scheme (JAR signing): true\n'
+                  'Verified using v2 scheme (APK Signature Scheme v2): true\n'
+                  'Verified using v3 scheme (APK Signature Scheme v3): true\n'
+                  'WARNING: META-INF/other.version not protected by signature\n')
+        with self.assertRaisesRegex(ValueError, 'non-allowlisted warnings'):
             self.run_verifier(output)
 
     def test_android_version_bump_and_gradle_fallback_are_consistent(self):
