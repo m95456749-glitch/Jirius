@@ -51,6 +51,7 @@ class StableSigningTest(unittest.TestCase):
         with patch.object(module, 'pinned_jks_certificate', return_value=self.certificate), \
              patch.object(module.subprocess, 'run', side_effect=command):
             module.verify(Path('synthetic.apk'), '/apksigner', '/zipalign')
+        self.assertEqual(calls[-2], ['/zipalign', '-c', '-v', '4', 'synthetic.apk'])
         self.assertEqual(calls[-1], ['/zipalign', '-c', '-P', '16', '-v', '4', 'synthetic.apk'])
 
     def test_python_jks_parser_checks_integrity_and_extracts_alias_certificate(self):
@@ -128,9 +129,9 @@ class StableSigningTest(unittest.TestCase):
 
     def test_android_version_bump_and_gradle_fallback_are_consistent(self):
         config = json.loads((module.ROOT / 'jarvis-studio-gui/src-tauri/tauri.conf.json').read_text())
-        self.assertEqual(config['version'], '3.2.44')
-        self.assertEqual(config['bundle']['android']['versionCode'], 3020075)
+        self.assertEqual(config['version'], '3.2.45')
+        self.assertEqual(config['bundle']['android']['versionCode'], 3020076)
         gradle = (module.ROOT / 'jarvis-studio-gui/src-tauri/gen/android/app/build.gradle.kts').read_text()
-        self.assertIn('getProperty("tauri.android.versionCode", "3020075")', gradle)
-        self.assertIn('getProperty("tauri.android.versionName", "3.2.44")', gradle)
-        self.assertIn('require(versionCode == 3020075 && versionName == "3.2.44")', gradle)
+        self.assertIn('getProperty("tauri.android.versionCode", "3020076")', gradle)
+        self.assertIn('getProperty("tauri.android.versionName", "3.2.45")', gradle)
+        self.assertIn('require(versionCode == 3020076 && versionName == "3.2.45")', gradle)

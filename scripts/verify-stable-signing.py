@@ -132,9 +132,12 @@ def verify(apk=None, apksigner=None, zipalign=None):
         aligner = str(zipalign) if zipalign else shutil.which('zipalign')
         if not aligner:
             raise ValueError('Supply --zipalign or put Android zipalign on PATH')
-        alignment = subprocess.run([aligner, '-c', '-P', '16', '-v', '4', str(apk)],
-                                   check=True, capture_output=True, text=True)
-        print((alignment.stdout or '').strip())
+        standard_alignment = subprocess.run([aligner, '-c', '-v', '4', str(apk)],
+                                            check=True, capture_output=True, text=True)
+        print((standard_alignment.stdout or '').strip())
+        page_alignment = subprocess.run([aligner, '-c', '-P', '16', '-v', '4', str(apk)],
+                                        check=True, capture_output=True, text=True)
+        print((page_alignment.stdout or '').strip())
     print('PASS: persistent NEX certificate SHA-256 ' + expected)
 
 
