@@ -270,7 +270,7 @@ jobs:
           signed="${RUNNER_TEMP}/app-final-signed.apk"
           test -x "$zipalign" && test -x "$apksigner" && test -s "$keystore"
           # Align the raw release APK once, then sign once with all required schemes.
-          "$zipalign" -p -f -P 16 -v 4 "$NEX_APK" "$aligned" | tee zipalign-before-sign.log
+          "$zipalign" -f -P 16 -v 4 "$NEX_APK" "$aligned" | tee zipalign-before-sign.log
           if ! "$apksigner" sign \
             --ks "$keystore" --ks-key-alias androiddebugkey \
             --ks-pass pass:android --key-pass pass:android \
