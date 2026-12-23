@@ -23,6 +23,18 @@ def verify(text):
         raise ValueError('Release manifest must not set android:testOnly=true')
     if app.get(ANDROID + 'extractNativeLibs') != 'true':
         raise ValueError('Release requires explicit extractNativeLibs=true')
+    permission_tags = ('uses-permission', 'uses-permission-sdk-23', 'uses-permission-sdk-m')
+    permission_names = []
+    for tag in permission_tags:
+        permission_names.extend(element.get(ANDROID + 'name', '') for element in root.findall(tag))
+    seen_permissions = set()
+    duplicate_permissions = set()
+    for name in permission_names:
+        if name in seen_permissions:
+            duplicate_permissions.add(name)
+        seen_permissions.add(name)
+    if duplicate_permissions:
+        raise ValueError('Duplicate merged permissions: ' + ', '.join(sorted(duplicate_permissions)))
     components = []
     seen_components = set()
     for tag in ('activity', 'activity-alias', 'service', 'receiver', 'provider'):

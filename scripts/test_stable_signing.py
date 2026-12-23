@@ -95,11 +95,20 @@ class StableSigningTest(unittest.TestCase):
                 with self.subTest(missing=missing, value=value), self.assertRaisesRegex(ValueError, missing):
                     self.run_verifier(cert + lines)
 
+    def test_rejects_apksigner_warnings(self):
+        output = ('Signer #1 certificate SHA-256 digest: ' + self.digest + '\n'
+                  'Verified using v1 scheme (JAR signing): true\n'
+                  'Verified using v2 scheme (APK Signature Scheme v2): true\n'
+                  'Verified using v3 scheme (APK Signature Scheme v3): true\n'
+                  'WARNING: APK contains an entry not protected by signing\n')
+        with self.assertRaisesRegex(ValueError, 'reported warnings'):
+            self.run_verifier(output)
+
     def test_android_version_bump_and_gradle_fallback_are_consistent(self):
         config = json.loads((module.ROOT / 'jarvis-studio-gui/src-tauri/tauri.conf.json').read_text())
-        self.assertEqual(config['version'], '3.2.43')
-        self.assertEqual(config['bundle']['android']['versionCode'], 3020074)
+        self.assertEqual(config['version'], '3.2.44')
+        self.assertEqual(config['bundle']['android']['versionCode'], 3020075)
         gradle = (module.ROOT / 'jarvis-studio-gui/src-tauri/gen/android/app/build.gradle.kts').read_text()
-        self.assertIn('getProperty("tauri.android.versionCode", "3020074")', gradle)
-        self.assertIn('getProperty("tauri.android.versionName", "3.2.43")', gradle)
-        self.assertIn('require(versionCode == 3020074 && versionName == "3.2.43")', gradle)
+        self.assertIn('getProperty("tauri.android.versionCode", "3020075")', gradle)
+        self.assertIn('getProperty("tauri.android.versionName", "3.2.44")', gradle)
+        self.assertIn('require(versionCode == 3020075 && versionName == "3.2.44")', gradle)

@@ -45,6 +45,12 @@ class ManifestTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'Duplicate merged service'):
             verify(manifest.replace('</application>', duplicate + '</application>'))
 
+    def test_rejects_duplicate_permissions(self):
+        permission = '<uses-permission android:name="android.permission.RECORD_AUDIO"/>'
+        manifest = self.manifest().replace('<uses-sdk', permission + permission + '<uses-sdk')
+        with self.assertRaisesRegex(ValueError, 'Duplicate merged permissions'):
+            verify(manifest)
+
     def test_exported_activity_requires_filter(self):
         manifest = self.manifest().replace(
             '</application>',
