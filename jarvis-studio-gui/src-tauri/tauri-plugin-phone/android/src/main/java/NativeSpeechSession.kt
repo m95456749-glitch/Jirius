@@ -68,6 +68,8 @@ internal class NativeSpeechSession(
     private var timeout: Runnable? = null
     private var languageUnavailableRetryUsed = false
     private var recognizerStartRetryUsed = false
+    private var emptyTurnRetryCount = 0
+    private var emptyTurnRetry: Runnable? = null
     private var followUpMode = false
 
     fun state(requestId: String): JSObject = JSObject().apply {
@@ -105,6 +107,8 @@ internal class NativeSpeechSession(
         followUpMode = followUp
         languageUnavailableRetryUsed = false
         recognizerStartRetryUsed = false
+        emptyTurnRetryCount = 0
+        emptyTurnRetry?.let(handler::removeCallbacks); emptyTurnRetry = null
         try {
             if (MicrophoneOwnership.isNativeLease(ownership)) {
                 check(MicrophoneOwnership.resumeNativeStt(ownership)) { "رزرو میکروفون مکالمه قابل بازیابی نیست." }
@@ -251,7 +255,12 @@ internal class NativeSpeechSession(
                     SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "PERMISSION"
                     else -> "STT_ERROR"
                 }
-                android.util.Log.w(TAG, "STT_ERROR: $code ($errorName) languageRetry=$languageUnavailableRetryUsed heard=$heardSpeech")
+                android.util.Log.w(TAG, "STT_ERROR: $code ($errorName) languageRetry=$languageUnavailableRetryUsed heard=$heardSpeech emptyRetry=$emptyTurnRetryCount")
+                if ((code == SpeechRecognizer.ERROR_NO_MATCH || code == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) &&
+                    lastPartialText.isBlank() && followUpMode && emptyTurnRetryCount < 3) {
+                    retryEmptyTurn(mine)
+                    return
+                }
                 if (lastPartialText.isNotBlank()) {
                     text = lastPartialText
                     finish("")
@@ -280,6 +289,7 @@ internal class NativeSpeechSession(
                     ?.firstOrNull()?.trim().orEmpty()
                 preview = partialText
                 if (partialText.isNotEmpty()) {
+                    emptyTurnRetryCount = 0
                     lastPartialText = partialText
                     heardSpeech = true
                     scheduleSilenceTimer(mine)
@@ -380,6 +390,32 @@ internal class NativeSpeechSession(
         handler.postDelayed(silenceTimer!!, delayMs)
     }
 
+    /** Bounded recovery for blank continuous turns; the existing conversation lease stays held. */
+    private fun retryEmptyTurn(mine: String) {
+        if (done || id != mine || !followUpMode || emptyTurnRetryCount >= 3) return
+        emptyTurnRetryCount++
+        handler.removeCallbacks(partialFinalizeRunnable)
+        timeout?.let(handler::removeCallbacks); timeout = null
+        silenceTimer?.let(handler::removeCallbacks); silenceTimer = null
+        postSpeechWatchdog?.let(handler::removeCallbacks); postSpeechWatchdog = null
+        val old = recognizer; recognizer = null
+        abandonRecognitionFocus()
+        try { old?.stopListening() } catch (_: Throwable) {}
+        try { old?.cancel() } catch (_: Throwable) {}
+        try { old?.destroy() } catch (_: Throwable) {}
+        pipe?.forEach { try { it.close() } catch (_: Exception) {} }; pipe = null
+        text = ""; preview = ""; lastPartialText = ""; error = ""; heardSpeech = false; micReady = false
+        val delayMs = 250L * emptyTurnRetryCount
+        emptyTurnRetry = Runnable {
+            emptyTurnRetry = null
+            if (!done && id == mine && followUpMode) {
+                try { beginRecognizer(mine, null) }
+                catch (e: Exception) { finish(e.message ?: "Android speech recognizer could not restart.") }
+            }
+        }
+        handler.postDelayed(emptyTurnRetry!!, delayMs)
+    }
+
     /** Recreate the recognizer once after Error 12 using the standard online-capable intent. */
     private fun retryWithoutOfflinePreference(mine: String, pcm: ByteArray?) {
         handler.removeCallbacks(partialFinalizeRunnable)
@@ -438,6 +474,7 @@ internal class NativeSpeechSession(
             "SpeechRecognizer teardown must run on the main looper"
         }
         handler.removeCallbacks(partialFinalizeRunnable)
+        emptyTurnRetry?.let(handler::removeCallbacks); emptyTurnRetry = null
         speechEndGraceRunnable?.let(handler::removeCallbacks); speechEndGraceRunnable = null
         timeout?.let(handler::removeCallbacks); timeout = null
         silenceTimer?.let(handler::removeCallbacks); silenceTimer = null

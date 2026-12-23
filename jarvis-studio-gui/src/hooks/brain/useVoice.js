@@ -412,14 +412,16 @@ export function useVoice({
         setContinuousVoice(false);
         voiceTurnRef.current = false;
         busyRef.current = false;
-        void setVoiceCaptureLease(false).catch(() => {});
+        listenGenerationRef.current++;
+        clearTimeout(listenTimerRef.current);
+        try { micRef.current?.cancel?.(); } catch { /* already finalized; best-effort close */ }
         setStatus("speaking");
         try {
-          await speakNativeLocal("به سلامت، کاری داشتی بگو نکس", "fa");
+          await speakNativeLocal("فعلاً، مراقب خودت باش", "fa");
         } catch {
           // Speech failure must not keep the mic lease/session alive.
         } finally {
-          void setVoiceCaptureLease(false).catch(() => {});
+          await setVoiceCaptureLease(false).catch(() => {});
           setStatus("idle");
         }
         return;

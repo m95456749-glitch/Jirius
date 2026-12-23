@@ -426,11 +426,11 @@ describe("explicit foreground voice conversation (mocked engines)", () => {
     expect(props.sendMessage).toHaveBeenCalledWith("خدانگهدار");
     expect(mic.starts).toBe(1);
   });
-  it.each(["خاموش شو", "برو بخواب", "فعلاً کافیه", "تمومه", "خدافظ"])("takes the local no-AI fast exit for %s", async (phrase) => {
+  it.each(["خاموش شو", "برو بخواب", "فعلاً کافیه", "تمومه", "خدافظ", "میکروفن رو خاموش کن", "میکروفون رو خاموش کن", "فعلاً بای", "بای بای", "خداحافظ"])("takes the local no-AI fast exit for %s", async (phrase) => {
     heard = phrase;
     await act(async () => voice.startContinuousVoice());
     await speakerStops();
-    expect(speakNativeLocal).toHaveBeenCalledWith("به سلامت، کاری داشتی بگو نکس", "fa");
+    expect(speakNativeLocal).toHaveBeenCalledWith("فعلاً، مراقب خودت باش", "fa");
     expect(props.sendMessage).not.toHaveBeenCalled();
     expect(voice.continuousVoice).toBe(false);
     expect(setVoiceCaptureLease).toHaveBeenLastCalledWith(false);

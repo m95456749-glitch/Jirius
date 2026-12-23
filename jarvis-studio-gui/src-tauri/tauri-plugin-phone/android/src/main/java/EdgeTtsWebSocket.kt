@@ -67,9 +67,9 @@ internal object EdgeTtsProtocol {
     /** Compose Persian and English phonetics into a single SSML synthesis payload. */
     private fun mixedScriptBody(text: String, prosody: Prosody): String {
         val latinWord = "[A-Za-z][A-Za-z0-9]*(?:[’'-][A-Za-z0-9]+)*"
-        // Short terms are handled as Persian phonetics by the TTS-boundary normalizer.
-        // Only a complete 3+ word English phrase switches to Emma, within this same SSML turn.
-        val englishPhrase = Regex("(?<![A-Za-z])$latinWord(?:\\s+$latinWord){2,}(?![A-Za-z])")
+        // Route every Latin token/run, including a single technical word, through Emma
+        // inside this same SSML payload. No extra synthesis request or socket is opened.
+        val englishPhrase = Regex("(?<![A-Za-z])$latinWord(?:\\s+$latinWord)*(?![A-Za-z])")
         val attributes = "pitch='${prosody.pitch}' rate='${prosody.rate}' volume='${prosody.volume}'"
         val out = StringBuilder(text.length + 128)
         var cursor = 0

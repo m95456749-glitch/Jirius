@@ -49,10 +49,10 @@ class EdgeTtsProtocolTest {
     fun mixedPersianAndEnglishUsesOneSsmlTurnWithMatchedProsody() {
         val message = EdgeTtsProtocol.ssmlMessage(
             "id", "fa-IR-DilaraNeural",
-            "وای‌فای و سی‌پی‌یو و اندروید؛ The early bird catches the worm", "now",
+            "وای‌فای و سی‌پی‌یو و اندروید؛ Bluetooth و Settings و Online و Link و App؛ The early bird catches the worm", "now",
         )
         assertEquals(1, Regex("Path:ssml").findAll(message).count())
-        assertEquals(1, Regex("name='en-US-EmmaMultilingualNeural'").findAll(message).count())
+        assertEquals(6, Regex("name='en-US-EmmaMultilingualNeural'").findAll(message).count())
         assertTrue(message.contains("name='fa-IR-DilaraNeural'"))
         assertTrue(message.contains("xml:lang='en-US'"))
         assertTrue(message.contains("<prosody pitch='+2Hz' rate='-6%' volume='-15%'>The early bird catches the worm</prosody>"))
