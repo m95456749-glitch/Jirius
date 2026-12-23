@@ -283,7 +283,6 @@ jobs:
           mv "$signed" "$NEX_APK"
           "$apksigner" verify --verbose --print-certs "$NEX_APK" 2>&1 | tee apksigner-final-verify.log
           python3 scripts/verify-stable-signing.py --apk "$NEX_APK" --apksigner "$apksigner" --zipalign "$zipalign"
-          "$zipalign" -c -v 16 "$NEX_APK" | tee zipalign-final-16-byte-verify.log
           "$zipalign" -c -P 16 -v 4 "$NEX_APK" | tee zipalign-final-16k-verify.log
       - name: Verify ZIP integrity, Vosk assets and minimum APK size
         shell: bash

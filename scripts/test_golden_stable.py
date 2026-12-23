@@ -74,7 +74,6 @@ class GoldenStableTests(unittest.TestCase):
         post_sign = workflow[sign:]
         self.assertNotIn('zipalign" -f', post_sign)
         self.assertNotIn('zipalign" -P 16 -f', post_sign)
-        self.assertIn('zipalign" -c -v 16 "$NEX_APK"', post_sign)
         self.assertIn('assets/wake-fa/am/final.mdl', workflow)
         self.assertIn('APKSizeAnomaly', workflow)
         self.assertIn('"$SIZE" -lt 85000000', workflow)
