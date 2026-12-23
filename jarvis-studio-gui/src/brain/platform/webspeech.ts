@@ -48,9 +48,10 @@ async function nativeSpeak(text: string, options: SpeechOptions = {}): Promise<v
   };
   if (options.engine === "edge") payload.engine = "edge";
   if (options.voice) payload.voice = options.voice;
-  const result = await invoke("plugin:phone|speak", payload) as
+  const result = (await invoke("plugin:phone|speak", payload)) as
     { ok?: boolean; summary?: string } | undefined;
-  if (result?.ok === false) throw new Error(result.summary || "Android speech request was rejected.");
+  if (result?.ok === false)
+    throw new Error(result.summary || "Android speech request was rejected.");
 }
 
 // Real completion, polled the same reliable way wake-word detections are (the Tauri
@@ -71,7 +72,10 @@ let generation = 0;
 let nativeCommands: Promise<void> = Promise.resolve();
 function queueNative<T>(command: () => Promise<T>): Promise<T> {
   const result = nativeCommands.then(command, command);
-  nativeCommands = result.then(() => {}, () => {});
+  nativeCommands = result.then(
+    () => {},
+    () => {},
+  );
   return result;
 }
 /**
@@ -98,8 +102,13 @@ function estimateEdgeMs(text: string): number {
 }
 async function pollNativeSpeaking(): Promise<{ speaking: boolean; error?: string } | null> {
   try {
-    const st = await invoke("plugin:phone|poll_speaking") as { speaking?: boolean; tts_error?: string };
-    return typeof st?.speaking === "boolean" ? { speaking: st.speaking, error: st.tts_error } : null;
+    const st = (await invoke("plugin:phone|poll_speaking")) as {
+      speaking?: boolean;
+      tts_error?: string;
+    };
+    return typeof st?.speaking === "boolean"
+      ? { speaking: st.speaking, error: st.tts_error }
+      : null;
   } catch {
     return null; // A bridge failure is not proof that speech finished.
   }
@@ -120,7 +129,8 @@ export async function setTtsLanguage(language: AppLanguage): Promise<void> {
 export async function pollTtsStatus(): Promise<TtsStatus> {
   try {
     const st = (await invoke("plugin:phone|poll_speaking")) as Partial<TtsStatus> & {
-      tts_language?: string; tts_language_status?: string;
+      tts_language?: string;
+      tts_language_status?: string;
     };
     return {
       speaking: Boolean(st?.speaking),
@@ -145,12 +155,17 @@ export function ttsAvailable(): boolean {
 }
 
 /** Prefer a natural voice for the app language (fa-IR by default) when one is installed. */
-function pickVoice(s: SpeechSynthesis, language: AppLanguage = getLanguage()): SpeechSynthesisVoice | null {
+function pickVoice(
+  s: SpeechSynthesis,
+  language: AppLanguage = getLanguage(),
+): SpeechSynthesisVoice | null {
   const voices = s.getVoices();
   if (!voices.length) return null;
   const tag = speechLanguageTag(language);
   const prefix = tag.slice(0, 2).toLowerCase();
-  const mine = voices.filter((v) => (v.lang || "").toLowerCase().replace("_", "-").startsWith(prefix));
+  const mine = voices.filter((v) =>
+    (v.lang || "").toLowerCase().replace("_", "-").startsWith(prefix),
+  );
   const pool = mine.length ? mine : voices;
   return pool.find((v) => /natural|google|neural|enhanced/i.test(v.name)) ?? pool[0];
 }
@@ -202,7 +217,8 @@ async function waitForNativeSpeech(
       clearInterval(poller);
       signal?.removeEventListener("abort", onAbort);
       if (stopCurrent === stop) stopCurrent = null;
-      if (error) reject(error); else resolve();
+      if (error) reject(error);
+      else resolve();
     };
     const stop = () => finish();
     const onAbort = () => {
@@ -211,8 +227,9 @@ async function waitForNativeSpeech(
         return;
       }
       // Consent revocation must silence an already-buffered cloud utterance too.
-      void queueNative(() => invoke("plugin:phone|stop_speaking").catch(() => {}))
-        .finally(() => finish(new Error(`${provider} TTS was stopped because its separate consent changed.`)));
+      void queueNative(() => invoke("plugin:phone|stop_speaking").catch(() => {})).finally(() =>
+        finish(new Error(`${provider} TTS was stopped because its separate consent changed.`)),
+      );
     };
     // A timeout is not proof that playback completed: stop and report it.
     const safetyTimer = setTimeout(() => {
@@ -227,7 +244,11 @@ async function waitForNativeSpeech(
         else if (state.speaking) {
           if (!firstAudioReported) {
             firstAudioReported = true;
-            try { onFirstAudio?.(Date.now()); } catch { /* diagnostics only */ }
+            try {
+              onFirstAudio?.(Date.now());
+            } catch {
+              /* diagnostics only */
+            }
           }
         } else finish();
       });
@@ -251,7 +272,8 @@ async function speakWithGemini(clean: string, options: SpeechOptions, mine: numb
   let activeSignal: AbortSignal = controller.signal;
   const language = options.language === "en" ? "en" : "fa";
   const assertCurrent = () => {
-    if (mine !== generation || activeSignal.aborted) throw new DOMException("Cancelled", "AbortError");
+    if (mine !== generation || activeSignal.aborted)
+      throw new DOMException("Cancelled", "AbortError");
   };
   const beginPlayback = async () => {
     if (began) return;
@@ -264,9 +286,11 @@ async function speakWithGemini(clean: string, options: SpeechOptions, mine: numb
     if (!bytes.length) return;
     if (bytes.length % 2 !== 0) throw new Error("Gemini TTS returned an incomplete PCM frame.");
     assertCurrent();
-    const response = await queueNative(() => invoke("plugin:phone|write_pcm_speech", {
-      audioBase64: bytesToBase64(bytes),
-    }));
+    const response = await queueNative(() =>
+      invoke("plugin:phone|write_pcm_speech", {
+        audioBase64: bytesToBase64(bytes),
+      }),
+    );
     checkedResponse(response, "Android PCM playback rejected an audio chunk.");
     sentAudio = true;
   };
@@ -323,7 +347,14 @@ async function speakWithGemini(clean: string, options: SpeechOptions, mine: numb
       );
       // Keep the authorization active until playback finishes: revoking consent
       // during playback aborts the native stream as well as any network request.
-      await waitForNativeSpeech(clean, mine, authorizedSignal, "Gemini", estimateMs(clean), options.onFirstAudio);
+      await waitForNativeSpeech(
+        clean,
+        mine,
+        authorizedSignal,
+        "Gemini",
+        estimateMs(clean),
+        options.onFirstAudio,
+      );
     });
   } catch (error) {
     if (mine !== generation) return; // STOP/replacement already owns native cleanup.
@@ -336,12 +367,17 @@ async function speakWithGemini(clean: string, options: SpeechOptions, mine: numb
 
 /** Open the Edge socket while the user is still speaking. Nothing is sent: the native side
  *  checks consent itself and the reply text only travels once synthesis starts. */
-export function prewarmEdgeSpeech(options: SpeechOptions = {}): void {
+export function prewarmEdgeSpeech(_options: SpeechOptions = {}): void {
   if (!inTauri()) return;
-  const language = options.language === "en" ? "en" : "fa";
-  void queueNative(() => invoke("plugin:phone|edge_speech_stream", {
-    action: "prewarm", text: "", language, voice: options.voice ?? "",
-  })).catch(() => {});
+  const language = "fa" as const;
+  void queueNative(() =>
+    invoke("plugin:phone|edge_speech_stream", {
+      action: "prewarm",
+      text: "",
+      language,
+      voice: "fa-IR-DilaraNeural",
+    }),
+  ).catch(() => {});
 }
 
 async function speakWithEdge(clean: string, options: SpeechOptions, mine: number): Promise<void> {
@@ -351,7 +387,8 @@ async function speakWithEdge(clean: string, options: SpeechOptions, mine: number
   let activeSignal: AbortSignal = controller.signal;
   const language = options.language === "en" ? "en" : "fa";
   const assertCurrent = () => {
-    if (mine !== generation || activeSignal.aborted) throw new DOMException("Cancelled", "AbortError");
+    if (mine !== generation || activeSignal.aborted)
+      throw new DOMException("Cancelled", "AbortError");
   };
 
   try {
@@ -366,18 +403,27 @@ async function speakWithEdge(clean: string, options: SpeechOptions, mine: number
       };
       authorizedSignal.addEventListener("abort", stopWhileStarting, { once: true });
       try {
-        await queueNative(() => nativeSpeak(clean, {
-          engine: "edge",
-          language,
-          voice: options.voice,
-        }));
+        await queueNative(() =>
+          nativeSpeak(clean, {
+            engine: "edge",
+            language,
+            voice: "fa-IR-DilaraNeural",
+          }),
+        );
       } finally {
         authorizedSignal.removeEventListener("abort", stopWhileStarting);
       }
       began = true;
       assertCurrent();
       // Keep authorization through playback so consent revocation silences buffered PCM too.
-      await waitForNativeSpeech(clean, mine, authorizedSignal, "Microsoft Edge", estimateEdgeMs(clean), options.onFirstAudio);
+      await waitForNativeSpeech(
+        clean,
+        mine,
+        authorizedSignal,
+        "Microsoft Edge",
+        estimateEdgeMs(clean),
+        options.onFirstAudio,
+      );
     });
   } catch (error) {
     if (mine !== generation) return;
@@ -386,23 +432,6 @@ async function speakWithEdge(clean: string, options: SpeechOptions, mine: number
     throw error;
   } finally {
     if (cloudSpeechAbort === controller) cloudSpeechAbort = null;
-  }
-}
-
-/** Speak script-tagged runs sequentially while retaining one Edge-only utterance. */
-async function speakWithEdgeSegments(
-  segments: Array<{ text: string; language: "fa" | "en" }>,
-  mine: number,
-  options: SpeechOptions,
-): Promise<void> {
-  for (const segment of segments) {
-    if (!segment.text.trim()) continue;
-    await speakWithEdge(segment.text, {
-      ...options,
-      language: segment.language,
-      voice: segment.language === "fa" ? "fa-IR-DilaraNeural" : "en-US-EmmaMultilingualNeural",
-    }, mine);
-    if (mine !== generation) return;
   }
 }
 
@@ -422,7 +451,7 @@ async function beginEdgeSpeechStream(
   }
   if (mine !== generation || parentSignal?.aborted) return null;
 
-  const language = options.language === "en" ? "en" : "fa";
+  const language = "fa" as const;
   const controller = new AbortController();
   const abortParent = () => controller.abort();
   parentSignal?.addEventListener("abort", abortParent, { once: true });
@@ -436,7 +465,9 @@ async function beginEdgeSpeechStream(
     readyReject = reject;
   });
   let doneResolve!: () => void;
-  const done = new Promise<void>((resolve) => { doneResolve = resolve; });
+  const done = new Promise<void>((resolve) => {
+    doneResolve = resolve;
+  });
   let authorizedSignal: AbortSignal = controller.signal;
   let authError: unknown;
   let started = false;
@@ -477,10 +508,16 @@ async function beginEdgeSpeechStream(
     if (nativeCancel) return nativeCancel;
     nativeCancel = queueNative(async () => {
       const response = await invoke("plugin:phone|edge_speech_stream", {
-        action: "cancel", text: "", language, voice: options.voice ?? "",
+        action: "cancel",
+        text: "",
+        language,
+        voice: options.voice ?? "",
       });
       checkedResponse(response, "Edge TTS stream could not be stopped.");
-    }).then(() => {}, () => {});
+    }).then(
+      () => {},
+      () => {},
+    );
     return nativeCancel;
   };
 
@@ -492,22 +529,31 @@ async function beginEdgeSpeechStream(
   controller.signal.addEventListener("abort", onAbort, { once: true });
   if (controller.signal.aborted) onAbort();
 
-  const stopStream = () => { void cancelStream(); };
+  const stopStream = () => {
+    void cancelStream();
+  };
   const enqueue = (text: string) => {
     if (!text || cancelled || finished) return;
-    writes = writes.then(async () => {
-      if (streamError) throw streamError;
-      if (cancelled || mine !== generation || authorizedSignal.aborted)
-        throw new DOMException("Cancelled", "AbortError");
-      const action = started ? "append" : "start";
-      const response = await queueNative(() => invoke("plugin:phone|edge_speech_stream", {
-        action, text: normalizeForTts(text), language, voice: options.voice ?? "",
-      }));
-      checkedResponse(response, "Edge TTS stream rejected a sentence.");
-      started = true;
-    }).catch((error: unknown) => {
-      streamError = error;
-    });
+    writes = writes
+      .then(async () => {
+        if (streamError) throw streamError;
+        if (cancelled || mine !== generation || authorizedSignal.aborted)
+          throw new DOMException("Cancelled", "AbortError");
+        const action = started ? "append" : "start";
+        const response = await queueNative(() =>
+          invoke("plugin:phone|edge_speech_stream", {
+            action,
+            text: normalizeForTts(text),
+            language,
+            voice: "fa-IR-DilaraNeural",
+          }),
+        );
+        checkedResponse(response, "Edge TTS stream rejected a sentence.");
+        started = true;
+      })
+      .catch((error: unknown) => {
+        streamError = error;
+      });
   };
 
   const cancelStream = async () => {
@@ -550,7 +596,10 @@ async function beginEdgeSpeechStream(
     },
     reset() {
       if (finished || cancelled) return;
-      if (liveText) { void cancelStream(); return; }
+      if (liveText) {
+        void cancelStream();
+        return;
+      }
       buffer.reset();
     },
     async finish(finalText: string) {
@@ -584,12 +633,24 @@ async function beginEdgeSpeechStream(
           await webSpeechTTS.speak(finalText, options);
         return;
       }
-      const response = await queueNative(() => invoke("plugin:phone|edge_speech_stream", {
-        action: "finish", text: "", language, voice: options.voice ?? "",
-      }));
+      const response = await queueNative(() =>
+        invoke("plugin:phone|edge_speech_stream", {
+          action: "finish",
+          text: "",
+          language,
+          voice: options.voice ?? "",
+        }),
+      );
       checkedResponse(response, "Edge TTS stream could not be finished.");
       finished = true;
-      await waitForNativeSpeech(clean, mine, authorizedSignal, "Microsoft Edge", estimateEdgeMs(clean), options.onFirstAudio);
+      await waitForNativeSpeech(
+        clean,
+        mine,
+        authorizedSignal,
+        "Microsoft Edge",
+        estimateEdgeMs(clean),
+        options.onFirstAudio,
+      );
       doneResolve();
       await authorization;
       cleanup();
@@ -613,7 +674,9 @@ export async function speakNativeLocal(text: string, language: AppLanguage = "fa
   cloudSpeechAbort?.abort();
   cloudSpeechAbort = null;
   const nativeLanguage = segments.length === 1 ? segments[0]!.language : language;
-  await queueNative(() => mine === generation ? nativeSpeak(clean, { language: nativeLanguage }) : Promise.resolve());
+  await queueNative(() =>
+    mine === generation ? nativeSpeak(clean, { language: nativeLanguage }) : Promise.resolve(),
+  );
   if (mine === generation)
     await waitForNativeSpeech(clean, mine, undefined, "local Android", estimateMs(clean));
 }
@@ -627,112 +690,169 @@ export const webSpeechTTS: TextToSpeech = {
   },
 
   async speak(text: string, options?: SpeechOptions): Promise<void> {
-    // The transcript can contain Markdown, emojis and locale-formatted numbers. Normalize
-    // it once for speech so Edge, Gemini, Android and browser voices read the same words.
-    const language = options?.language === "en" ? "en" : options?.language === "fa" ? "fa" : getLanguage();
+    // Normalize a transient TTS copy. The transcript and conversation history remain raw.
+    const language =
+      options?.language === "en" ? "en" : options?.language === "fa" ? "fa" : getLanguage();
     const speechInput = normalizeForTts(text);
     const segments = prepareTtsSegments(speechInput, language);
     const clean = segments.map((segment) => segment.text).join("");
     if (!clean) return;
     const hasLatinSegments = segments.some((segment) => segment.language === "en");
+    const mine = ++generation;
+    let completed = false;
 
-    // Native Android owns focus and playback. Cloud TTS is used only when explicitly
-    // selected and its separate secure consent is readable and granted; otherwise replies
-    // stay on-device. Gemini additionally requires the user's Gemini API key.
-    if (inTauri()) {
-      // Route script-mixed Android answers through the local bilingual queue so each
-      // language gets its proper voice; mono-language Edge/Gemini remains opt-in.
-      const mine = ++generation;
-      if (stopCurrent) stopCurrent();
-      const previousCloud = cloudSpeechAbort;
-      if (previousCloud) {
-        previousCloud.abort();
-        cloudSpeechAbort = null;
-        await queueNative(() => invoke("plugin:phone|stop_speaking").catch(() => {}));
-      }
-      if (mine !== generation) return;
-
-      if (options?.engine === "edge") {
-        const consented = await hasEdgeTtsConsent().catch(() => false);
+    try {
+      // Native Android owns focus and playback. Cloud TTS is used only when explicitly
+      // selected and separately consented; Edge uses one stable Dilara route for the reply.
+      if (inTauri()) {
+        if (stopCurrent) stopCurrent();
+        const previousCloud = cloudSpeechAbort;
+        if (previousCloud) {
+          previousCloud.abort();
+          cloudSpeechAbort = null;
+          await queueNative(() => invoke("plugin:phone|stop_speaking").catch(() => {}));
+        }
         if (mine !== generation) return;
-        if (consented) {
-          // Pin the provider and split only the speech route by writing system. Persian
-          // script (including transliterated loanwords) always stays with Dilara.
-          try {
-            await speakWithEdgeSegments(segments, mine, options);
+
+        if (options?.engine === "edge") {
+          const consented = await hasEdgeTtsConsent().catch(() => false);
+          if (mine !== generation) return;
+          if (consented) {
+            try {
+              // Keep the full response in one Edge job, one voice, one WebSocket session,
+              // and one PCM player. Latin tokens remain literal text inside the SSML.
+              await speakWithEdge(
+                clean,
+                {
+                  ...options,
+                  language: "fa",
+                  voice: "fa-IR-DilaraNeural",
+                },
+                mine,
+              );
+              completed = true;
+              return;
+            } catch (error) {
+              if (
+                mine !== generation ||
+                (error instanceof DOMException && error.name === "AbortError")
+              )
+                return;
+              // An Edge failure must not restart the report through Android System TTS.
+              throw error;
+            }
+          }
+          // Without separate Edge consent, retain the existing on-device route.
+        }
+
+        if (options?.engine === "gemini" && options.apiKey?.trim() && !hasLatinSegments) {
+          const consented = await hasGeminiTtsConsent();
+          if (mine !== generation) return;
+          if (consented) {
+            await speakWithGemini(clean, options, mine);
+            completed = true;
             return;
-          } catch (error) {
-            if (mine !== generation || (error instanceof DOMException && error.name === "AbortError")) return;
-            // Never switch provider after Edge has been attempted: doing so can replay
-            // the report in a different voice and hijack a long response mid-playback.
-            throw error;
           }
         }
-        // Without consent, keep the existing on-device route.
-      }
 
-      if (options?.engine === "gemini" && options.apiKey?.trim() && !hasLatinSegments) {
-        const consented = await hasGeminiTtsConsent();
+        const nativeLanguage = segments.length === 1 ? segments[0]!.language : language;
+        await queueNative(() =>
+          mine === generation
+            ? nativeSpeak(clean, { language: nativeLanguage })
+            : Promise.resolve(),
+        );
         if (mine !== generation) return;
-        if (consented) {
-          await speakWithGemini(clean, options, mine);
-          return;
-        }
+        await waitForNativeSpeech(
+          clean,
+          mine,
+          undefined,
+          "Android",
+          estimateMs(clean),
+          options?.onFirstAudio,
+        );
+        completed = true;
+        return;
       }
 
-      const language = options?.language === "en" ? "en" : options?.language === "fa" ? "fa" : getLanguage();
-      const nativeLanguage = segments.length === 1 ? segments[0]!.language : language;
-      await queueNative(() => mine === generation
-        ? nativeSpeak(clean, { language: nativeLanguage })
-        : Promise.resolve());
-      if (mine !== generation) return;
-      await waitForNativeSpeech(clean, mine, undefined, "Android", estimateMs(clean), options?.onFirstAudio);
-      return;
-    }
-
-    // Browser preview also queues one utterance per script run, selecting an English
-    // voice for Latin text instead of applying the app's Persian voice to everything.
-    const s = synth();
-    if (!s) return;
-    const browserGeneration = ++generation;
-    await new Promise<void>((resolve) => {
-      let index = 0;
-      let done = false;
-      const finish = () => {
-        if (done) return;
-        done = true;
-        clearTimeout(timer);
-        if (stopCurrent === cancel) stopCurrent = null;
-        resolve();
-      };
-      const timer = setTimeout(() => { s.cancel(); finish(); }, Math.min(45_000, 2_500 + clean.length * 70));
-      const cancel = () => { s.cancel(); finish(); };
-      stopCurrent = cancel;
-      const speakNext = () => {
-        if (done) return;
-        if (browserGeneration !== generation || index >= segments.length) { finish(); return; }
+      // Browser preview remains script-aware; only the Edge neural request is unified.
+      const s = synth();
+      if (!s) {
+        completed = true;
+        return;
+      }
+      const browserGeneration = mine;
+      await new Promise<void>((resolve) => {
+        let index = 0;
+        let done = false;
+        const finish = () => {
+          if (done) return;
+          done = true;
+          clearTimeout(timer);
+          if (stopCurrent === cancel) stopCurrent = null;
+          resolve();
+        };
+        const timer = setTimeout(
+          () => {
+            s.cancel();
+            finish();
+          },
+          Math.min(45_000, 2_500 + clean.length * 70),
+        );
+        const cancel = () => {
+          s.cancel();
+          finish();
+        };
+        stopCurrent = cancel;
+        const speakNext = () => {
+          if (done) return;
+          if (browserGeneration !== generation || index >= segments.length) {
+            finish();
+            return;
+          }
+          try {
+            const part = segments[index++];
+            const utterance = new SpeechSynthesisUtterance(part.text);
+            utterance.lang = speechLanguageTag(part.language);
+            const voice = pickVoice(s, part.language);
+            if (voice) utterance.voice = voice;
+            utterance.rate = part.language === "fa" ? 0.97 : 1.0;
+            utterance.pitch = part.language === "fa" ? 1.02 : 1.0;
+            utterance.onend = speakNext;
+            utterance.onerror = speakNext;
+            s.speak(utterance);
+          } catch {
+            speakNext();
+          }
+        };
         try {
-          const part = segments[index++];
-          const utterance = new SpeechSynthesisUtterance(part.text);
-          utterance.lang = speechLanguageTag(part.language);
-          const voice = pickVoice(s, part.language);
-          if (voice) utterance.voice = voice;
-          utterance.rate = part.language === "fa" ? 0.97 : 1.0;
-          utterance.pitch = part.language === "fa" ? 1.02 : 1.0;
-          utterance.onend = speakNext;
-          utterance.onerror = speakNext;
-          s.speak(utterance);
-        } catch {
+          s.cancel();
           speakNext();
+        } catch {
+          finish();
         }
-      };
-      try {
-        s.cancel(); // clear prior work once; subsequent script runs stay queued in order
-        speakNext();
-      } catch {
-        finish();
+      });
+      completed = true;
+    } finally {
+      // Fail closed: every failed current dispatch cancels any outstanding cloud/player
+      // work. Native STOP owns the Android finalizer; generation guards protect replacements.
+      if (!completed && mine === generation) {
+        cloudSpeechAbort?.abort();
+        cloudSpeechAbort = null;
+        if (stopCurrent) {
+          stopCurrent();
+          stopCurrent = null;
+        }
+        if (inTauri()) {
+          await queueNative(() => invoke("plugin:phone|stop_speaking").catch(() => {}));
+        } else {
+          try {
+            synth()?.cancel();
+          } catch {
+            /* best-effort browser cleanup */
+          }
+        }
       }
-    });
+    }
   },
 
   stop(): Promise<void> {

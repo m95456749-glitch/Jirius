@@ -7,7 +7,10 @@ vi.mock("@tauri-apps/api/core", () => ({ invoke: native.invoke }));
 vi.mock("../tools/httpClient", () => ({ inTauri: () => true }));
 vi.mock("./geminiTtsConsent", () => ({
   hasGeminiTtsConsent: async () => gemini.consent,
-  withGeminiTtsAuthorization: async (signal: AbortSignal | undefined, work: (authorizedSignal: AbortSignal) => Promise<unknown>) => {
+  withGeminiTtsAuthorization: async (
+    signal: AbortSignal | undefined,
+    work: (authorizedSignal: AbortSignal) => Promise<unknown>,
+  ) => {
     const controller = new AbortController();
     const cancel = () => controller.abort();
     signal?.addEventListener("abort", cancel, { once: true });
@@ -21,7 +24,10 @@ vi.mock("./geminiTtsConsent", () => ({
 }));
 vi.mock("./edgeTtsConsent", () => ({
   hasEdgeTtsConsent: async () => edge.consent,
-  withEdgeTtsAuthorization: async (signal: AbortSignal | undefined, work: (authorizedSignal: AbortSignal) => Promise<unknown>) => {
+  withEdgeTtsAuthorization: async (
+    signal: AbortSignal | undefined,
+    work: (authorizedSignal: AbortSignal) => Promise<unknown>,
+  ) => {
     const controller = new AbortController();
     const cancel = () => controller.abort();
     signal?.addEventListener("abort", cancel, { once: true });
@@ -45,10 +51,14 @@ import { prewarmEdgeSpeech, stopTtsForCapture, webSpeechTTS } from "./webspeech"
 
 function deferred() {
   let resolve!: () => void;
-  const promise = new Promise<void>((done) => { resolve = done; });
+  const promise = new Promise<void>((done) => {
+    resolve = done;
+  });
   return { promise, resolve };
 }
-const flush = async () => { for (let i = 0; i < 12; i++) await Promise.resolve(); };
+const flush = async () => {
+  for (let i = 0; i < 12; i++) await Promise.resolve();
+};
 
 describe("native speech command ordering", () => {
   beforeEach(() => {
@@ -67,20 +77,35 @@ describe("native speech command ordering", () => {
 
   it("starts explicitly enabled tool-free live speech before final response and never replays", async () => {
     native.invoke.mockResolvedValue({ ok: true, speaking: false });
-    const stream = await webSpeechTTS.beginStream({ engine: "edge", language: "fa", liveDeltas: true, voice: "fa-IR-DilaraNeural" });
+    const stream = await webSpeechTTS.beginStream({
+      engine: "edge",
+      language: "fa",
+      liveDeltas: true,
+      voice: "fa-IR-DilaraNeural",
+    });
     native.invoke.mockClear();
     stream!.push("سلام؟ ");
     await flush();
-    expect(native.invoke).toHaveBeenCalledWith("plugin:phone|edge_speech_stream", expect.objectContaining({ action: "start", text: "سلام؟" }));
+    expect(native.invoke).toHaveBeenCalledWith(
+      "plugin:phone|edge_speech_stream",
+      expect.objectContaining({ action: "start", text: "سلام؟" }),
+    );
     const done = stream!.finish("سلام؟ آماده‌ام!");
-    await vi.runAllTimersAsync(); await done;
-    const sentences = native.invoke.mock.calls.filter(([name, args]) => name === "plugin:phone|edge_speech_stream" && args.action !== "finish");
+    await vi.runAllTimersAsync();
+    await done;
+    const sentences = native.invoke.mock.calls.filter(
+      ([name, args]) => name === "plugin:phone|edge_speech_stream" && args.action !== "finish",
+    );
     expect(sentences.map(([, args]) => args.text)).toEqual(["سلام؟", "آماده‌ام!"]);
   });
 
   it("does not flush a word-count fragment before actual sentence punctuation", async () => {
     native.invoke.mockResolvedValue({ ok: true, speaking: false });
-    const stream = await webSpeechTTS.beginStream({ engine: "edge", language: "en", liveDeltas: true });
+    const stream = await webSpeechTTS.beginStream({
+      engine: "edge",
+      language: "en",
+      liveDeltas: true,
+    });
     native.invoke.mockClear();
     stream!.push("one two three four five six seven eight nine ");
     await flush();
@@ -89,7 +114,10 @@ describe("native speech command ordering", () => {
     await flush();
     expect(native.invoke).toHaveBeenCalledWith(
       "plugin:phone|edge_speech_stream",
-      expect.objectContaining({ action: "start", text: "one two three four five six seven eight nine continues." }),
+      expect.objectContaining({
+        action: "start",
+        text: "one two three four five six seven eight nine continues.",
+      }),
     );
     const done = stream!.finish("one two three four five six seven eight nine continues.");
     await vi.runAllTimersAsync();
@@ -101,16 +129,27 @@ describe("native speech command ordering", () => {
     prewarmEdgeSpeech({ engine: "edge", language: "fa", voice: "fa-IR-DilaraNeural" });
     await flush();
     expect(native.invoke).toHaveBeenCalledWith("plugin:phone|edge_speech_stream", {
-      action: "prewarm", text: "", language: "fa", voice: "fa-IR-DilaraNeural",
+      action: "prewarm",
+      text: "",
+      language: "fa",
+      voice: "fa-IR-DilaraNeural",
     });
   });
 
   it("cancels a live answer revised by final review rather than replaying it", async () => {
     native.invoke.mockResolvedValue({ ok: true, speaking: false });
-    const stream = await webSpeechTTS.beginStream({ engine: "edge", language: "en", liveDeltas: true });
-    stream!.push("Original. "); await flush();
+    const stream = await webSpeechTTS.beginStream({
+      engine: "edge",
+      language: "en",
+      liveDeltas: true,
+    });
+    stream!.push("Original. ");
+    await flush();
     await expect(stream!.finish("Revised.")).rejects.toThrow("revised");
-    expect(native.invoke).toHaveBeenCalledWith("plugin:phone|edge_speech_stream", expect.objectContaining({ action: "cancel" }));
+    expect(native.invoke).toHaveBeenCalledWith(
+      "plugin:phone|edge_speech_stream",
+      expect.objectContaining({ action: "cancel" }),
+    );
   });
 
   it("never sends speculative sentences, including after reset/cancel", async () => {
@@ -133,30 +172,48 @@ describe("native speech command ordering", () => {
     const done = stream!.finish("Reviewed answer. Second sentence.");
     await vi.runAllTimersAsync();
     await done;
-    const commands = native.invoke.mock.calls.filter(([name]) => name === "plugin:phone|edge_speech_stream");
+    const commands = native.invoke.mock.calls.filter(
+      ([name]) => name === "plugin:phone|edge_speech_stream",
+    );
     expect(commands.map(([, args]) => args.action)).toEqual(["start", "append", "finish"]);
     expect(commands.map(([, args]) => args.text).join(" ")).not.toContain("Unreviewed");
   });
 
   it("dispatches the first reviewed sentence without advancing any timer", async () => {
     native.invoke.mockResolvedValue({ ok: true, speaking: false });
-    const stream = await webSpeechTTS.beginStream({ engine: "edge", language: "fa", voice: "fa-IR-DilaraNeural" });
+    const stream = await webSpeechTTS.beginStream({
+      engine: "edge",
+      language: "fa",
+      voice: "fa-IR-DilaraNeural",
+    });
     const done = stream!.finish("سلام. آماده‌ام.");
     // Drain promises only: no debounce, batching timer or sentence-delay is allowed.
     for (let i = 0; i < 30; i++) await Promise.resolve();
-    const commands = native.invoke.mock.calls.filter(([name]) => name === "plugin:phone|edge_speech_stream");
-    expect(commands[0][1]).toMatchObject({ action: "start", text: "سلام.", voice: "fa-IR-DilaraNeural" });
+    const commands = native.invoke.mock.calls.filter(
+      ([name]) => name === "plugin:phone|edge_speech_stream",
+    );
+    expect(commands[0][1]).toMatchObject({
+      action: "start",
+      text: "سلام.",
+      voice: "fa-IR-DilaraNeural",
+    });
     await vi.runAllTimersAsync();
     await done;
   });
 
   it("removes fenced code before sentence segmentation and preserves Persian half-spaces", async () => {
     native.invoke.mockResolvedValue({ ok: true, speaking: false });
-    const stream = await webSpeechTTS.beginStream({ engine: "edge", language: "fa", voice: "fa-IR-FaridNeural" });
+    const stream = await webSpeechTTS.beginStream({
+      engine: "edge",
+      language: "fa",
+      voice: "fa-IR-FaridNeural",
+    });
     const done = stream!.finish("خب، می‌ شود.\n```js\nSECRET();\n```\nرفته ‌ ام! 👋");
     await vi.runAllTimersAsync();
     await done;
-    const commands = native.invoke.mock.calls.filter(([name]) => name === "plugin:phone|edge_speech_stream");
+    const commands = native.invoke.mock.calls.filter(
+      ([name]) => name === "plugin:phone|edge_speech_stream",
+    );
     const text = commands.map(([, args]) => args.text).join(" ");
     expect(text).toContain("می‌شود");
     expect(text).toContain("رفته‌ام");
@@ -168,7 +225,10 @@ describe("native speech command ordering", () => {
     const stopped = deferred();
     native.invoke.mockImplementationOnce(() => stopped.promise);
     let settled = false;
-    const pending = stopTtsForCapture().then((ok) => { settled = true; return ok; });
+    const pending = stopTtsForCapture().then((ok) => {
+      settled = true;
+      return ok;
+    });
     await flush();
     expect(settled).toBe(false);
     stopped.resolve();
@@ -187,7 +247,10 @@ describe("native speech command ordering", () => {
     expect(native.invoke.mock.calls.map(([name]) => name)).toEqual(["plugin:phone|speak"]);
     oldCall.resolve();
     await flush();
-    expect(native.invoke.mock.calls.map(([name]) => name)).toEqual(["plugin:phone|speak", "plugin:phone|speak"]);
+    expect(native.invoke.mock.calls.map(([name]) => name)).toEqual([
+      "plugin:phone|speak",
+      "plugin:phone|speak",
+    ]);
     await old;
     await webSpeechTTS.stop();
     await replacement;
@@ -195,64 +258,99 @@ describe("native speech command ordering", () => {
 
   it("finishes when speech completes before the first poll", async () => {
     native.invoke.mockImplementation(async (name: string) =>
-      name === "plugin:phone|poll_speaking" ? { speaking: false } : undefined);
+      name === "plugin:phone|poll_speaking" ? { speaking: false } : undefined,
+    );
     let finished = false;
-    const result = webSpeechTTS.speak("quick").then(() => { finished = true; });
+    const result = webSpeechTTS.speak("quick").then(() => {
+      finished = true;
+    });
     await flush();
     await vi.advanceTimersByTimeAsync(150);
     await result;
     expect(finished).toBe(true);
   });
 
-  it("routes only Latin runs to Emma and returns to Dilara for Persian script", async () => {
+  it("sends mixed Persian and Latin text in one Dilara Edge request", async () => {
     edge.consent = true;
     native.invoke.mockImplementation(async (name: string) =>
-      name === "plugin:phone|poll_speaking" ? { speaking: false } : { ok: true });
-    const speech = webSpeechTTS.speak("وای‌فای و Wi-Fi و آپدیت", { engine: "edge", language: "fa" });
+      name === "plugin:phone|poll_speaking" ? { speaking: false } : { ok: true },
+    );
+    const speech = webSpeechTTS.speak("وای‌فای و CPU و Android و آپدیت", {
+      engine: "edge",
+      language: "fa",
+    });
     await flush();
     await vi.advanceTimersByTimeAsync(150);
     await speech;
     const requests = native.invoke.mock.calls.filter(([name]) => name === "plugin:phone|speak");
     expect(requests).toEqual([
-      ["plugin:phone|speak", { text: "وای‌فای و", language: "fa", engine: "edge", voice: "fa-IR-DilaraNeural" }],
-      ["plugin:phone|speak", { text: "Wi-Fi", language: "en", engine: "edge", voice: "en-US-EmmaMultilingualNeural" }],
-      ["plugin:phone|speak", { text: "و آپدیت", language: "fa", engine: "edge", voice: "fa-IR-DilaraNeural" }],
+      [
+        "plugin:phone|speak",
+        {
+          text: "وای‌فای و CPU و Android و آپدیت",
+          language: "fa",
+          engine: "edge",
+          voice: "fa-IR-DilaraNeural",
+        },
+      ],
     ]);
+    expect(requests[0]?.[1].text).toContain("CPU");
+    expect(requests[0]?.[1].text).toContain("Android");
+    expect(requests[0]?.[1].voice).not.toBe("en-US-EmmaMultilingualNeural");
   });
 
   it("does not fall back to Android system TTS after an Edge failure", async () => {
     edge.consent = true;
     native.invoke.mockResolvedValueOnce({ ok: false, summary: "Edge connection failed" });
-    await expect(webSpeechTTS.speak("سلام", { engine: "edge", language: "fa" })).rejects.toThrow("Edge connection failed");
-    expect(native.invoke.mock.calls.filter(([name]) => name === "plugin:phone|speak")).toHaveLength(1);
-    expect(native.invoke).not.toHaveBeenCalledWith("plugin:phone|speak", expect.not.objectContaining({ engine: "edge" }));
+    await expect(webSpeechTTS.speak("سلام", { engine: "edge", language: "fa" })).rejects.toThrow(
+      "Edge connection failed",
+    );
+    expect(native.invoke.mock.calls.filter(([name]) => name === "plugin:phone|speak")).toHaveLength(
+      1,
+    );
+    expect(native.invoke).not.toHaveBeenCalledWith(
+      "plugin:phone|speak",
+      expect.not.objectContaining({ engine: "edge" }),
+    );
   });
 
   it("reports a native playback error even after an accepted request", async () => {
     native.invoke.mockImplementation(async (name: string) =>
       name === "plugin:phone|poll_speaking"
-        ? { speaking: false, tts_error: "No Persian text-to-speech voice is available on this device." }
-        : { ok: true });
+        ? {
+            speaking: false,
+            tts_error: "No Persian text-to-speech voice is available on this device.",
+          }
+        : { ok: true },
+    );
     const result = webSpeechTTS.speak("سلام");
     const error = expect(result).rejects.toThrow("No Persian text-to-speech voice");
     await flush();
-    expect(native.invoke.mock.calls[0]).toEqual(["plugin:phone|speak", { text: "سلام", language: "fa" }]);
+    expect(native.invoke.mock.calls[0]).toEqual([
+      "plugin:phone|speak",
+      { text: "سلام", language: "fa" },
+    ]);
     await vi.advanceTimersByTimeAsync(150);
     await error;
   });
 
   it("stops and reports a timeout, allowing cold initialization for a short utterance", async () => {
     native.invoke.mockImplementation(async (name: string) =>
-      name === "plugin:phone|poll_speaking" ? { speaking: true } : { ok: true });
+      name === "plugin:phone|poll_speaking" ? { speaking: true } : { ok: true },
+    );
     const result = webSpeechTTS.speak("سلام");
     const error = expect(result).rejects.toThrow("playback timed out");
     await flush();
     await vi.advanceTimersByTimeAsync(29999);
-    expect(native.invoke.mock.calls.some(([name]) => name === "plugin:phone|stop_speaking")).toBe(false);
+    expect(native.invoke.mock.calls.some(([name]) => name === "plugin:phone|stop_speaking")).toBe(
+      false,
+    );
     await vi.advanceTimersByTimeAsync(1);
     await error;
     await flush();
-    expect(native.invoke.mock.calls.some(([name]) => name === "plugin:phone|stop_speaking")).toBe(true);
+    expect(native.invoke.mock.calls.some(([name]) => name === "plugin:phone|stop_speaking")).toBe(
+      true,
+    );
   });
 
   it("reports a rejected native command", async () => {
@@ -265,7 +363,9 @@ describe("native speech command ordering", () => {
       if (name === "plugin:phone|poll_speaking") throw new Error("bridge unavailable");
     });
     let finished = false;
-    const result = webSpeechTTS.speak("pending").then(() => { finished = true; });
+    const result = webSpeechTTS.speak("pending").then(() => {
+      finished = true;
+    });
     await flush();
     await vi.advanceTimersByTimeAsync(150);
     expect(finished).toBe(false);
@@ -276,9 +376,14 @@ describe("native speech command ordering", () => {
   it("streams consented Gemini PCM through Android and waits for native completion", async () => {
     gemini.consent = true;
     native.invoke.mockImplementation(async (name: string) =>
-      name === "plugin:phone|poll_speaking" ? { speaking: false } : { ok: true });
+      name === "plugin:phone|poll_speaking" ? { speaking: false } : { ok: true },
+    );
 
-    const speech = webSpeechTTS.speak("سلام", { engine: "gemini", apiKey: "test-key", language: "fa" });
+    const speech = webSpeechTTS.speak("سلام", {
+      engine: "gemini",
+      apiKey: "test-key",
+      language: "fa",
+    });
     await flush();
     await vi.advanceTimersByTimeAsync(150);
     await speech;
@@ -288,7 +393,9 @@ describe("native speech command ordering", () => {
     expect(calls.map(([name]) => name)).toContain("plugin:phone|write_pcm_speech");
     expect(calls.map(([name]) => name)).toContain("plugin:phone|finish_pcm_speech");
     expect(calls.at(-1)?.[0]).toBe("plugin:phone|poll_speaking");
-    expect(calls.find(([name]) => name === "plugin:phone|begin_pcm_speech")?.[1]).toEqual({ language: "fa" });
+    expect(calls.find(([name]) => name === "plugin:phone|begin_pcm_speech")?.[1]).toEqual({
+      language: "fa",
+    });
   });
 
   it("streams large provider deltas in bounded, frame-aligned PCM batches", async () => {
@@ -297,16 +404,23 @@ describe("native speech command ordering", () => {
     for (let i = 0; i < audio.length; i++) audio[i] = i % 251;
     gemini.audioChunks = [audio.slice(0, 12_001), audio.slice(12_001)];
     native.invoke.mockImplementation(async (name: string) =>
-      name === "plugin:phone|poll_speaking" ? { speaking: false } : { ok: true });
+      name === "plugin:phone|poll_speaking" ? { speaking: false } : { ok: true },
+    );
 
-    const speech = webSpeechTTS.speak("سلام", { engine: "gemini", apiKey: "test-key", language: "fa" });
+    const speech = webSpeechTTS.speak("سلام", {
+      engine: "gemini",
+      apiKey: "test-key",
+      language: "fa",
+    });
     await flush();
     await vi.advanceTimersByTimeAsync(150);
     await speech;
 
     const batches = native.invoke.mock.calls
       .filter(([name]) => name === "plugin:phone|write_pcm_speech")
-      .map(([, args]) => Uint8Array.from(atob(args.audioBase64 as string), (char) => char.charCodeAt(0)));
+      .map(([, args]) =>
+        Uint8Array.from(atob(args.audioBase64 as string), (char) => char.charCodeAt(0)),
+      );
     expect(batches.map((batch) => batch.length)).toEqual([12_000, 12_000, 2]);
     expect(batches.flatMap((batch) => Array.from(batch))).toEqual(Array.from(audio));
   });
@@ -314,14 +428,22 @@ describe("native speech command ordering", () => {
   it("routes STOP to the native PCM player while Gemini audio is being read out", async () => {
     gemini.consent = true;
     native.invoke.mockImplementation(async (name: string) =>
-      name === "plugin:phone|poll_speaking" ? { speaking: true } : { ok: true });
+      name === "plugin:phone|poll_speaking" ? { speaking: true } : { ok: true },
+    );
 
-    const speech = webSpeechTTS.speak("سلام", { engine: "gemini", apiKey: "test-key", language: "fa" });
+    const speech = webSpeechTTS.speak("سلام", {
+      engine: "gemini",
+      apiKey: "test-key",
+      language: "fa",
+    });
     for (let attempt = 0; attempt < 4; attempt++) {
       await flush();
-      if (native.invoke.mock.calls.some(([name]) => name === "plugin:phone|finish_pcm_speech")) break;
+      if (native.invoke.mock.calls.some(([name]) => name === "plugin:phone|finish_pcm_speech"))
+        break;
     }
-    expect(native.invoke.mock.calls.map(([name]) => name)).toContain("plugin:phone|finish_pcm_speech");
+    expect(native.invoke.mock.calls.map(([name]) => name)).toContain(
+      "plugin:phone|finish_pcm_speech",
+    );
 
     await webSpeechTTS.stop();
     await flush();
@@ -331,54 +453,84 @@ describe("native speech command ordering", () => {
 
   it("keeps selected Gemini voice on-device when its separate consent is absent", async () => {
     native.invoke.mockImplementation(async (name: string) =>
-      name === "plugin:phone|poll_speaking" ? { speaking: false } : { ok: true });
-
-    const speech = webSpeechTTS.speak("سلام", { engine: "gemini", apiKey: "test-key", language: "fa" });
-    await flush();
-    await vi.advanceTimersByTimeAsync(150);
-    await speech;
-
-    expect(native.invoke).toHaveBeenCalledWith("plugin:phone|speak", { text: "سلام", language: "fa" });
-    expect(native.invoke).not.toHaveBeenCalledWith("plugin:phone|begin_pcm_speech", expect.anything());
-  });
-
-  it("keeps selected Edge voice on-device when separate consent is absent", async () => {
-    native.invoke.mockImplementation(async (name: string) =>
-      name === "plugin:phone|poll_speaking" ? { speaking: false } : { ok: true });
+      name === "plugin:phone|poll_speaking" ? { speaking: false } : { ok: true },
+    );
 
     const speech = webSpeechTTS.speak("سلام", {
-      engine: "edge", language: "fa", voice: "fa-IR-FaridNeural",
-    });
-    await flush();
-    await vi.advanceTimersByTimeAsync(150);
-    await speech;
-
-    expect(native.invoke).toHaveBeenCalledWith("plugin:phone|speak", { text: "سلام", language: "fa" });
-    expect(native.invoke).not.toHaveBeenCalledWith("plugin:phone|speak", expect.objectContaining({ engine: "edge" }));
-  });
-
-  it("starts Edge TTS only with secure consent and forwards the chosen voice", async () => {
-    edge.consent = true;
-    native.invoke.mockImplementation(async (name: string) =>
-      name === "plugin:phone|poll_speaking" ? { speaking: false } : { ok: true });
-
-    const speech = webSpeechTTS.speak("سلام", {
-      engine: "edge", language: "fa", voice: "fa-IR-FaridNeural",
+      engine: "gemini",
+      apiKey: "test-key",
+      language: "fa",
     });
     await flush();
     await vi.advanceTimersByTimeAsync(150);
     await speech;
 
     expect(native.invoke).toHaveBeenCalledWith("plugin:phone|speak", {
-      text: "سلام", language: "fa", engine: "edge", voice: "fa-IR-FaridNeural",
+      text: "سلام",
+      language: "fa",
     });
-    expect(native.invoke).not.toHaveBeenCalledWith("plugin:phone|begin_pcm_speech", expect.anything());
+    expect(native.invoke).not.toHaveBeenCalledWith(
+      "plugin:phone|begin_pcm_speech",
+      expect.anything(),
+    );
+  });
+
+  it("keeps selected Edge voice on-device when separate consent is absent", async () => {
+    native.invoke.mockImplementation(async (name: string) =>
+      name === "plugin:phone|poll_speaking" ? { speaking: false } : { ok: true },
+    );
+
+    const speech = webSpeechTTS.speak("سلام", {
+      engine: "edge",
+      language: "fa",
+      voice: "fa-IR-FaridNeural",
+    });
+    await flush();
+    await vi.advanceTimersByTimeAsync(150);
+    await speech;
+
+    expect(native.invoke).toHaveBeenCalledWith("plugin:phone|speak", {
+      text: "سلام",
+      language: "fa",
+    });
+    expect(native.invoke).not.toHaveBeenCalledWith(
+      "plugin:phone|speak",
+      expect.objectContaining({ engine: "edge" }),
+    );
+  });
+
+  it("starts Edge TTS only with secure consent and forwards the chosen voice", async () => {
+    edge.consent = true;
+    native.invoke.mockImplementation(async (name: string) =>
+      name === "plugin:phone|poll_speaking" ? { speaking: false } : { ok: true },
+    );
+
+    const speech = webSpeechTTS.speak("سلام", {
+      engine: "edge",
+      language: "fa",
+      voice: "fa-IR-FaridNeural",
+    });
+    await flush();
+    await vi.advanceTimersByTimeAsync(150);
+    await speech;
+
+    expect(native.invoke).toHaveBeenCalledWith("plugin:phone|speak", {
+      text: "سلام",
+      language: "fa",
+      engine: "edge",
+      voice: "fa-IR-FaridNeural",
+    });
+    expect(native.invoke).not.toHaveBeenCalledWith(
+      "plugin:phone|begin_pcm_speech",
+      expect.anything(),
+    );
   });
 
   it("routes STOP to the native Edge worker while synthesis or playback is active", async () => {
     edge.consent = true;
     native.invoke.mockImplementation(async (name: string) =>
-      name === "plugin:phone|poll_speaking" ? { speaking: true } : { ok: true });
+      name === "plugin:phone|poll_speaking" ? { speaking: true } : { ok: true },
+    );
 
     const speech = webSpeechTTS.speak("سلام", { engine: "edge", language: "fa" });
     for (let attempt = 0; attempt < 4; attempt++) {
@@ -403,7 +555,9 @@ describe("native speech command ordering", () => {
     oldCall.resolve();
     await flush();
     expect(native.invoke.mock.calls.map(([name]) => name)).toEqual([
-      "plugin:phone|speak", "plugin:phone|stop_speaking", "plugin:phone|speak",
+      "plugin:phone|speak",
+      "plugin:phone|stop_speaking",
+      "plugin:phone|speak",
     ]);
     await old;
     await webSpeechTTS.stop();

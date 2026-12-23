@@ -850,33 +850,78 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
         }
     }
 
-    /** Run blocking joins off-main; native completion is not reported until both workers exit. */
+    /** Run blocking cleanup off-main; completion is dispatched exactly once on every exit. */
     private fun reapSpeechWorkers(
         player: PcmSpeechPlayer?,
         edgeWorker: Thread?,
         onMain: () -> Unit,
     ) {
+        val completionPosted = java.util.concurrent.atomic.AtomicBoolean(false)
+        val finish = {
+            if (completionPosted.compareAndSet(false, true)) {
+                synchronized(edgeTtsLock) {
+                    if (edgeTtsThread === edgeWorker) edgeTtsThread = null
+                }
+                val callback = Runnable {
+                    try { onMain() }
+                    catch (error: Throwable) {
+                        android.util.Log.e("PhonePlugin", "speech completion callback failed", error)
+                    }
+                }
+                try { activity.runOnUiThread(callback) }
+                catch (error: Throwable) {
+                    android.util.Log.e("PhonePlugin", "could not post speech completion to Activity", error)
+                    android.os.Handler(android.os.Looper.getMainLooper()).post(callback)
+                }
+            }
+        }
         val needsJoin = player != null || edgeWorker?.isAlive == true
         if (!needsJoin) {
-            synchronized(edgeTtsLock) {
-                if (edgeTtsThread === edgeWorker) edgeTtsThread = null
-            }
-            activity.runOnUiThread { onMain() }
+            finish()
             return
         }
         Thread({
+            var interrupted = false
             try {
-                player?.awaitStopped()
-                if (edgeWorker != null && edgeWorker !== Thread.currentThread()) edgeWorker.join()
-            } catch (interrupted: InterruptedException) {
-                Thread.currentThread().interrupt()
-                android.util.Log.w("PhonePlugin", "speech cleanup reaper was interrupted")
-                return@Thread
+                if (player?.awaitStopped(10_000L) == false) {
+                    android.util.Log.w("PhonePlugin", "PCM worker exceeded cleanup deadline; stopping it")
+                    player.stop()
+                    player.awaitStopped(2_000L)
+                }
+                if (edgeWorker != null && edgeWorker !== Thread.currentThread() && edgeWorker.isAlive) {
+                    edgeWorker.join(10_000L)
+                    if (edgeWorker.isAlive) {
+                        android.util.Log.w("PhonePlugin", "Edge worker exceeded cleanup deadline; interrupting it")
+                        synchronized(edgeTtsLock) {
+                            if (edgeTtsThread === edgeWorker) activeEdgeTtsClient?.cancel()
+                        }
+                        edgeWorker.interrupt()
+                        edgeWorker.join(2_000L)
+                    }
+                }
+            } catch (failure: InterruptedException) {
+                interrupted = true
+                android.util.Log.w("PhonePlugin", "speech cleanup reaper was interrupted", failure)
+                try { player?.stop() } catch (_: Throwable) { }
+                try {
+                    synchronized(edgeTtsLock) {
+                        if (edgeTtsThread === edgeWorker) activeEdgeTtsClient?.cancel()
+                    }
+                    edgeWorker?.interrupt()
+                } catch (_: Throwable) { }
+            } catch (failure: Throwable) {
+                android.util.Log.e("PhonePlugin", "unexpected speech cleanup failure", failure)
+                try { player?.stop() } catch (_: Throwable) { }
+                try {
+                    synchronized(edgeTtsLock) {
+                        if (edgeTtsThread === edgeWorker) activeEdgeTtsClient?.cancel()
+                    }
+                    edgeWorker?.interrupt()
+                } catch (_: Throwable) { }
+            } finally {
+                finish()
+                if (interrupted) Thread.currentThread().interrupt()
             }
-            synchronized(edgeTtsLock) {
-                if (edgeTtsThread === edgeWorker) edgeTtsThread = null
-            }
-            activity.runOnUiThread { onMain() }
         }, "arvo-speech-reaper").apply {
             isDaemon = true
             start()
@@ -1220,11 +1265,17 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
                     pcmSpeechEngine = null
                 }
                 if (generation == speakGeneration && !voicePluginDestroyed) {
-                    speaking = false
-                    if (error != null) speechError = error
-                    speechAudioSession?.end()
-                    WakeWordService.resumeAfterSpeech()
-                    try { conversational.onSpeakingFinished(android.os.SystemClock.elapsedRealtime()) } catch (_: Throwable) { }
+                    try {
+                        if (error != null) speechError = error
+                        try { conversational.onSpeakingFinished(android.os.SystemClock.elapsedRealtime()) } catch (_: Throwable) { }
+                    } finally {
+                        // Completion always clears the spoken state and transfers capture back.
+                        speaking = false
+                        try { speechAudioSession?.end() } catch (_: Throwable) { }
+                        try { WakeWordService.resumeAfterSpeech() } catch (failure: Throwable) {
+                            android.util.Log.e("PhonePlugin", "wake-word resume after speech failed", failure)
+                        }
+                    }
                 }
             }
         }

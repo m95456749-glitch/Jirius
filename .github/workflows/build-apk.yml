@@ -1,4 +1,4 @@
-name: NEX 3020071 Android build and release
+name: NEX 3020072 Android build and release
 
 on:
   workflow_dispatch:
@@ -226,8 +226,8 @@ jobs:
           from pathlib import Path
           c=json.loads(Path('jarvis-studio-gui/src-tauri/tauri.conf.json').read_text())
           assert c['identifier']=='com.arvo.app'
-          assert c['version']=='3.2.40'
-          assert c['bundle']['android']['versionCode']==3020071
+          assert c['version']=='3.2.41'
+          assert c['bundle']['android']['versionCode']==3020072
           g=Path('jarvis-studio-gui/src-tauri/gen/android/app/build.gradle.kts').read_text()
           assert 'compileSdk = 34' in g and 'targetSdk = 34' in g and 'minSdk = 24' in g
           PY
@@ -252,7 +252,7 @@ jobs:
             printf '%s\n' "${apks[@]}"
             exit 1
           fi
-          apk='NEX-3.2.40-3020071-stable-arm64.apk'
+          apk='NEX-3.2.41-3020072-stable-arm64.apk'
           cp "${apks[0]}" "$apk"
           echo "NEX_APK=$apk" >> "$GITHUB_ENV"
           echo "Staged ${apks[0]} as $apk"
@@ -335,7 +335,7 @@ jobs:
           version_code=$("$analyzer" manifest version-code "$NEX_APK")
           echo "APK applicationId=$app_id versionCode=$version_code"
           test "$app_id" = com.arvo.app || { echo "::error::Unexpected package ID: $app_id"; exit 1; }
-          test "$version_code" = 3020071 || { echo "::error::Unexpected versionCode: $version_code"; exit 1; }
+          test "$version_code" = 3020072 || { echo "::error::Unexpected versionCode: $version_code"; exit 1; }
           echo "ANALYZER_PATH=$analyzer" >> "$GITHUB_ENV"
       - name: Validate merged Android 14 manifest
         shell: bash
@@ -351,7 +351,7 @@ jobs:
           aapt2="$ANDROID_HOME/build-tools/35.0.0/aapt2"
           test -x "$aapt2" || { echo "::error::aapt2 is missing: $aapt2"; exit 1; }
           "$aapt2" dump badging "$NEX_APK" | tee aapt2-badging.txt
-          grep -E "^package: name='com\\.arvo\\.app' versionCode='3020071' versionName='3\\.2\\.40'([[:space:]]|$)" aapt2-badging.txt || { echo "::error::APK badging does not match expected package/version"; exit 1; }
+          grep -E "^package: name='com\\.arvo\\.app' versionCode='3020072' versionName='3\\.2\\.41'([[:space:]]|$)" aapt2-badging.txt || { echo "::error::APK badging does not match expected package/version"; exit 1; }
           # API compatibility is enforced by verify_android_manifest.py against
           # apkanalyzer's decoded merged manifest above; retain aapt2 output as an
           # independent human-readable package/SDK diagnostic.
@@ -363,7 +363,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          tag="nex-arm64-3020071-${GITHUB_RUN_ID}"
-          gh release create "$tag" NEX-3.2.40-3020071-stable-arm64.apk NEX-3.2.40-3020071-stable-arm64.apk.sha256 \
-            --title 'NEX 3.2.40 (3020071) ARM64' \
-            --notes "NEX Android package com.arvo.app, versionCode 3020071. Source commit: $GITHUB_SHA. Persian Vosk model assets SHA-256, ZIP CRC, API-34 merged manifest, APK size, immutable signed APK verification and 16 KB alignment validated in GitHub Actions."
+          tag="nex-arm64-3020072-${GITHUB_RUN_ID}"
+          gh release create "$tag" NEX-3.2.41-3020072-stable-arm64.apk NEX-3.2.41-3020072-stable-arm64.apk.sha256 \
+            --title 'NEX 3.2.41 (3020072) ARM64' \
+            --notes "NEX Android package com.arvo.app, versionCode 3020072. Source commit: $GITHUB_SHA. Persian Vosk model assets SHA-256, ZIP CRC, API-34 merged manifest, APK size, immutable signed APK verification and 16 KB alignment validated in GitHub Actions."
