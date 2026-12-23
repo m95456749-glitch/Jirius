@@ -17,6 +17,7 @@ import { hasGeminiTtsConsent, withGeminiTtsAuthorization } from "./geminiTtsCons
 import { hasEdgeTtsConsent, withEdgeTtsAuthorization } from "./edgeTtsConsent";
 import { splitTtsText, streamGeminiTtsAudio } from "../tts/geminiTts";
 import { prepareTtsSegments, prepareTtsText } from "../formatting";
+import { normalizeForTts } from "../pronunciationNormalizer";
 import { SpeechSentenceBuffer } from "../tts/sentenceBuffer";
 import { getLanguage } from "../../i18n";
 import { speechLanguageTag, type AppLanguage } from "../language";
@@ -483,7 +484,7 @@ async function beginEdgeSpeechStream(
         throw new DOMException("Cancelled", "AbortError");
       const action = started ? "append" : "start";
       const response = await queueNative(() => invoke("plugin:phone|edge_speech_stream", {
-        action, text, language, voice: options.voice ?? "",
+        action, text: normalizeForTts(text), language, voice: options.voice ?? "",
       }));
       checkedResponse(response, "Edge TTS stream rejected a sentence.");
       started = true;
@@ -540,7 +541,7 @@ async function beginEdgeSpeechStream(
       const final = finalText.trim();
       // The caller supplies the final, displayed, reviewed answer, never speculative
       // text. Rebuild from that authoritative answer even after a route/reset/recheck.
-      const clean = prepareTtsText(finalText, language);
+      const clean = prepareTtsText(normalizeForTts(finalText), language);
       if (options.liveDeltas && liveText) {
         if (!final.startsWith(liveText.trim())) {
           await cancelStream();
@@ -582,7 +583,8 @@ async function beginEdgeSpeechStream(
 
 /** Local-only one-shot used by emergency voice controls; it never selects a cloud route. */
 export async function speakNativeLocal(text: string, language: AppLanguage = "fa"): Promise<void> {
-  const segments = prepareTtsSegments(text, language);
+  const speechInput = normalizeForTts(text);
+  const segments = prepareTtsSegments(speechInput, language);
   const clean = segments.map((segment) => segment.text).join("");
   if (!clean) return;
   if (!inTauri()) {
@@ -611,7 +613,8 @@ export const webSpeechTTS: TextToSpeech = {
     // The transcript can contain Markdown, emojis and locale-formatted numbers. Normalize
     // it once for speech so Edge, Gemini, Android and browser voices read the same words.
     const language = options?.language === "en" ? "en" : options?.language === "fa" ? "fa" : getLanguage();
-    const segments = prepareTtsSegments(text, language);
+    const speechInput = normalizeForTts(text);
+    const segments = prepareTtsSegments(speechInput, language);
     const clean = segments.map((segment) => segment.text).join("");
     if (!clean) return;
     const needsNativeScriptRouting = segments.some((segment) => segment.language !== language);

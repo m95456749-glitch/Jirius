@@ -1,0 +1,56 @@
+import { describe, expect, it } from "vitest";
+import { ENABLE_PRONUNCIATION_NORMALIZER, normalizeForTts } from "./pronunciationNormalizer";
+
+describe("Persian TTS pronunciation normalizer", () => {
+  it("ships enabled, bypasses exactly when disabled, and leaves the raw input untouched", () => {
+    expect(ENABLE_PRONUNCIATION_NORMALIZER).toBe(true);
+    const raw = "  Python,,,  کشتی  ";
+    const snapshot = raw;
+    expect(normalizeForTts(raw, false)).toBe(raw);
+    expect(normalizeForTts(raw)).not.toBe(raw);
+    expect(raw).toBe(snapshot);
+  });
+
+  it("resolves کشتی only from nearby sports or maritime context", () => {
+    expect(normalizeForTts("مسابقهٔ کشتی در میدان ورزش", false)).toBe("مسابقهٔ کشتی در میدان ورزش");
+    expect(normalizeForTts("مسابقهٔ کشتی در میدان ورزش")).toContain("کُشتی");
+    expect(normalizeForTts("کشتی در بندر و دریا غرق شد")).toContain("کِشتی");
+    expect(normalizeForTts("کشتی روی آب بود")).toBe("کشتی روی آب بود");
+  });
+
+  it("distinguishes مهر by nearby affection/month versus official context", () => {
+    expect(normalizeForTts("ماه مهر و هوای پاییز")).toContain("مِهر");
+    expect(normalizeForTts("مهر سال ۱۴۰۳")).toContain("مِهر");
+    expect(normalizeForTts("مهر رسمی کنار امضا و پرونده اداری")).toContain("مُهر");
+  });
+
+  it("distinguishes گل by nearby soil versus flower context", () => {
+    expect(normalizeForTts("گل و خاک بعد از باران")).toContain("گِل");
+    expect(normalizeForTts("گل زیبا در باغچه و گلدان")).toContain("گُل");
+  });
+
+  it("distinguishes شش as a number or a lung only with local cues", () => {
+    expect(normalizeForTts("عدد شش و شش دانگ خانه")).toContain("شِش");
+    expect(normalizeForTts("شش و تنفس و ریه")).toContain("شُش");
+    expect(normalizeForTts("شش نفر آمدند")).toBe("شش نفر آمدند");
+  });
+
+  it("speaks times, years, percentages, codes, and general numbers naturally", () => {
+    expect(normalizeForTts("ساعت ۱۴:۳۰")).toBe("ساعت چهارده و سی دقیقه");
+    expect(normalizeForTts("ساعت 2:30")).toBe("ساعت دو و نیم");
+    expect(normalizeForTts("سال ۱۴۰۳")).toBe("سال هزار و چهارصد و سه");
+    expect(normalizeForTts("۲۵٪ و 25%")).toBe("بیست و پنج درصد و بیست و پنج درصد");
+    expect(normalizeForTts("کد ۵۹۲۰")).toBe("کد پنج نه دو صفر");
+    expect(normalizeForTts("تعداد 42")).toBe("تعداد چهل و دو");
+  });
+
+  it("preserves English terms while cleaning bilingual punctuation and ZWNJ", () => {
+    expect(normalizeForTts("Python , Wi-Fi  Cache, Android Update")).toBe(
+      "Python، Wi-Fi Cache، Android Update",
+    );
+    expect(normalizeForTts("می رود و خانه ها و بزرگ تر و بهترین ها")).toBe(
+      "می‌رود و خانه‌ها و بزرگ‌تر و بهترین‌ها",
+    );
+    expect(normalizeForTts("Android 14.0 update")).toBe("Android چهارده ممیز صفر update");
+  });
+});

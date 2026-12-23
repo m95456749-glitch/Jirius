@@ -213,7 +213,7 @@ describe("native speech command ordering", () => {
     await vi.advanceTimersByTimeAsync(150);
     await speech;
     expect(native.invoke).toHaveBeenCalledWith("plugin:phone|speak", {
-      text: "سلام, ChatGPT works!", language: "en", engine: "edge", voice: "en-US-EmmaMultilingualNeural",
+      text: "سلام، ChatGPT works!", language: "en", engine: "edge", voice: "en-US-EmmaMultilingualNeural",
     });
   });
 

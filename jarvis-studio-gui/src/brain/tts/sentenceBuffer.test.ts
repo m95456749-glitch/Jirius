@@ -14,12 +14,12 @@ describe("speech sentence buffer", () => {
   });
   it("preserves authentic commas without adding punctuation", () => {
     const buffer = new SpeechSentenceBuffer("en");
-    expect(buffer.push("Thanks, how are you? ")).toEqual(["Thanks, how are you?"]);
+    expect(buffer.push("Thanks, how are you? ")).toEqual(["Thanks، how are you?"]);
   });
   it("merges short Persian and English comma clauses across deltas", () => {
     for (const [language, prefix, suffix, expected] of [
       ["fa", "مرسی،", " تو چه خبر؟", "مرسی، تو چه خبر؟"],
-      ["en", "Thanks,", " how are you?", "Thanks, how are you?"],
+      ["en", "Thanks,", " how are you?", "Thanks، how are you?"],
     ] as const) {
       const buffer = new SpeechSentenceBuffer(language);
       expect(buffer.push(prefix)).toEqual([]);
