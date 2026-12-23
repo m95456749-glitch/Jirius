@@ -284,7 +284,7 @@ jobs:
           if ! "$apksigner" sign --append-signature \
             --ks "$keystore" --ks-key-alias androiddebugkey \
             --ks-pass pass:android --key-pass pass:android \
-            --v1-signing-enabled false --v2-signing-enabled true \
+            --v1-signing-enabled true --v2-signing-enabled true \
             --v3-signing-enabled true --v4-signing-enabled false \
             --out "$signed" "$aligned" > apksigner-sign.log 2>&1; then
             cat apksigner-sign.log
