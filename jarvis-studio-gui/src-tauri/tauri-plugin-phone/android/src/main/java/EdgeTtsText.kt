@@ -13,6 +13,11 @@ internal object EdgeTtsText {
             .replace(Regex("\\n{2,}"), "\\n")
             .trim()
         if (clean.isEmpty()) return emptyList()
+        // Short replies remain one SSML payload so mixed-script voice changes happen
+        // within one synthesis turn rather than across client-side audio segments.
+        if (escapedByteLength(clean) <= MAX_ESCAPED_TEXT_BYTES) {
+            return listOf(clean.replace(Regex("\\s+"), " "))
+        }
 
         val chunks = mutableListOf<String>()
         // Keep short comma-led conversational phrases in the same synthesis call.

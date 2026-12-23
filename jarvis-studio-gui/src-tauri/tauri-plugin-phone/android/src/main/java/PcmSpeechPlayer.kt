@@ -23,7 +23,7 @@ internal class PcmSpeechPlayer(
 ) {
     companion object {
         const val SAMPLE_RATE = 24_000
-        const val DAC_PREROLL_MS = 150
+        const val DAC_PREROLL_MS = 260
         private const val MAX_QUEUED_BYTES = 512 * 1024
         private const val MAX_DRAIN_GRACE_MS = 10_000L
     }

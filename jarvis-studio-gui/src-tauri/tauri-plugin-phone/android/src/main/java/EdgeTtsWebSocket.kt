@@ -52,14 +52,33 @@ internal object EdgeTtsProtocol {
         } else {
             ProsodyProfile.ssmlAttributes(prosody ?: Prosody(rate = "-7%", pitch = "+1Hz"))
         }
+        val body = if (voice == ProsodyProfile.PERSIAN_VOICE) mixedScriptBody(text, chosen)
+            else EdgeTtsText.escapeXml(text)
         val ssml = "<speak version='1.0' xmlns='http://www.w3.org/2001/10/synthesis' " +
             "xml:lang='$locale'><voice name='$voice'><prosody pitch='${chosen.pitch}' " +
             "rate='${chosen.rate}' volume='${chosen.volume}'>" +
-            "${EdgeTtsText.escapeXml(text)}</prosody></voice></speak>"
+            "$body</prosody></voice></speak>"
         return "X-RequestId:$requestId\r\n" +
             "Content-Type:application/ssml+xml\r\n" +
             "X-Timestamp:${timestamp}Z\r\n" +
             "Path:ssml\r\n\r\n$ssml"
+    }
+
+    /** Compose Persian and English phonetics into a single SSML synthesis payload. */
+    private fun mixedScriptBody(text: String, prosody: Prosody): String {
+        val latinWord = Regex("[A-Za-z][A-Za-z0-9]*(?:[’'-][A-Za-z0-9]+)*")
+        val attributes = "pitch='${prosody.pitch}' rate='${prosody.rate}' volume='${prosody.volume}'"
+        val out = StringBuilder(text.length + 128)
+        var cursor = 0
+        for (match in latinWord.findAll(text)) {
+            out.append(EdgeTtsText.escapeXml(text.substring(cursor, match.range.first)))
+            out.append("<voice name='en-US-EmmaMultilingualNeural' xml:lang='en-US'><prosody $attributes>")
+            out.append(EdgeTtsText.escapeXml(match.value))
+            out.append("</prosody></voice>")
+            cursor = match.range.last + 1
+        }
+        out.append(EdgeTtsText.escapeXml(text.substring(cursor)))
+        return out.toString()
     }
 
     fun parseTextMessage(payload: ByteArray): Pair<Map<String, String>, String> {

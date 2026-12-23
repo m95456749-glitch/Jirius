@@ -462,8 +462,10 @@ class WakeWordService : Service() {
             return
         }
         releaseListeningPower()
-        if (recoveryAttempt >= 5) { releaseDetectionPower(); releaseListeningPower(); stopSelf(); return }
-        val delay = 1_000L shl recoveryAttempt++
+        // Keep recovering while the user-enabled listener remains authorized. Capped
+        // exponential backoff avoids hot retries without silently ending the loop.
+        val delay = (1_000L shl recoveryAttempt.coerceAtMost(5)).coerceAtMost(30_000L)
+        recoveryAttempt = (recoveryAttempt + 1).coerceAtMost(5)
         recycleHandler.postDelayed(recoveryRunnable, delay)
     }
 

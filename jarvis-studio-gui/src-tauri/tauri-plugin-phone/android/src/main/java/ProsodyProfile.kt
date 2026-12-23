@@ -1,10 +1,9 @@
 package com.jarvis.phone
 
 /**
- * Edge-TTS SSML prosody modulation for the one and only voice this app uses:
- * `fa-IR-DilaraNeural`. The emotion that reads off the user's text picks a rate/pitch
- * pair so Dilara sounds warm for sadness, brighter for excitement, steady for focus, and
- * natural otherwise. No other voice is ever requested; the system TTS is never a fallback.
+ * Edge-TTS SSML prosody for Persian (`fa-IR-DilaraNeural`) and its nested English
+ * pronunciation voice. Mixed-script turns pin both voices to the calibrated baseline;
+ * the system TTS is never a fallback.
  *
  * Values are bounded strings so a hand-written or malformed reading can never emit
  * invalid SSML. The neutral Dilara baseline is -6%, +2Hz and -15% volume. Pure JVM — no Android imports.

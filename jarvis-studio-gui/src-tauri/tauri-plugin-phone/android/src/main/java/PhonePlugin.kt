@@ -2114,11 +2114,11 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
                 directWakeSpeechError = null
                 if (sessionId.startsWith("wake-")) {
                     WakeWordService.nativeSpeechFinished()
-                    // Android codes 6/7 mean the wake-triggered utterance was silent or
-                    // unmatched. The recognizer has been torn down and focus abandoned by
-                    // NativeSpeechSession.dispose(); explicitly request Vosk re-arm too.
-                    if (state.optString("error") == "SPEECH_TIMEOUT" || state.optString("error") == "NO_MATCH") {
-                        WakeWordService.resumeAfterSpeech()
+                    // Every terminal recognizer outcome (including network, audio and
+                    // timeout failures) explicitly requests re-arm. The service's capture,
+                    // speech and lease guards defer it when JS still owns an active turn.
+                    try { WakeWordService.resumeAfterSpeech() } catch (failure: Throwable) {
+                        android.util.Log.e("PhonePlugin", "wake re-arm request after STT failed", failure)
                     }
                 } else WakeWordService.consumeHandoff()
                 try { trigger("native-speech-finished", state) } catch (_: RuntimeException) { }

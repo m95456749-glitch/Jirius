@@ -68,7 +68,7 @@ class PcmSpeechPlayerTest {
         assertTrue(player.finish())
         assertFalse(completed.await(30, TimeUnit.MILLISECONDS))
 
-        assertEquals(150, PcmSpeechPlayer.DAC_PREROLL_MS)
+        assertEquals(260, PcmSpeechPlayer.DAC_PREROLL_MS)
         val preRollFrames = PcmSpeechPlayer.SAMPLE_RATE * PcmSpeechPlayer.DAC_PREROLL_MS / 1_000
         sink.framesPlayed.set((preRollFrames + 2).toLong())
         assertTrue(completed.await(1, TimeUnit.SECONDS))

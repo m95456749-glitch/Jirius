@@ -46,6 +46,21 @@ class EdgeTtsProtocolTest {
     }
 
     @Test
+    fun mixedPersianAndEnglishUsesOneSsmlTurnWithMatchedProsody() {
+        val message = EdgeTtsProtocol.ssmlMessage(
+            "id", "fa-IR-DilaraNeural", "وای‌فای CPU و Android خوب است", "now",
+        )
+        assertEquals(1, Regex("Path:ssml").findAll(message).count())
+        assertEquals(2, Regex("name='en-US-EmmaMultilingualNeural'").findAll(message).count())
+        assertTrue(message.contains("name='fa-IR-DilaraNeural'"))
+        assertTrue(message.contains("xml:lang='en-US'"))
+        assertTrue(message.contains("<prosody pitch='+2Hz' rate='-6%' volume='-15%'>CPU</prosody>"))
+        assertTrue(message.contains("<prosody pitch='+2Hz' rate='-6%' volume='-15%'>Android</prosody>"))
+        assertTrue(message.contains("وای‌فای "))
+        assertTrue(message.contains(" خوب است"))
+    }
+
+    @Test
     fun persianQuestionsAndPausesReachEdgeUnchanged() {
         val message = EdgeTtsProtocol.ssmlMessage("id", "fa-IR-DilaraNeural", "خوبی؟ عالی! خب... بگو…", "now")
         assertTrue(message.contains("خوبی؟ عالی! خب... بگو…"))
@@ -71,9 +86,9 @@ class EdgeTtsProtocolTest {
     }
 
     @Test
-    fun sentencesCommasAndNewlinesAreIndependentSpeechChunks() {
+    fun shortMixedSentencesStayInOneSynthesisTurn() {
         assertEquals(
-            listOf("First.", "Second?", "Third, fourth", "سلام!"),
+            listOf("First. Second? Third, fourth سلام!"),
             EdgeTtsText.split("First. Second? Third, fourth\nسلام!"),
         )
     }

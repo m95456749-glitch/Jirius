@@ -45,6 +45,13 @@ test('forced microphone-release Toast diagnostics are removed', () => {
   const speech = readFileSync(java + 'NativeSpeechSession.kt', 'utf8');
   assert.doesNotMatch(speech, /safeToast\(|WakeDiagnostics\./);
 });
+test('all native wake recognizer terminal outcomes request the guarded microphone re-arm', () => {
+  const plugin = readFileSync(java + 'PhonePlugin.kt', 'utf8');
+  const finish = plugin.slice(plugin.indexOf('onFinish = { state ->'), plugin.indexOf('private fun resolveMap'));
+  assert.match(finish, /WakeWordService\.nativeSpeechFinished\(\)[\s\S]*try \{ WakeWordService\.resumeAfterSpeech\(\) \}/);
+  assert.match(finish, /Every terminal recognizer outcome/);
+});
+
 test('post-STT native watchdog releases a stuck conversation lease independently of handoffPending', () => {
   const ownership = readFileSync(java + 'MicrophoneOwnership.kt', 'utf8');
   assert.match(service, /private fun armConversationRecoveryWatchdog\(\)[\s\S]*postDelayed\(watchdog, 10_000L\)/);
