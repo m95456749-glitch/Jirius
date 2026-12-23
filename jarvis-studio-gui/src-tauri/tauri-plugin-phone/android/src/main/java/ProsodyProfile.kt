@@ -6,13 +6,13 @@ package com.jarvis.phone
  * pair so Dilara sounds warm for sadness, brighter for excitement, steady for focus, and
  * natural otherwise. No other voice is ever requested; the system TTS is never a fallback.
  *
- * Values are bounded strings ("-7%", "-8%", "+1Hz", "+4Hz") so a hand-written or
- * malformed reading can never emit invalid SSML. Pure JVM — no Android imports.
+ * Values are bounded strings so a hand-written or malformed reading can never emit
+ * invalid SSML. The neutral Dilara baseline is -6%, +2Hz and -15% volume. Pure JVM — no Android imports.
  */
 data class Prosody(val rate: String, val pitch: String, val volume: String = "+0%") {
     companion object {
-        /** Calm 0.93x speech and a slight pitch lift for natural conversational playback. */
-        val NEUTRAL = Prosody(rate = "-7%", pitch = "+1Hz")
+        /** Natural Dilara baseline: unhurried 0.94x pacing, subtle lift, and 85% gain. */
+        val NEUTRAL = Prosody(rate = "-6%", pitch = "+2Hz", volume = "-15%")
     }
 }
 
@@ -24,13 +24,13 @@ object ProsodyProfile {
     private const val MAX_PITCH = 2
 
     /**
-     * The prosody for [reading]. The neutral case returns the exact historic Edge values
-     * so an emotion-free reply synthesizes identically to before this change.
+     * The prosody for [reading]. Neutral replies use the calibrated Dilara baseline;
+     * detected emotion may select a bounded, explicit profile.
      */
     fun forReading(reading: EmotionReading): Prosody = when (reading.emotion) {
         Emotion.NEUTRAL -> {
-            // A brief greeting or yes/no still reads slightly brisker, as conversation does.
-            if (reading.brevity) Prosody(rate = "-6%", pitch = "+2Hz") else Prosody.NEUTRAL
+            // Brevity keeps the calibrated base settings; its reply length is handled in the prompt.
+            Prosody.NEUTRAL
         }
         // Softer, slower, lower: comfort for sadness, never a cartoon sad voice.
         Emotion.SAD -> Prosody(rate = "-8%", pitch = "+1Hz", volume = "-4%")

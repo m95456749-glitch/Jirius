@@ -68,12 +68,17 @@ class PcmSpeechPlayerTest {
         assertTrue(player.finish())
         assertFalse(completed.await(30, TimeUnit.MILLISECONDS))
 
-        sink.framesPlayed.set(2)
+        assertEquals(150, PcmSpeechPlayer.DAC_PREROLL_MS)
+        val preRollFrames = PcmSpeechPlayer.SAMPLE_RATE * PcmSpeechPlayer.DAC_PREROLL_MS / 1_000
+        sink.framesPlayed.set(preRollFrames + 2)
         assertTrue(completed.await(1, TimeUnit.SECONDS))
         assertTrue(player.awaitStopped(1_000))
         assertEquals(null, completionError)
         assertTrue(sink.released)
-        synchronized(sink.written) { assertEquals(listOf<Byte>(1, 0, 2, 0), sink.written) }
+        synchronized(sink.written) {
+            val prerollBytes = PcmSpeechPlayer.SAMPLE_RATE * PcmSpeechPlayer.DAC_PREROLL_MS / 1_000 * 2
+            assertEquals(List(prerollBytes) { 0.toByte() } + listOf<Byte>(1, 0, 2, 0), sink.written)
+        }
     }
 
     @Test

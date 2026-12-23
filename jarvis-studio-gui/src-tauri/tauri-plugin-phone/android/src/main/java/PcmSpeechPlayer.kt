@@ -23,6 +23,7 @@ internal class PcmSpeechPlayer(
 ) {
     companion object {
         const val SAMPLE_RATE = 24_000
+        const val DAC_PREROLL_MS = 150
         private const val MAX_QUEUED_BYTES = 512 * 1024
         private const val MAX_DRAIN_GRACE_MS = 10_000L
     }
@@ -35,6 +36,7 @@ internal class PcmSpeechPlayer(
     private var accepting = true
     private var queuedBytes = 0
     private var writtenFrames = 0L
+    private var preRollWritten = false
     @Volatile private var worker: Thread? = null
 
     fun start(): Boolean {
@@ -131,6 +133,12 @@ internal class PcmSpeechPlayer(
                 if (stopped) return
                 val chunk = current ?: break
                 currentCallbackDone = false
+                if (!preRollWritten) {
+                    // Put zero PCM immediately before the first speech chunk, not at
+                    // AudioTrack startup (network synthesis may take longer than 150 ms).
+                    writeDacPreRoll()
+                    preRollWritten = true
+                }
                 var offset = 0
                 while (offset < chunk.bytes.size) {
                     if (stopped) {
@@ -186,6 +194,21 @@ internal class PcmSpeechPlayer(
             if (!stopped) {
                 try { onComplete(failure) } catch (_: Throwable) { }
             }
+        }
+    }
+
+    /** Write one 150 ms mono PCM16 zero buffer before the first audible chunk. */
+    private fun writeDacPreRoll() {
+        val silence = ByteArray(sampleRate * DAC_PREROLL_MS / 1_000 * 2)
+        var offset = 0
+        while (offset < silence.size) {
+            if (stopped) throw InterruptedException("PCM playback stopped during DAC pre-roll.")
+            val written = sink.write(silence, offset, silence.size - offset)
+            if (written <= 0 || written % 2 != 0) {
+                throw IllegalStateException("Android audio output rejected the DAC pre-roll ($written).")
+            }
+            offset += written
+            writtenFrames += written / 2L
         }
     }
 

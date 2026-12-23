@@ -32,9 +32,11 @@ class EdgeTtsProtocolTest {
     }
 
     @Test
-    fun allVoicesUseNaturalUnhurriedBaselineAndPreservePersianHalfSpaces() {
+    fun dilaraUsesTheCalibratedBaselineAndOtherVoicesKeepTheirExistingFallback() {
         val message = EdgeTtsProtocol.ssmlMessage("id", "fa-IR-DilaraNeural", "می‌روم؛ خانه‌ام", "now")
-        assertTrue(message.contains("rate='-7%'"))
+        assertTrue(message.contains("rate='-6%'"))
+        assertTrue(message.contains("pitch='+2Hz'"))
+        assertTrue(message.contains("volume='-15%'"))
         assertTrue(message.contains("می‌روم؛ خانه‌ام"))
         val other = EdgeTtsProtocol.ssmlMessage("id", "en-US-AriaNeural", "Hello", "now")
         assertTrue(other.contains("rate='-7%'"))
@@ -44,7 +46,9 @@ class EdgeTtsProtocolTest {
     fun persianQuestionsAndPausesReachEdgeUnchanged() {
         val message = EdgeTtsProtocol.ssmlMessage("id", "fa-IR-DilaraNeural", "خوبی؟ عالی! خب... بگو…", "now")
         assertTrue(message.contains("خوبی؟ عالی! خب... بگو…"))
-        assertTrue(message.contains("rate='-7%'"))
+        assertTrue(message.contains("rate='-6%'"))
+        assertTrue(message.contains("pitch='+2Hz'"))
+        assertTrue(message.contains("volume='-15%'"))
     }
 
     @Test

@@ -47,7 +47,7 @@ class EmotionProsodyTest {
     }
 
     @Test
-    fun neutralKeepsHistoricDilaraValueAndEmptyCue() {
+    fun neutralUsesCalibratedDilaraValueAndEmptyCue() {
         val reading = EmotionDetector.detect("لطفاً ساعت ۷ رو یادآوری کن برای جلسه فردا صبح")
         assertEquals(Emotion.NEUTRAL, reading.emotion)
         assertEquals(Prosody.NEUTRAL, ProsodyProfile.forReading(reading))
@@ -89,9 +89,9 @@ class EmotionProsodyTest {
     @Test
     fun nullProsodyUsesTheNaturalUnhurriedBaseline() {
         val message = EdgeTtsProtocol.ssmlMessage("id", "fa-IR-DilaraNeural", "سلام", "now")
-        assertTrue(message.contains("rate='-7%'"))
-        assertTrue(message.contains("pitch='+1Hz'"))
-        assertTrue(message.contains("volume='+0%'"))
+        assertTrue(message.contains("rate='-6%'"))
+        assertTrue(message.contains("pitch='+2Hz'"))
+        assertTrue(message.contains("volume='-15%'"))
     }
 
     @Test

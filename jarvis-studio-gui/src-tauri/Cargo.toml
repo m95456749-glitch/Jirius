@@ -1,6 +1,6 @@
 [package]
 name = "jirius-studio-gui"
-version = "3.2.36"
+version = "3.2.37"
 description = "NEX — local AI voice assistant with a Persian-first experience"
 edition = "2021"
 
