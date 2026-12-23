@@ -282,7 +282,7 @@ jobs:
           fi
           mv "$signed" "$NEX_APK"
           "$apksigner" verify --verbose --print-certs "$NEX_APK" 2>&1 | tee apksigner-final-verify.log
-          python3 scripts/verify-stable-signing.py --apk "$NEX_APK" --apksigner "$apksigner"
+          python3 scripts/verify-stable-signing.py --apk "$NEX_APK" --apksigner "$apksigner" --zipalign "$zipalign"
           "$zipalign" -c -v 16 "$NEX_APK" | tee zipalign-final-16-byte-verify.log
           "$zipalign" -c -P 16 -v 4 "$NEX_APK" | tee zipalign-final-16k-verify.log
       - name: Verify ZIP integrity, Vosk assets and minimum APK size
@@ -323,7 +323,7 @@ jobs:
           set -euo pipefail
           apksigner="$ANDROID_HOME/build-tools/35.0.0/apksigner"
           "$apksigner" verify --verbose --print-certs "$NEX_APK" | tee apksigner-verify.log
-          python3 scripts/verify-stable-signing.py --apk "$NEX_APK" --apksigner "$apksigner"
+          python3 scripts/verify-stable-signing.py --apk "$NEX_APK" --apksigner "$apksigner" --zipalign "$ANDROID_HOME/build-tools/35.0.0/zipalign"
           keytool -printcert -jarfile "$NEX_APK" | tee keytool-certificate.log
           grep -Eqi 'SHA256: 47:3F:64:02:9E:4A:3D:32:67:2F:8A:D6:16:58:CD:C0:CF:7E:A7:3B:4D:AD:2C:CB:69:39:95:5F:14:48:3F:12' keytool-certificate.log
       - name: Verify APK application ID and versionCode

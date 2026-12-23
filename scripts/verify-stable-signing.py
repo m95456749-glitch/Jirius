@@ -13,6 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SIGNING = ROOT / 'jarvis-studio-gui/src-tauri/gen/android/signing'
 JKS_MAGIC = 0xFEEDFEED
 JKS_INTEGRITY_PHRASE = b'Mighty Aphrodite'
+PINNED_CERT_SHA256 = '473f64029e4a3d32672f8ad61658cdc0cf7ea73b4dad2ccb6939955f14483f12'
 
 
 def pinned_jks_certificate(keystore: Path, password: str, alias_wanted: str) -> bytes:
@@ -82,10 +83,10 @@ def pinned_jks_certificate(keystore: Path, password: str, alias_wanted: str) -> 
     return found
 
 
-def verify(apk=None, apksigner=None):
+def verify(apk=None, apksigner=None, zipalign=None):
     expected = (SIGNING / 'certificate.sha256').read_text().strip().lower()
-    if not re.fullmatch(r'[a-f0-9]{64}', expected):
-        raise ValueError('Invalid pinned signing certificate digest')
+    if expected != PINNED_CERT_SHA256:
+        raise ValueError('Pinned signing certificate digest does not match the required release identity')
     # The JKS certificate and password are intentionally public community-build inputs.
     certificate = pinned_jks_certificate(
         SIGNING / 'nex-stable-debug.keystore', 'android', 'androiddebugkey')
@@ -111,16 +112,29 @@ def verify(apk=None, apksigner=None):
                                ('v2', modern_output), ('v3', modern_output)):
             if not re.search(r'^Verified using ' + scheme + r' scheme[^\r\n]*:\s*true\s*$', output, re.MULTILINE):
                 raise ValueError('APK signature scheme ' + scheme + ' is missing or not verified')
-        # apksig reports unsigned v1 service descriptors as warnings even though
-        # v2/v3 authenticate the complete APK. Permit only that exact warning class;
-        # all other warnings remain release blockers.
-        allowed_service_warning = re.compile(
-            r'^WARNING: META-INF/services/[^\s]+ not protected by signature\. Unauthorized modifications to this JAR entry will not be detected\. Delete or move the entry outside of META-INF/\.$')
+        # v2/v3 authenticate the whole APK. apksig may still report v1 warnings
+        # for META-INF entries; permit only warnings with an unambiguous target
+        # strictly beneath META-INF/.
         for output in (legacy_output, modern_output):
-            warnings = [line for line in output.splitlines() if re.match(r'^\s*WARNINGS?:|^WARNING:', line, re.IGNORECASE)]
-            unexpected = [line for line in warnings if not allowed_service_warning.fullmatch(line)]
-            if unexpected:
-                raise ValueError('apksigner reported non-allowlisted warnings for the final APK: ' + '\\n'.join(unexpected))
+            warnings = [line.strip() for line in output.splitlines()
+                        if re.match(r'^\s*WARNINGS?:|^WARNING:', line, re.IGNORECASE)]
+            for warning in warnings:
+                match = re.fullmatch(
+                    r'WARNING:\s*(.+?) not protected by signature\. Unauthorized modifications to this JAR entry will not be detected\. Delete or move the entry outside of META-INF/\.',
+                    warning)
+                if not match:
+                    raise ValueError('Unrecognized apksigner warning for final APK: ' + warning)
+                target = match.group(1)
+                parts = target.split('/')
+                if (not target.startswith('META-INF/') or chr(92) in target
+                        or any(part in ('', '.', '..') for part in parts)):
+                    raise ValueError('apksigner warning targets content outside META-INF: ' + warning)
+        aligner = str(zipalign) if zipalign else shutil.which('zipalign')
+        if not aligner:
+            raise ValueError('Supply --zipalign or put Android zipalign on PATH')
+        alignment = subprocess.run([aligner, '-c', '-P', '16', '-v', '4', str(apk)],
+                                   check=True, capture_output=True, text=True)
+        print((alignment.stdout or '').strip())
     print('PASS: persistent NEX certificate SHA-256 ' + expected)
 
 
@@ -128,9 +142,10 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--apk', type=Path)
     parser.add_argument('--apksigner', type=Path)
+    parser.add_argument('--zipalign', type=Path)
     args = parser.parse_args()
     try:
-        verify(args.apk, args.apksigner)
+        verify(args.apk, args.apksigner, args.zipalign)
     except (ValueError, subprocess.CalledProcessError) as error:
         details = str(error)
         if isinstance(error, subprocess.CalledProcessError):

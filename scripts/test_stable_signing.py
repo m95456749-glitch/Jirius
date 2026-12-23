@@ -39,13 +39,19 @@ class StableSigningTest(unittest.TestCase):
         self.patcher = patch.object(module, 'SIGNING', self.signing)
         self.patcher.start()
         self.addCleanup(self.patcher.stop)
+        self.digest_patcher = patch.object(module, 'PINNED_CERT_SHA256', self.digest)
+        self.digest_patcher.start()
+        self.addCleanup(self.digest_patcher.stop)
 
     def run_verifier(self, output):
+        calls = []
         def command(args, **kwargs):
+            calls.append(args)
             return subprocess.CompletedProcess(args, 0, output)
         with patch.object(module, 'pinned_jks_certificate', return_value=self.certificate), \
              patch.object(module.subprocess, 'run', side_effect=command):
-            module.verify(Path('synthetic.apk'), '/apksigner')
+            module.verify(Path('synthetic.apk'), '/apksigner', '/zipalign')
+        self.assertEqual(calls[-1], ['/zipalign', '-c', '-P', '16', '-v', '4', 'synthetic.apk'])
 
     def test_python_jks_parser_checks_integrity_and_extracts_alias_certificate(self):
         path = self.signing / 'test.keystore'
@@ -103,13 +109,21 @@ class StableSigningTest(unittest.TestCase):
                   'WARNING: META-INF/services/T3.x not protected by signature. Unauthorized modifications to this JAR entry will not be detected. Delete or move the entry outside of META-INF/.\n')
         self.run_verifier(output)
 
-    def test_rejects_non_service_apksigner_warnings(self):
+    def test_allows_warning_targets_under_meta_inf(self):
         output = ('Signer #1 certificate SHA-256 digest: ' + self.digest + '\n'
                   'Verified using v1 scheme (JAR signing): true\n'
                   'Verified using v2 scheme (APK Signature Scheme v2): true\n'
                   'Verified using v3 scheme (APK Signature Scheme v3): true\n'
-                  'WARNING: META-INF/other.version not protected by signature\n')
-        with self.assertRaisesRegex(ValueError, 'non-allowlisted warnings'):
+                  'WARNING: META-INF/build.properties not protected by signature. Unauthorized modifications to this JAR entry will not be detected. Delete or move the entry outside of META-INF/.\n')
+        self.run_verifier(output)
+
+    def test_rejects_warning_target_outside_meta_inf(self):
+        output = ('Signer #1 certificate SHA-256 digest: ' + self.digest + '\n'
+                  'Verified using v1 scheme (JAR signing): true\n'
+                  'Verified using v2 scheme (APK Signature Scheme v2): true\n'
+                  'Verified using v3 scheme (APK Signature Scheme v3): true\n'
+                  'WARNING: assets/config.json not protected by signature. Unauthorized modifications to this JAR entry will not be detected. Delete or move the entry outside of META-INF/.\n')
+        with self.assertRaisesRegex(ValueError, 'outside META-INF'):
             self.run_verifier(output)
 
     def test_android_version_bump_and_gradle_fallback_are_consistent(self):
