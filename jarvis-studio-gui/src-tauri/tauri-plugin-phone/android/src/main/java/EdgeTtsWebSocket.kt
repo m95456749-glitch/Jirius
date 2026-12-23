@@ -46,8 +46,8 @@ internal object EdgeTtsProtocol {
     ): String {
         val parts = voice.split('-')
         val locale = if (parts.size >= 2) "${parts[0]}-${parts[1]}" else "en-US"
-        val chosen = if (voice == ProsodyProfile.PERSIAN_VOICE) {
-            // Keep the calibrated Persian baseline fixed; punctuation carries prosody.
+        val chosen = if (voice == ProsodyProfile.PERSIAN_VOICE || voice == "en-US-EmmaMultilingualNeural") {
+            // Keep both voices acoustically matched to the calibrated Dilara baseline.
             ProsodyProfile.ssmlAttributes(Prosody.NEUTRAL)
         } else {
             ProsodyProfile.ssmlAttributes(prosody ?: Prosody(rate = "-7%", pitch = "+1Hz"))
@@ -66,11 +66,14 @@ internal object EdgeTtsProtocol {
 
     /** Compose Persian and English phonetics into a single SSML synthesis payload. */
     private fun mixedScriptBody(text: String, prosody: Prosody): String {
-        val latinWord = Regex("[A-Za-z][A-Za-z0-9]*(?:[’'-][A-Za-z0-9]+)*")
+        val latinWord = "[A-Za-z][A-Za-z0-9]*(?:[’'-][A-Za-z0-9]+)*"
+        // Short terms are handled as Persian phonetics by the TTS-boundary normalizer.
+        // Only a complete 3+ word English phrase switches to Emma, within this same SSML turn.
+        val englishPhrase = Regex("(?<![A-Za-z])$latinWord(?:\\s+$latinWord){2,}(?![A-Za-z])")
         val attributes = "pitch='${prosody.pitch}' rate='${prosody.rate}' volume='${prosody.volume}'"
         val out = StringBuilder(text.length + 128)
         var cursor = 0
-        for (match in latinWord.findAll(text)) {
+        for (match in englishPhrase.findAll(text)) {
             out.append(EdgeTtsText.escapeXml(text.substring(cursor, match.range.first)))
             out.append("<voice name='en-US-EmmaMultilingualNeural' xml:lang='en-US'><prosody $attributes>")
             out.append(EdgeTtsText.escapeXml(match.value))

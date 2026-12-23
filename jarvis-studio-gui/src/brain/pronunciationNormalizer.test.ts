@@ -1,7 +1,22 @@
 import { describe, expect, it } from "vitest";
-import { ENABLE_PRONUNCIATION_NORMALIZER, normalizeForTts } from "./pronunciationNormalizer";
+import {
+  ENABLE_PRONUNCIATION_NORMALIZER,
+  normalizeEnglishTechnicalTermsForPersianTts,
+  normalizeForTts,
+} from "./pronunciationNormalizer";
 
 describe("Persian TTS pronunciation normalizer", () => {
+  it("phoneticizes short isolated tech tokens but preserves complete English phrases", () => {
+    const raw = "CPU, Wi-Fi, RAM, Update, Android";
+    expect(normalizeEnglishTechnicalTermsForPersianTts(raw)).toBe(
+      "سی‌پی‌یو, وای‌فای, رَم, آپدیت, اندروید",
+    );
+    expect(normalizeEnglishTechnicalTermsForPersianTts("Wi-Fi CPU")).toBe("وای‌فای سی‌پی‌یو");
+    expect(normalizeEnglishTechnicalTermsForPersianTts("The early bird catches the worm")).toBe(
+      "The early bird catches the worm",
+    );
+    expect(raw).toBe("CPU, Wi-Fi, RAM, Update, Android");
+  });
   it("ships enabled, bypasses exactly when disabled, and leaves the raw input untouched", () => {
     expect(ENABLE_PRONUNCIATION_NORMALIZER).toBe(true);
     const raw = "  Python,,,  کشتی  ";

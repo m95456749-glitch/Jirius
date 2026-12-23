@@ -1239,7 +1239,7 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
             }
             val language = if (args.language == "en") "en" else "fa"
             val voice = when {
-                language == "en" -> "en-US-EmmaMultilingualNeural"
+                language == "en" || args.voice == "en-US-EmmaMultilingualNeural" -> "en-US-EmmaMultilingualNeural"
                 args.voice == "fa-IR-FaridNeural" -> "fa-IR-FaridNeural"
                 else -> "fa-IR-DilaraNeural"
             }
@@ -1324,7 +1324,7 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
             ttsLanguage = language
             ttsLanguageStatus = "available"
             val voice = when {
-                language == "en" -> "en-US-EmmaMultilingualNeural"
+                language == "en" || args.voice == "en-US-EmmaMultilingualNeural" -> "en-US-EmmaMultilingualNeural"
                 args.voice == "fa-IR-FaridNeural" -> "fa-IR-FaridNeural"
                 else -> "fa-IR-DilaraNeural"
             }
@@ -2120,7 +2120,14 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
                     try { WakeWordService.resumeAfterSpeech() } catch (failure: Throwable) {
                         android.util.Log.e("PhonePlugin", "wake re-arm request after STT failed", failure)
                     }
-                } else WakeWordService.consumeHandoff()
+                } else {
+                    WakeWordService.consumeHandoff()
+                    // Manual/abort/error completions use the same guarded release path;
+                    // an active capture lease makes the service defer the actual re-arm.
+                    try { WakeWordService.resumeAfterSpeech() } catch (failure: Throwable) {
+                        android.util.Log.e("PhonePlugin", "wake re-arm request after native STT ended", failure)
+                    }
+                }
                 try { trigger("native-speech-finished", state) } catch (_: RuntimeException) { }
                 val finalText = state.optString("text").trim()
                 if (finalText.isNotEmpty()) {

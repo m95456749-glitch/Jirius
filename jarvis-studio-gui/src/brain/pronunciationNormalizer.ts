@@ -65,6 +65,30 @@ const flower = ["شاخه", "باغچه", "زیبا", "فوتبال", "لاله"
 const countSix = ["عدد", "دانگ", "شش‌تا", "شش عدد", "شماره"];
 const lung = ["ریه", "تنفس", "اندام", "نفس", "قفسه", "برونش"];
 
+
+/** Common isolated English tech terms pronounced colloquially by Persian TTS. */
+const persianTechnicalTerms = new Map<string, string>([
+  ["cpu", "سی‌پی‌یو"], ["wi-fi", "وای‌فای"], ["wifi", "وای‌فای"],
+  ["ram", "رَم"], ["update", "آپدیت"], ["android", "اندروید"],
+]);
+
+/**
+ * Transliterate only short, wholly recognized Latin technical runs at the transient
+ * Persian TTS boundary. Longer English phrases are kept intact for the English voice.
+ */
+export function normalizeEnglishTechnicalTermsForPersianTts(input: string): string {
+  const word = "[A-Za-z][A-Za-z0-9]*(?:[-'][A-Za-z0-9]+)*";
+  const run = new RegExp(`(?<![A-Za-z])${word}(?:\\s+${word})*(?![A-Za-z])`, "giu");
+  return (input ?? "").replace(run, (phrase) => {
+    const words = phrase.split(/\s+/u);
+    if (words.length >= 3) return phrase;
+    const phonetics = words.map((value) => persianTechnicalTerms.get(value.toLocaleLowerCase("en-US")));
+    return phonetics.every((value): value is string => value !== undefined)
+      ? phonetics.join(" ")
+      : phrase;
+  });
+}
+
 function contextualChoice(text: string, start: number, end: number, groups: string[][]): number {
   const before = text.slice(0, start).match(/[\p{L}\p{M}‌]+/gu) ?? [];
   const after = text.slice(end).match(/[\p{L}\p{M}‌]+/gu) ?? [];

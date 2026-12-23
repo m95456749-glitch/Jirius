@@ -48,16 +48,21 @@ class EdgeTtsProtocolTest {
     @Test
     fun mixedPersianAndEnglishUsesOneSsmlTurnWithMatchedProsody() {
         val message = EdgeTtsProtocol.ssmlMessage(
-            "id", "fa-IR-DilaraNeural", "وای‌فای CPU و Android خوب است", "now",
+            "id", "fa-IR-DilaraNeural",
+            "وای‌فای و سی‌پی‌یو و اندروید؛ The early bird catches the worm", "now",
         )
         assertEquals(1, Regex("Path:ssml").findAll(message).count())
-        assertEquals(2, Regex("name='en-US-EmmaMultilingualNeural'").findAll(message).count())
+        assertEquals(1, Regex("name='en-US-EmmaMultilingualNeural'").findAll(message).count())
         assertTrue(message.contains("name='fa-IR-DilaraNeural'"))
         assertTrue(message.contains("xml:lang='en-US'"))
-        assertTrue(message.contains("<prosody pitch='+2Hz' rate='-6%' volume='-15%'>CPU</prosody>"))
-        assertTrue(message.contains("<prosody pitch='+2Hz' rate='-6%' volume='-15%'>Android</prosody>"))
-        assertTrue(message.contains("وای‌فای "))
-        assertTrue(message.contains(" خوب است"))
+        assertTrue(message.contains("<prosody pitch='+2Hz' rate='-6%' volume='-15%'>The early bird catches the worm</prosody>"))
+        assertTrue(message.contains("وای‌فای و سی‌پی‌یو و اندروید؛ "))
+        val fullEnglish = EdgeTtsProtocol.ssmlMessage(
+            "id-en", "en-US-EmmaMultilingualNeural", "The early bird catches the worm", "now",
+        )
+        assertTrue(fullEnglish.contains("rate='-6%'"))
+        assertTrue(fullEnglish.contains("pitch='+2Hz'"))
+        assertTrue(fullEnglish.contains("volume='-15%'"))
     }
 
     @Test

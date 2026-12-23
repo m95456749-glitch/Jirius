@@ -218,7 +218,7 @@ describe("native speech command ordering", () => {
     expect(text).toContain("می‌شود");
     expect(text).toContain("رفته‌ام");
     expect(text).not.toMatch(/SECRET|```|👋/u);
-    expect(commands[0][1].voice).toBe("fa-IR-FaridNeural");
+    expect(commands[0][1].voice).toBe("fa-IR-DilaraNeural");
   });
 
   it("waits for native STOP acknowledgement before capture and fails closed", async () => {
@@ -270,15 +270,13 @@ describe("native speech command ordering", () => {
     expect(finished).toBe(true);
   });
 
-  it("sends mixed Persian and Latin text in one Dilara Edge request", async () => {
+  it("transliterates isolated tech tokens at the TTS boundary and keeps the transcript raw", async () => {
     edge.consent = true;
     native.invoke.mockImplementation(async (name: string) =>
       name === "plugin:phone|poll_speaking" ? { speaking: false } : { ok: true },
     );
-    const speech = webSpeechTTS.speak("وای‌فای و CPU و Android و آپدیت", {
-      engine: "edge",
-      language: "fa",
-    });
+    const raw = "وای‌فای و CPU و Android و آپدیت";
+    const speech = webSpeechTTS.speak(raw, { engine: "edge", language: "fa" });
     await flush();
     await vi.advanceTimersByTimeAsync(150);
     await speech;
@@ -287,16 +285,37 @@ describe("native speech command ordering", () => {
       [
         "plugin:phone|speak",
         {
-          text: "وای‌فای و CPU و Android و آپدیت",
+          text: "وای‌فای و سی‌پی‌یو و اندروید و آپدیت",
           language: "fa",
           engine: "edge",
           voice: "fa-IR-DilaraNeural",
         },
       ],
     ]);
-    expect(requests[0]?.[1].text).toContain("CPU");
-    expect(requests[0]?.[1].text).toContain("Android");
-    expect(requests[0]?.[1].voice).not.toBe("en-US-EmmaMultilingualNeural");
+    expect(requests[0]?.[1].text).toContain("سی‌پی‌یو");
+    expect(requests[0]?.[1].text).toContain("اندروید");
+    expect(raw).toBe("وای‌فای و CPU و Android و آپدیت");
+    expect(requests[0]?.[1].voice).toBe("fa-IR-DilaraNeural");
+  });
+
+  it("routes a complete English phrase to Emma while preserving the words", async () => {
+    edge.consent = true;
+    native.invoke.mockImplementation(async (name: string) =>
+      name === "plugin:phone|poll_speaking" ? { speaking: false } : { ok: true },
+    );
+    const raw = "The early bird catches the worm";
+    const speech = webSpeechTTS.speak(raw, { engine: "edge", language: "fa" });
+    await flush();
+    await vi.advanceTimersByTimeAsync(150);
+    await speech;
+    const request = native.invoke.mock.calls.find(([name]) => name === "plugin:phone|speak");
+    expect(request?.[1]).toEqual({
+      text: raw,
+      language: "en",
+      engine: "edge",
+      voice: "en-US-EmmaMultilingualNeural",
+    });
+    expect(raw).toBe("The early bird catches the worm");
   });
 
   it("does not fall back to Android system TTS after an Edge failure", async () => {
@@ -499,7 +518,7 @@ describe("native speech command ordering", () => {
     );
   });
 
-  it("starts Edge TTS only with secure consent and forwards the chosen voice", async () => {
+  it("uses the pinned Dilara voice for Persian Edge only after secure consent", async () => {
     edge.consent = true;
     native.invoke.mockImplementation(async (name: string) =>
       name === "plugin:phone|poll_speaking" ? { speaking: false } : { ok: true },
@@ -518,7 +537,7 @@ describe("native speech command ordering", () => {
       text: "سلام",
       language: "fa",
       engine: "edge",
-      voice: "fa-IR-FaridNeural",
+      voice: "fa-IR-DilaraNeural",
     });
     expect(native.invoke).not.toHaveBeenCalledWith(
       "plugin:phone|begin_pcm_speech",

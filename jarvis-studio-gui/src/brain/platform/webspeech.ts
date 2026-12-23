@@ -17,7 +17,10 @@ import { hasGeminiTtsConsent, withGeminiTtsAuthorization } from "./geminiTtsCons
 import { hasEdgeTtsConsent, withEdgeTtsAuthorization } from "./edgeTtsConsent";
 import { splitTtsText, streamGeminiTtsAudio } from "../tts/geminiTts";
 import { prepareTtsSegments, prepareTtsText } from "../formatting";
-import { normalizeForTts } from "../pronunciationNormalizer";
+import {
+  normalizeEnglishTechnicalTermsForPersianTts,
+  normalizeForTts,
+} from "../pronunciationNormalizer";
 import { SpeechSentenceBuffer } from "../tts/sentenceBuffer";
 import { getLanguage } from "../../i18n";
 import { speechLanguageTag, type AppLanguage } from "../language";
@@ -406,8 +409,8 @@ async function speakWithEdge(clean: string, options: SpeechOptions, mine: number
         await queueNative(() =>
           nativeSpeak(clean, {
             engine: "edge",
-            language,
-            voice: "fa-IR-DilaraNeural",
+            language: options.voice === "en-US-EmmaMultilingualNeural" ? "en" : language,
+            voice: options.voice ?? "fa-IR-DilaraNeural",
           }),
         );
       } finally {
@@ -693,17 +696,30 @@ export const webSpeechTTS: TextToSpeech = {
     // Normalize a transient TTS copy. The transcript and conversation history remain raw.
     const language =
       options?.language === "en" ? "en" : options?.language === "fa" ? "fa" : getLanguage();
-    const speechInput = normalizeForTts(text);
+    const normalized = normalizeForTts(text);
+    // Only short known technical runs in a Persian Edge reply are phoneticized; a
+    // multiword English phrase remains intact for Emma. This is a transient TTS copy.
+    const speechInput =
+      options?.engine === "edge" && language === "fa"
+        ? normalizeEnglishTechnicalTermsForPersianTts(normalized)
+        : normalized;
     const segments = prepareTtsSegments(speechInput, language);
     const clean = segments.map((segment) => segment.text).join("");
     if (!clean) return;
     const hasLatinSegments = segments.some((segment) => segment.language === "en");
+    const allEnglish =
+      segments.length > 0 && segments.every((segment) => segment.language === "en");
+    const englishWordCount = (clean.match(/[A-Za-z]+(?:[-'][A-Za-z]+)*/gu) ?? []).length;
+    const edgeVoice =
+      allEnglish && (language === "en" || englishWordCount >= 3)
+        ? "en-US-EmmaMultilingualNeural"
+        : "fa-IR-DilaraNeural";
     const mine = ++generation;
     let completed = false;
 
     try {
-      // Native Android owns focus and playback. Cloud TTS is used only when explicitly
-      // selected and separately consented; Edge uses one stable Dilara route for the reply.
+      // Native Android owns focus and playback. Cloud TTS is separately consented; short
+      // Persian tech tokens use Dilara and full English phrases use harmonized Emma.
       if (inTauri()) {
         if (stopCurrent) stopCurrent();
         const previousCloud = cloudSpeechAbort;
@@ -719,14 +735,14 @@ export const webSpeechTTS: TextToSpeech = {
           if (mine !== generation) return;
           if (consented) {
             try {
-              // Keep the full response in one Edge job, one voice, one WebSocket session,
-              // and one PCM player. Latin tokens remain literal text inside the SSML.
+              // Keep each short response in one Edge job, one WebSocket session and one
+              // PCM player. Full English phrases use Emma; mixed phrases are SSML-routed.
               await speakWithEdge(
                 clean,
                 {
                   ...options,
-                  language: "fa",
-                  voice: "fa-IR-DilaraNeural",
+                  language: edgeVoice === "en-US-EmmaMultilingualNeural" ? "en" : "fa",
+                  voice: edgeVoice,
                 },
                 mine,
               );
