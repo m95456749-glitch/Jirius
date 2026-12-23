@@ -281,7 +281,7 @@ jobs:
             -digestalg SHA-256 -sigalg SHA256withRSA \
             -signedjar "$v1signed" "$normalized" androiddebugkey
           "$zipalign" -P 16 -f -v 16 "$v1signed" "$aligned" | tee zipalign-before-sign.log
-          if ! "$apksigner" sign --preserve-existing-signatures \
+          if ! "$apksigner" sign --append-signature \
             --ks "$keystore" --ks-key-alias androiddebugkey \
             --ks-pass pass:android --key-pass pass:android \
             --v1-signing-enabled false --v2-signing-enabled true \

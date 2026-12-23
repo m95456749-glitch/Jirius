@@ -60,7 +60,7 @@ class GoldenStableTests(unittest.TestCase):
         prepare = workflow.index('python3 scripts/prepare-apk-for-signing.py --input "$NEX_APK" --output "$normalized"')
         v1_sign = workflow.index('"$jarsigner" -keystore')
         align = workflow.index('zipalign" -P 16 -f -v 16 "$v1signed" "$aligned"')
-        sign = workflow.index('apksigner" sign --preserve-existing-signatures')
+        sign = workflow.index('apksigner" sign --append-signature')
         verify = workflow.index('verify --verbose --print-certs "$NEX_APK"')
         self.assertLess(workflow.index('bash ./gradlew :tauri-plugin-phone:testDebugUnitTest'), workflow.index('npx tauri android build --apk --target aarch64'))
         model_prepare = workflow.index('python3 scripts/prepare-persian-wake.py')
