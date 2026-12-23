@@ -6,6 +6,10 @@ import {
   mathToSpeech,
   prepareTtsSegments,
   prepareTtsText,
+  TTS_PAUSE_MS,
+  capTtsPauseMs,
+  punctuationPauseMs,
+  normalizeTtsPunctuation,
   previewPage,
   splitCodeFences,
   splitMarkdownTables,
@@ -26,7 +30,7 @@ describe("reply formatting", () => {
 
   it("splits mixed Persian and English before applying pronunciation rules", () => {
     expect(prepareTtsSegments("سلام, ChatGPT says: API works!", "fa")).toEqual([
-      { text: "سلام, ", language: "fa" },
+      { text: "سلام، ", language: "fa" },
       { text: "ChatGPT says: API works!", language: "en" },
     ]);
     expect(prepareTtsText("WiFi Python OK AI ChatGPT CPU RAM Android Telegram Google Online Offline Link App SMS API", "fa"))
@@ -298,6 +302,27 @@ describe("code blocks in replies", () => {
   });
 });
 
+
+describe("punctuation pause table", () => {
+  it("normalizes noisy punctuation while preserving Persian question and emphasis", () => {
+    expect(normalizeTtsPunctuation("سلام,,, خوبی؟؟؟ عالی!!!!! تمام.....  بعد"))
+      .toBe("سلام، خوبی؟ عالی! تمام. بعد");
+    expect(prepareTtsText("سلام, خوبی؟ عالی!", "fa")).toBe("سلام، خوبی؟ عالی!");
+  });
+
+  it("uses the requested punctuation durations and bounds pauses", () => {
+    expect(TTS_PAUSE_MS).toEqual({ phrase: 120, sentence: 300, paragraph: 450, maximum: 700 });
+    expect(punctuationPauseMs("Clause, ")).toBe(120);
+    expect(punctuationPauseMs("Sentence؟")).toBe(300);
+    expect(punctuationPauseMs("Sentence!")).toBe(300);
+    expect(punctuationPauseMs("Sentence.")).toBe(300);
+    expect(punctuationPauseMs("First line\n\nSecond line")).toBe(450);
+    expect(punctuationPauseMs("ordinary phrase")).toBe(0);
+    expect(capTtsPauseMs(900)).toBe(700);
+    expect(capTtsPauseMs(-1)).toBe(0);
+    expect(capTtsPauseMs(Number.NaN)).toBe(0);
+  });
+});
 
 it("keeps Persian question, exclamation and ellipsis prosody cues for Dilara", () => {
   const text = "رفیق، خوبی؟ واقعاً! خب... بگو… می‌شنوم.";

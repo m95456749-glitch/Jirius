@@ -2061,8 +2061,15 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
                 }
                 pendingNativeSpeechId = null
                 directWakeSpeechError = null
-                if (sessionId.startsWith("wake-")) WakeWordService.nativeSpeechFinished()
-                else WakeWordService.consumeHandoff()
+                if (sessionId.startsWith("wake-")) {
+                    WakeWordService.nativeSpeechFinished()
+                    // Android codes 6/7 mean the wake-triggered utterance was silent or
+                    // unmatched. The recognizer has been torn down and focus abandoned by
+                    // NativeSpeechSession.dispose(); explicitly request Vosk re-arm too.
+                    if (state.optString("error") == "SPEECH_TIMEOUT" || state.optString("error") == "NO_MATCH") {
+                        WakeWordService.resumeAfterSpeech()
+                    }
+                } else WakeWordService.consumeHandoff()
                 try { trigger("native-speech-finished", state) } catch (_: RuntimeException) { }
                 val finalText = state.optString("text").trim()
                 if (finalText.isNotEmpty()) {

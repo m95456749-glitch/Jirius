@@ -624,9 +624,32 @@ export function splitSpeechTextByLanguage(text: string, defaultLanguage: "fa" | 
   return segments;
 }
 
+/** Millisecond silence targets between punctuation-delimited speech segments. */
+export const TTS_PAUSE_MS = {
+  phrase: 120,
+  sentence: 300,
+  paragraph: 450,
+  maximum: 700,
+} as const;
+
+/** Keep all generated pauses bounded, including values arriving from a stream bridge. */
+export function capTtsPauseMs(value: number): number {
+  return Number.isFinite(value) ? Math.max(0, Math.min(TTS_PAUSE_MS.maximum, Math.round(value))) : 0;
+}
+
+/** Pause selected only from an actual terminal punctuation mark; never from word count. */
+export function punctuationPauseMs(text: string): number {
+  const source = text ?? "";
+  if (/\n\s*\n/u.test(source)) return capTtsPauseMs(TTS_PAUSE_MS.paragraph);
+  const punctuation = source.trim().replace(/["'”’»)}\]]+$/u, "").slice(-1);
+  if (punctuation && ".!?؟۔".includes(punctuation)) return capTtsPauseMs(TTS_PAUSE_MS.sentence);
+  if (punctuation && ",،;؛:".includes(punctuation)) return capTtsPauseMs(TTS_PAUSE_MS.phrase);
+  return 0;
+}
+
 /** Prepare each script run independently; Latin text is never transliterated. */
 export function prepareTtsSegments(text: string, language: "fa" | "en"): TtsTextSegment[] {
-  const plain = stripMarkdownForSpeech(text);
+  const plain = normalizeTtsPunctuation(stripMarkdownForSpeech(text));
   return splitSpeechTextByLanguage(plain, language).map((segment) => {
     const normalized = segment.language === "fa"
       ? numberToSpeechWords(segment.text, "fa")
@@ -641,6 +664,18 @@ export function prepareTtsSegments(text: string, language: "fa" | "en"): TtsText
 /** Flattened compatibility form for engines that accept one text with script switching. */
 export function prepareTtsText(text: string, language: "fa" | "en"): string {
   return prepareTtsSegments(text, language).map((segment) => segment.text).join("");
+}
+
+/** Normalize model punctuation without adding SSML or removing meaningful prosody cues. */
+export function normalizeTtsPunctuation(input: string): string {
+  return (input ?? "")
+    .replace(/,{1,}/gu, "،")
+    .replace(/،{2,}/gu, "،")
+    .replace(/\.{2,}/gu, ".")
+    .replace(/؟{2,}/gu, "؟")
+    .replace(/!{2,}/gu, "!")
+    .replace(/([!?؟.!]){2,}/gu, (_run) => _run.includes("؟") ? "؟" : _run.includes("!") ? "!" : ".")
+    .replace(/[ \t]{2,}/gu, " ");
 }
 
 /** Canonicalize Persian half-spaces without inserting prosody punctuation or pauses. */

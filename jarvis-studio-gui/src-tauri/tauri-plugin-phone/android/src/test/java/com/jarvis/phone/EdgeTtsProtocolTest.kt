@@ -38,6 +38,9 @@ class EdgeTtsProtocolTest {
         assertTrue(message.contains("pitch='+2Hz'"))
         assertTrue(message.contains("volume='-15%'"))
         assertTrue(message.contains("می‌روم؛ خانه‌ام"))
+        assertFalse(message.contains("<break"))
+        assertTrue(message.contains("<speak"))
+        assertTrue(message.contains("</speak>"))
         val other = EdgeTtsProtocol.ssmlMessage("id", "en-US-AriaNeural", "Hello", "now")
         assertTrue(other.contains("rate='-7%'"))
     }
