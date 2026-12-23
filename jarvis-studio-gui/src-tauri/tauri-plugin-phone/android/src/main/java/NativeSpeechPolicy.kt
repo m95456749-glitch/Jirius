@@ -3,7 +3,7 @@ package com.jarvis.phone
 /** Shared hard bounds independent of vendor recognizer behavior. */
 internal object NativeSpeechPolicy {
     const val COMPLETE_SILENCE_MS = 4500L
-    const val POSSIBLY_COMPLETE_SILENCE_MS = 3500L
+    const val POSSIBLY_COMPLETE_SILENCE_MS = 4500L
     const val MINIMUM_INPUT_MS = 6000L
     const val POST_SPEECH_WATCHDOG_MS = 9000L
     const val FOLLOW_UP_SILENCE_MS = 6000L

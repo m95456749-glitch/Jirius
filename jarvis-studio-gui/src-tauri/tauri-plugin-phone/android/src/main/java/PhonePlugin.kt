@@ -581,9 +581,11 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
             }
             val handoff = Runnable {
                 WakeWordService.pauseForSpeech {
-                    // A joined recorder teardown is the hard barrier; HyperOS also needs
-                    // a brief device-side settle before SpeechRecognizer takes the mic.
-                    main.postDelayed(start, 150L)
+                    // pauseForSpeech completes only after the AudioRecord reader has
+                    // stopped and released its driver handle. Start on the next main-loop
+                    // turn without an additional fixed settle delay.
+                    if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) start.run()
+                    else main.post(start)
                 }
             }
             if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) handoff.run()

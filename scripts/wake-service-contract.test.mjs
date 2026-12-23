@@ -186,20 +186,21 @@ test('post-swipe wake surfaces the Activity; JS consumes native STT and the exis
   assert.match(voice, /onNativeWake: async \(native\)/);
 });
 
-test('janam handoff waits for driver release and the 150 ms HyperOS settle window', () => {
+test('janam handoff starts on the main loop immediately after driver release', () => {
   const phone = readFileSync(java + 'PhonePlugin.kt', 'utf8');
   const manager = readFileSync(java + 'WakeWordManager.kt', 'utf8');
   const handoff = manager.slice(manager.indexOf('var wakeDetected = false'), manager.indexOf('private class WakeHandoff'));
   assert.match(handoff, /completedWakeJob\?\.join\(\)/);
   assert.ok(handoff.indexOf('onDetected(1f)') > handoff.indexOf('completedWakeJob?.join()'));
   assert.match(manager, /rec\.release\(\)/);
-  assert.match(phone, /WakeWordService\.pauseForSpeech \{[\s\S]*?main\.postDelayed\(start, 150L\)/);
+  assert.match(phone, /WakeWordService\.pauseForSpeech \{[\s\S]*?start\.run\(\)/);
+  assert.doesNotMatch(phone, /main\.postDelayed\(start,\s*(?:1[0-9]{2,}|[2-9][0-9]{2,})L\)/);
   assert.match(phone, /plugin\.startNativeSpeechDirectOnMain\(liveActivity\)/);
 });
 test('voice endpointing and HyperOS recognizer retry thresholds are explicit', () => {
   const policy = readFileSync(java + 'NativeSpeechPolicy.kt', 'utf8');
   assert.match(policy, /COMPLETE_SILENCE_MS = 4500L/);
-  assert.match(policy, /POSSIBLY_COMPLETE_SILENCE_MS = 3500L/);
+  assert.match(policy, /POSSIBLY_COMPLETE_SILENCE_MS = 4500L/);
   assert.match(policy, /MINIMUM_INPUT_MS = 6000L/);
   assert.match(policy, /RECOGNIZER_BUSY_RETRY_DELAY_MS = 250L/);
   assert.match(policy, /ERROR_AUDIO = 3/);
@@ -209,6 +210,8 @@ test('voice endpointing and HyperOS recognizer retry thresholds are explicit', (
   assert.match(speech, /retryRecognizerStart\(mine, pcm, code\)/);
   assert.match(speech, /handler\.postDelayed\([\s\S]*?RECOGNIZER_BUSY_RETRY_DELAY_MS/);
   assert.match(speech, /EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, NativeSpeechPolicy\.COMPLETE_SILENCE_MS/);
+  assert.match(speech, /EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, NativeSpeechPolicy\.POSSIBLY_COMPLETE_SILENCE_MS/);
+  assert.match(speech, /EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, NativeSpeechPolicy\.MINIMUM_INPUT_MS/);
 });
 test('manual-path STT retries audio-busy errors once without dropping the session', () => {
   const speech = readFileSync(java + 'NativeSpeechSession.kt', 'utf8');

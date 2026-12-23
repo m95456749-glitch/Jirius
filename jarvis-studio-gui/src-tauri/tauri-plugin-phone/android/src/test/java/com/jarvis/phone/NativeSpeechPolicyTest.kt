@@ -13,7 +13,7 @@ class NativeSpeechPolicyTest {
     }
     @Test fun endpointingUsesTheCurrentWakeConversationBounds() {
         assertEquals(4500L, NativeSpeechPolicy.COMPLETE_SILENCE_MS)
-        assertEquals(3500L, NativeSpeechPolicy.POSSIBLY_COMPLETE_SILENCE_MS)
+        assertEquals(4500L, NativeSpeechPolicy.POSSIBLY_COMPLETE_SILENCE_MS)
         assertEquals(6000L, NativeSpeechPolicy.MINIMUM_INPUT_MS)
         assertEquals(9000L, NativeSpeechPolicy.POST_SPEECH_WATCHDOG_MS)
         assertEquals(6000L, NativeSpeechPolicy.FOLLOW_UP_SILENCE_MS)
