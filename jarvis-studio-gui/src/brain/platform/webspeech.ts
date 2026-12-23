@@ -389,6 +389,23 @@ async function speakWithEdge(clean: string, options: SpeechOptions, mine: number
   }
 }
 
+/** Speak script-tagged runs sequentially while retaining one Edge-only utterance. */
+async function speakWithEdgeSegments(
+  segments: Array<{ text: string; language: "fa" | "en" }>,
+  mine: number,
+  options: SpeechOptions,
+): Promise<void> {
+  for (const segment of segments) {
+    if (!segment.text.trim()) continue;
+    await speakWithEdge(segment.text, {
+      ...options,
+      language: segment.language,
+      voice: segment.language === "fa" ? "fa-IR-DilaraNeural" : "en-US-EmmaMultilingualNeural",
+    }, mine);
+    if (mine !== generation) return;
+  }
+}
+
 async function beginEdgeSpeechStream(
   options: SpeechOptions,
   parentSignal?: AbortSignal,
@@ -617,7 +634,7 @@ export const webSpeechTTS: TextToSpeech = {
     const segments = prepareTtsSegments(speechInput, language);
     const clean = segments.map((segment) => segment.text).join("");
     if (!clean) return;
-    const needsNativeScriptRouting = segments.some((segment) => segment.language !== language);
+    const hasLatinSegments = segments.some((segment) => segment.language === "en");
 
     // Native Android owns focus and playback. Cloud TTS is used only when explicitly
     // selected and its separate secure consent is readable and granted; otherwise replies
@@ -639,23 +656,22 @@ export const webSpeechTTS: TextToSpeech = {
         const consented = await hasEdgeTtsConsent().catch(() => false);
         if (mine !== generation) return;
         if (consented) {
-          // Mixed scripts stay on a single multilingual neural voice to avoid a
-          // discontinuous switch into legacy Android English TTS.
-          const edgeOptions = needsNativeScriptRouting
-            ? { ...options, language: "en" as const, voice: "en-US-EmmaMultilingualNeural" as const }
-            : options;
+          // Pin the provider and split only the speech route by writing system. Persian
+          // script (including transliterated loanwords) always stays with Dilara.
           try {
-            await speakWithEdge(clean, edgeOptions, mine);
+            await speakWithEdgeSegments(segments, mine, options);
             return;
           } catch (error) {
             if (mine !== generation || (error instanceof DOMException && error.name === "AbortError")) return;
+            // Never switch provider after Edge has been attempted: doing so can replay
+            // the report in a different voice and hijack a long response mid-playback.
+            throw error;
           }
         }
-        // Missing consent, network failure, or Edge service outage falls through to
-        // local Android speech rather than aborting the wake conversation.
+        // Without consent, keep the existing on-device route.
       }
 
-      if (options?.engine === "gemini" && options.apiKey?.trim() && !needsNativeScriptRouting) {
+      if (options?.engine === "gemini" && options.apiKey?.trim() && !hasLatinSegments) {
         const consented = await hasGeminiTtsConsent();
         if (mine !== generation) return;
         if (consented) {
