@@ -57,7 +57,8 @@ class GoldenStableTests(unittest.TestCase):
         self.assertIn("bash ./gradlew :tauri-plugin-phone:testDebugUnitTest", workflow)
         self.assertIn("Tauri invokes Gradle assembleRelease", workflow)
         self.assertIn("npx tauri android build --apk --target aarch64", workflow)
-        align = workflow.index('zipalign" -P 16 -f -v 16 "$NEX_APK" "$aligned"')
+        prepare = workflow.index('python3 scripts/prepare-apk-for-signing.py --input "$NEX_APK" --output "$normalized"')
+        align = workflow.index('zipalign" -P 16 -f -v 16 "$normalized" "$aligned"')
         sign = workflow.index('apksigner" sign')
         verify = workflow.index('verify --verbose --print-certs "$NEX_APK"')
         self.assertLess(workflow.index('bash ./gradlew :tauri-plugin-phone:testDebugUnitTest'), workflow.index('npx tauri android build --apk --target aarch64'))
@@ -69,6 +70,7 @@ class GoldenStableTests(unittest.TestCase):
         self.assertLess(workflow.index('bash ./gradlew :tauri-plugin-phone:testDebugUnitTest'), android_compile)
         self.assertLess(android_compile, asset_gate)
         self.assertLess(asset_gate, publish)
+        self.assertLess(prepare, align)
         self.assertLess(align, sign)
         self.assertLess(sign, verify)
         post_sign = workflow[sign:]

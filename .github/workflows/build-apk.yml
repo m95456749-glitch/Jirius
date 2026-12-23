@@ -235,7 +235,7 @@ jobs:
       - name: Run Android release and model integrity contract tests
         run: |
           set -euo pipefail
-          PYTHONPATH=scripts python3 -m unittest test_golden_stable test_stable_signing test_android_manifest
+          PYTHONPATH=scripts python3 -m unittest test_golden_stable test_stable_signing test_android_manifest test_prepare_apk_for_signing
           python3 -m unittest discover -s scripts -p 'test*persian*wake*.py'
           node --test scripts/wake-service-contract.test.mjs
       - name: Build signed ARM64 release APK (Tauri invokes Gradle assembleRelease)
@@ -266,13 +266,16 @@ jobs:
           zipalign="$build_tools/zipalign"
           apksigner="$build_tools/apksigner"
           keystore="jarvis-studio-gui/src-tauri/gen/android/signing/nex-stable-debug.keystore"
+          normalized="${RUNNER_TEMP}/app-normalized-before-sign.apk"
           aligned="${RUNNER_TEMP}/app-aligned-16k.apk"
           signed="${RUNNER_TEMP}/app-final-signed.apk"
           test -x "$zipalign" && test -x "$apksigner" && test -s "$keystore"
-          # Perform the only APK rewrite before signing. Align every ZIP entry to
-          # 16 bytes and uncompressed native libraries to 16-KiB pages in one pass.
-          # After apksigner signs, only read-only verification commands may touch the APK.
-          "$zipalign" -P 16 -f -v 16 "$NEX_APK" "$aligned" | tee zipalign-before-sign.log
+          # Remove old JAR signature records and move non-runtime META-INF metadata
+          # out of the reserved signature namespace; service descriptors are retained.
+          # Then do the only alignment rewrite before signing. After apksigner signs,
+          # only read-only verification commands may touch the APK.
+          python3 scripts/prepare-apk-for-signing.py --input "$NEX_APK" --output "$normalized"
+          "$zipalign" -P 16 -f -v 16 "$normalized" "$aligned" | tee zipalign-before-sign.log
           "$apksigner" sign \
             --ks "$keystore" --ks-key-alias androiddebugkey \
             --ks-pass pass:android --key-pass pass:android \
