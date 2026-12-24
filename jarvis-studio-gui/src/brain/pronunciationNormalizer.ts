@@ -73,6 +73,17 @@ const persianTechnicalTerms = new Map<string, string>([
   ["team", "تیم"], ["update", "آپدیت"], ["online", "آنلاین"],
   ["offline", "آفلاین"], ["android", "اندروید"], ["app", "اپ"],
   ["settings", "ستینگز"],
+  ["busy", "بیزی"], ["coffee", "کافی"], ["relax", "ریلکس"],
+  ["plan", "پلن"], ["ok", "اوکی"], ["okay", "اوکی"],
+  ["call", "کال"], ["chat", "چت"], ["free", "فری"],
+  ["full", "فول"], ["mood", "مود"], ["vibe", "وایب"],
+  ["cool", "کول"], ["fun", "فان"], ["text", "تکست"],
+  ["voice", "ویس"], ["task", "تسک"], ["project", "پروژه"],
+  ["check", "چک"], ["link", "لینک"], ["sorry", "ساری"],
+  ["thanks", "تنکس"], ["like", "لایک"], ["story", "استوری"],
+  ["post", "پست"], ["page", "پیج"], ["save", "سیو"],
+  ["safe", "سیف"], ["edit", "ادیت"], ["reset", "ریست"],
+  ["charge", "شارژ"],
 ]);
 
 /**

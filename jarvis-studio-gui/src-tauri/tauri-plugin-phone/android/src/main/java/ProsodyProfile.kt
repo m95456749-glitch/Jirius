@@ -19,7 +19,7 @@ object ProsodyProfile {
     /** Keep playback inside 0.92–0.94 rate and a gentle +1–2 Hz pitch lift. */
     private const val MIN_RATE = -8
     private const val MAX_RATE = -6
-    private const val MIN_PITCH = 1
+    private const val MIN_PITCH = 0
     private const val MAX_PITCH = 2
 
     /**

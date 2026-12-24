@@ -47,9 +47,10 @@ internal object EdgeTtsProtocol {
         val parts = voice.split('-')
         val locale = if (parts.size >= 2) "${parts[0]}-${parts[1]}" else "en-US"
         val acousticLock = voice == ProsodyProfile.PERSIAN_VOICE || voice == "en-US-EmmaMultilingualNeural"
-        val chosen = if (acousticLock) {
-            // Both voices use the calibrated baseline. Keep this exact lock across
-            // every sibling segment in a mixed-script request.
+        val chosen = if (acousticLock && voice == "en-US-EmmaMultilingualNeural") {
+            ProsodyProfile.ssmlAttributes(Prosody(rate = "-6%", pitch = "+0Hz", volume = "-22%"))
+        } else if (acousticLock) {
+            // Dilara remains at its calibrated golden baseline for every turn.
             ProsodyProfile.ssmlAttributes(Prosody.NEUTRAL)
         } else {
             ProsodyProfile.ssmlAttributes(prosody ?: Prosody(rate = "-7%", pitch = "+1Hz"))

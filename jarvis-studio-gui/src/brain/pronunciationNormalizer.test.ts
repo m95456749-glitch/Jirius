@@ -17,6 +17,17 @@ describe("Persian TTS pronunciation normalizer", () => {
       Meeting: "میتینگ", Team: "تیم", Bluetooth: "بلوتوث", "Wi-Fi": "وای‌فای",
       CPU: "سی‌پی‌یو", RAM: "رَم", Update: "آپدیت", Online: "آنلاین",
       Offline: "آفلاین", Android: "اندروید", App: "اپ", Settings: "ستینگز",
+      busy: "بیزی", Busy: "بیزی", coffee: "کافی", Coffee: "کافی",
+      relax: "ریلکس", Relax: "ریلکس", plan: "پلن", Plan: "پلن",
+      ok: "اوکی", okay: "اوکی", OK: "اوکی", call: "کال", Call: "کال",
+      chat: "چت", Chat: "چت", free: "فری", Free: "فری", full: "فول", Full: "فول",
+      mood: "مود", Mood: "مود", vibe: "وایب", Vibe: "وایب", cool: "کول", Cool: "کول",
+      fun: "فان", Fun: "فان", text: "تکست", Text: "تکست", voice: "ویس", Voice: "ویس",
+      task: "تسک", Task: "تسک", project: "پروژه", Project: "پروژه", check: "چک", Check: "چک",
+      link: "لینک", Link: "لینک", sorry: "ساری", Sorry: "ساری", thanks: "تنکس", Thanks: "تنکس",
+      like: "لایک", Like: "لایک", story: "استوری", Story: "استوری", post: "پست", Post: "پست",
+      page: "پیج", Page: "پیج", save: "سیو", Save: "سیو", safe: "سیف", Safe: "سیف",
+      edit: "ادیت", Edit: "ادیت", reset: "ریست", Reset: "ریست", charge: "شارژ", Charge: "شارژ",
     };
     for (const [input, expected] of Object.entries(loanwords)) {
       expect(normalizeEnglishTechnicalTermsForPersianTts(input)).toBe(expected);

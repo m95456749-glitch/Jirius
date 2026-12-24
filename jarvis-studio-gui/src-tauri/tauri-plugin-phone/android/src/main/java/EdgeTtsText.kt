@@ -68,7 +68,8 @@ internal object EdgeTtsText {
             while (end < text.length && text[end] in "»”\"')]") end++
             append(text.substring(cursor, start), fallbackVoice)
             val run = text.substring(start, end)
-            val voice = if (wordCount(run) >= 3) "en-US-EmmaMultilingualNeural" else fallbackVoice
+            // Unmapped Latin tokens must never reach Dilara as raw Latin text.
+            val voice = if (Regex("[A-Za-z]").containsMatchIn(run)) "en-US-EmmaMultilingualNeural" else fallbackVoice
             append(run, voice)
             cursor = end
         }

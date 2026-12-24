@@ -52,7 +52,7 @@ class GoldenStableTests(unittest.TestCase):
 
     def test_exact_release_designation_and_order(self):
         config = json.loads((ROOT / 'jarvis-studio-gui/src-tauri/tauri.conf.json').read_text())
-        self.assertEqual((config['version'], config['bundle']['android']['versionCode']), ('3.2.48', 3020079))
+        self.assertEqual((config['version'], config['bundle']['android']['versionCode']), ('3.2.49', 3020080))
         workflow = (ROOT / '.github/workflows/build-apk.yml').read_text()
         self.assertIn("bash ./gradlew :tauri-plugin-phone:testDebugUnitTest", workflow)
         self.assertIn("Tauri invokes Gradle assembleRelease", workflow)
@@ -86,9 +86,9 @@ class GoldenStableTests(unittest.TestCase):
         self.assertIn('--v1-signing-enabled true --v2-signing-enabled true', workflow)
         self.assertIn('--v3-signing-enabled true', workflow)
         self.assertIn('keytool -printcert -jarfile "$NEX_APK"', workflow)
-        self.assertIn('NEX-3.2.48-3020079-stable-arm64.apk', workflow)
+        self.assertIn('NEX-3.2.49-3020080-stable-arm64.apk', workflow)
         self.assertIn('uses: actions/upload-artifact@v4', workflow)
-        self.assertIn('name: NEX-3.2.48-3020079-stable-arm64', workflow)
+        self.assertIn('name: NEX-3.2.49-3020080-stable-arm64', workflow)
         self.assertIn('gh release create "$tag"', workflow)
 
     def test_strict_api34_build_and_native_extraction(self):

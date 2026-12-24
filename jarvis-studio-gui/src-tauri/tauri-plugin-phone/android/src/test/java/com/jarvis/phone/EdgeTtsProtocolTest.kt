@@ -41,6 +41,10 @@ class EdgeTtsProtocolTest {
         assertFalse(message.contains("<break"))
         assertTrue(message.contains("<speak"))
         assertTrue(message.contains("</speak>"))
+        val emma = EdgeTtsProtocol.ssmlMessage("id", "en-US-EmmaMultilingualNeural", "Hello there", "now")
+        assertTrue(emma.contains("rate='-6%'"))
+        assertTrue(emma.contains("pitch='+0Hz'"))
+        assertTrue(emma.contains("volume='-22%'"))
         val other = EdgeTtsProtocol.ssmlMessage("id", "en-US-AriaNeural", "Hello", "now")
         assertTrue(other.contains("rate='-7%'"))
     }
@@ -62,6 +66,10 @@ class EdgeTtsProtocolTest {
         assertEquals("fa-IR-DilaraNeural", technical.single().voice)
         val phrase = EdgeTtsText.routeByVoice("Actions speak louder than words.", "fa-IR-DilaraNeural")
         assertEquals("en-US-EmmaMultilingualNeural", phrase.single().voice)
+        val unknownLoanword = EdgeTtsText.routeByVoice("امروز xyz بودم", "fa-IR-DilaraNeural")
+        assertEquals(3, unknownLoanword.size)
+        assertEquals("en-US-EmmaMultilingualNeural", unknownLoanword[1].voice)
+        assertEquals("xyz", unknownLoanword[1].text)
 
         for ((index, turn) in routed.withIndex()) {
             val message = EdgeTtsProtocol.ssmlMessage("id-$index", turn.voice, turn.text, "now")
