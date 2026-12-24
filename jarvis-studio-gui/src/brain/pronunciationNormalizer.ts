@@ -69,7 +69,9 @@ const lung = ["ریه", "تنفس", "اندام", "نفس", "قفسه", "برو�
 /** Common isolated English tech terms pronounced colloquially by Persian TTS. */
 const persianTechnicalTerms = new Map<string, string>([
   ["cpu", "سی‌پی‌یو"], ["wi-fi", "وای‌فای"], ["wifi", "وای‌فای"],
-  ["ram", "رَم"], ["update", "آپدیت"], ["android", "اندروید"],
+  ["ram", "رَم"], ["bluetooth", "بلوتوث"], ["update", "آپدیت"],
+  ["online", "آنلاین"], ["offline", "آفلاین"], ["android", "اندروید"],
+  ["app", "اَپ"], ["settings", "تنظیمات"],
 ]);
 
 /**

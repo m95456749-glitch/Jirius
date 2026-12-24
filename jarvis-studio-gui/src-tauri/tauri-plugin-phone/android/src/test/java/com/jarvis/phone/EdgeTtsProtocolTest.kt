@@ -46,37 +46,39 @@ class EdgeTtsProtocolTest {
     }
 
     @Test
-    fun mixedPersianAndEnglishUsesOneSsmlTurnWithMatchedProsody() {
-        val message = EdgeTtsProtocol.ssmlMessage(
-            "id", "fa-IR-DilaraNeural",
-            "وای‌فای و سی‌پی‌یو و اندروید؛ Bluetooth و Settings و Online و Link و App؛ The early bird catches the worm", "now",
+    fun mixedTextRoutesToSequentialTurnsAndEverySsmlTurnHasExactlyOneVoiceAndProsody() {
+        val routed = EdgeTtsText.routeByVoice(
+            "«Actions speak louder than words.» یعنی: صدای عمل، رساتر از کلام است",
+            "fa-IR-DilaraNeural",
         )
-        assertEquals(1, Regex("Path:ssml").findAll(message).count())
-        assertEquals(6, Regex("name='en-US-EmmaMultilingualNeural'").findAll(message).count())
-        assertTrue(message.contains("name='fa-IR-DilaraNeural'"))
-        assertTrue(message.contains("xml:lang='en-US'"))
-        assertTrue(message.contains("<prosody rate='-6%' pitch='+2Hz' volume='-15%'>The early bird catches the worm</prosody>"))
-        assertTrue(message.contains("وای‌فای و سی‌پی‌یو و اندروید؛ "))
-        val payload = message.substringAfter("\r\n\r\n")
-        val speak = javax.xml.parsers.DocumentBuilderFactory.newInstance().apply { isNamespaceAware = true }
-            .newDocumentBuilder().parse(org.xml.sax.InputSource(java.io.StringReader(payload)))
-        val voices = speak.getElementsByTagNameNS("http://www.w3.org/2001/10/synthesis", "voice")
-        assertEquals(12, voices.length)
-        for (i in 0 until voices.length) {
-            val voice = voices.item(i)
-            assertEquals("speak", voice.parentNode.localName)
-            assertEquals("prosody", voice.firstChild.localName)
-            val prosody = voice.firstChild.attributes
-            assertEquals("-6%", prosody.getNamedItem("rate").nodeValue)
-            assertEquals("+2Hz", prosody.getNamedItem("pitch").nodeValue)
-            assertEquals("-15%", prosody.getNamedItem("volume").nodeValue)
+        assertEquals(2, routed.size)
+        assertEquals("en-US-EmmaMultilingualNeural", routed[0].voice)
+        assertEquals("Actions speak louder than words.", routed[0].text.trim('«', '»'))
+        assertEquals("fa-IR-DilaraNeural", routed[1].voice)
+        assertTrue(routed[1].text.contains("یعنی:"))
+
+        val technical = EdgeTtsText.routeByVoice("بلوتوث و وای‌فای", "fa-IR-DilaraNeural")
+        assertEquals(1, technical.size)
+        assertEquals("fa-IR-DilaraNeural", technical.single().voice)
+        val phrase = EdgeTtsText.routeByVoice("Actions speak louder than words.", "fa-IR-DilaraNeural")
+        assertEquals("en-US-EmmaMultilingualNeural", phrase.single().voice)
+
+        for ((index, turn) in routed.withIndex()) {
+            val message = EdgeTtsProtocol.ssmlMessage("id-$index", turn.voice, turn.text, "now")
+            val payload = message.substringAfter("\r\n\r\n")
+            val speak = javax.xml.parsers.DocumentBuilderFactory.newInstance().apply { isNamespaceAware = true }
+                .newDocumentBuilder().parse(org.xml.sax.InputSource(java.io.StringReader(payload)))
+            val voices = speak.getElementsByTagNameNS("http://www.w3.org/2001/10/synthesis", "voice")
+            val prosodies = speak.getElementsByTagNameNS("http://www.w3.org/2001/10/synthesis", "prosody")
+            assertEquals(1, voices.length)
+            assertEquals(1, prosodies.length)
+            assertEquals("speak", voices.item(0).parentNode.localName)
+            assertEquals("prosody", voices.item(0).firstChild.localName)
+            val attributes = prosodies.item(0).attributes
+            assertEquals("-6%", attributes.getNamedItem("rate").nodeValue)
+            assertEquals("+2Hz", attributes.getNamedItem("pitch").nodeValue)
+            assertEquals("-15%", attributes.getNamedItem("volume").nodeValue)
         }
-        val fullEnglish = EdgeTtsProtocol.ssmlMessage(
-            "id-en", "en-US-EmmaMultilingualNeural", "The early bird catches the worm", "now",
-        )
-        assertTrue(fullEnglish.contains("rate='-6%'"))
-        assertTrue(fullEnglish.contains("pitch='+2Hz'"))
-        assertTrue(fullEnglish.contains("volume='-15%'"))
     }
 
     @Test

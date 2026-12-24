@@ -12,6 +12,14 @@ describe("Persian TTS pronunciation normalizer", () => {
       "سی‌پی‌یو, وای‌فای, رَم, آپدیت, اندروید",
     );
     expect(normalizeEnglishTechnicalTermsForPersianTts("Wi-Fi CPU")).toBe("وای‌فای سی‌پی‌یو");
+    const loanwords = {
+      Bluetooth: "بلوتوث", "Wi-Fi": "وای‌فای", CPU: "سی‌پی‌یو", RAM: "رَم",
+      Update: "آپدیت", Online: "آنلاین", Offline: "آفلاین", Android: "اندروید",
+      App: "اَپ", Settings: "تنظیمات",
+    };
+    for (const [input, expected] of Object.entries(loanwords)) {
+      expect(normalizeEnglishTechnicalTermsForPersianTts(input)).toBe(expected);
+    }
     expect(normalizeEnglishTechnicalTermsForPersianTts("The early bird catches the worm")).toBe(
       "The early bird catches the worm",
     );

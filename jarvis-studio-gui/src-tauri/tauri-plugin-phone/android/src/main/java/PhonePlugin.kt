@@ -1368,27 +1368,26 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
             while (true) {
                 ensureEdgeSpeechCurrent(generation)
                 val text = input.take() ?: break
-                val segments = EdgeTtsText.split(text)
-                if (segments.isEmpty()) continue
-                // Emotional prosody: only Dilara's Persian reply is modulated (rate/pitch),
-                // never another voice and never the system engine. A neutral reading keeps
-                // the calibrated 0.93x baseline. A hot device skips the extra work.
-                val prosody = if (voice == ProsodyProfile.PERSIAN_VOICE) {
-                    try { conversational.prosodyFor() } catch (_: Throwable) { null }
-                } else null
-                for (segment in segments) {
+                val turns = EdgeTtsText.split(text).flatMap { chunk -> EdgeTtsText.routeByVoice(chunk, voice) }
+                if (turns.isEmpty()) continue
+                for (turn in turns) {
                     ensureEdgeSpeechCurrent(generation)
                     if (!registerEdgeTtsClient(session, generation))
                         throw InterruptedException("Edge TTS was stopped before connecting.")
+                    // Every request is one language/voice turn. The WebSocket session,
+                    // player and output lease belong to the whole utterance, not a turn.
+                    val prosody = if (turn.voice == ProsodyProfile.PERSIAN_VOICE) {
+                        try { conversational.prosodyFor() } catch (_: Throwable) { null }
+                    } else null
                     val mp3 = try {
-                        session.synthesize(segment, voice, {
+                        session.synthesize(turn.text, turn.voice, {
                             generation == speakGeneration && !voicePluginDestroyed && edgeTtsConsentGranted
                         }, prosody)
                     } finally {
                         clearEdgeTtsClient(session)
                     }
                     ensureEdgeSpeechCurrent(generation)
-                    val pauseLimiter = if (segment.contains(',') || segment.contains('،')) PcmPauseLimiter() else null
+                    val pauseLimiter = if (turn.text.contains(',') || turn.text.contains('،')) PcmPauseLimiter() else null
                     EdgeMp3Decoder.decode(mp3, {
                         generation == speakGeneration && !voicePluginDestroyed && edgeTtsConsentGranted
                     }) { pcm ->

@@ -3,6 +3,8 @@ package com.jarvis.phone
 import java.nio.charset.StandardCharsets
 
 /** Text normalization and SSML-safe chunking for the Edge Read Aloud request limit. */
+internal data class EdgeTtsVoiceSegment(val text: String, val voice: String)
+
 internal object EdgeTtsText {
     // Keep below the service's 4096-byte limit, including SSML escaping and envelope overhead.
     const val MAX_ESCAPED_TEXT_BYTES = 1_200
@@ -13,8 +15,8 @@ internal object EdgeTtsText {
             .replace(Regex("\\n{2,}"), "\\n")
             .trim()
         if (clean.isEmpty()) return emptyList()
-        // Short replies remain one SSML payload so mixed-script voice changes happen
-        // within one synthesis turn rather than across client-side audio segments.
+        // Keep short replies in one bounded text chunk. The native worker creates
+        // separate one-voice Edge turns for language changes within this chunk.
         if (escapedByteLength(clean) <= MAX_ESCAPED_TEXT_BYTES) {
             return listOf(clean.replace(Regex("\\s+"), " "))
         }
@@ -36,6 +38,43 @@ internal object EdgeTtsText {
         }
         if (pending.isNotEmpty()) appendBounded(pending, chunks)
         return chunks
+    }
+
+    /** Route Latin runs of at least three words to Emma; short words use the request's
+     * preferred voice (normally Dilara in Persian-mode after known loanwords normalize).
+     * The returned text remains literal and ordered for separate one-voice SSML turns. */
+    fun routeByVoice(text: String, preferredVoice: String): List<EdgeTtsVoiceSegment> {
+        val latinWord = "[A-Za-z][A-Za-z0-9]*(?:[’'-][A-Za-z0-9]+)*"
+        val phrase = Regex("(?<![A-Za-z])$latinWord(?:[\\s,;:]+$latinWord)*(?:[.!?]+)?(?![A-Za-z])")
+        val hasPersian = Regex("[\\u0600-\\u06FF]").containsMatchIn(text)
+        val fallbackVoice = if (hasPersian && preferredVoice.startsWith("fa-IR-")) preferredVoice
+            else if (hasPersian) ProsodyProfile.PERSIAN_VOICE else preferredVoice
+        val result = mutableListOf<EdgeTtsVoiceSegment>()
+        fun append(value: String, voice: String) {
+            if (value.isEmpty()) return
+            val previous = result.lastOrNull()
+            if (previous != null && previous.voice == voice) {
+                result[result.lastIndex] = previous.copy(text = previous.text + value)
+            } else result += EdgeTtsVoiceSegment(value, voice)
+        }
+
+        var cursor = 0
+        for (match in phrase.findAll(text)) {
+            var start = match.range.first
+            var end = match.range.last + 1
+            // Attach quote marks around a Latin phrase to its voice turn, rather than
+            // creating a punctuation-only turn with the fallback voice.
+            while (start > cursor && text[start - 1] in "«“\"'(") start--
+            while (end < text.length && text[end] in "»”\"')]") end++
+            append(text.substring(cursor, start), fallbackVoice)
+            val run = text.substring(start, end)
+            val voice = if (wordCount(run) >= 3) "en-US-EmmaMultilingualNeural" else fallbackVoice
+            append(run, voice)
+            cursor = end
+        }
+        append(text.substring(cursor), fallbackVoice)
+        if (result.isEmpty() && text.isNotEmpty()) result += EdgeTtsVoiceSegment(text, fallbackVoice)
+        return result
     }
 
     private fun wordCount(text: String): Int =
