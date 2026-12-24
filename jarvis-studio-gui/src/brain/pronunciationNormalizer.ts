@@ -104,7 +104,9 @@ const persianTechnicalTerms = new Map<string, string>([
  */
 export function normalizeEnglishTechnicalTermsForPersianTts(input: string): string {
   const word = "[A-Za-z][A-Za-z0-9]*(?:[-'][A-Za-z0-9]+)*";
-  const run = new RegExp(`(?<![\\p{L}\\p{N}_\\u200C])${word}(?:\\s+${word})*(?![\\p{L}\\p{N}_\\u200C])`, "giu");
+  // Underscores are also Markdown emphasis delimiters (`__Bluetooth__`), so do not
+  // treat them as word characters at these boundaries. Keep `i` for mixed-case terms.
+  const run = new RegExp(`(?<![\\p{L}\\p{N}\\u200C])${word}(?:\\s+${word})*(?![\\p{L}\\p{N}\\u200C])`, "giu");
   return (input ?? "").replace(run, (phrase) => {
     const words = phrase.split(/\s+/u);
     if (words.length >= 3) return phrase;

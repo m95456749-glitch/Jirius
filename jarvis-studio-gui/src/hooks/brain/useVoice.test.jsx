@@ -392,17 +392,19 @@ describe("explicit foreground voice conversation (mocked engines)", () => {
     });
     await act(async () => { release("سلام"); });
   });
-  it("keeps continuous voice alive and reopens listening after an Edge TTS failure", async () => {
+  it("stops continuous voice without reopening the mic after an Edge TTS failure", async () => {
     const error = new Error("Edge TTS closed before the synthesis turn ended.");
     error.edgeTtsFailure = true;
     props.sendMessage.mockRejectedValueOnce(error);
     heard = "سلام";
     await act(async () => voice.startContinuousVoice());
     await speakerStops();
-    expect(voice.continuousVoice).toBe(true);
-    expect(mic.starts).toBe(2);
-    expect(props.pushWarning).toHaveBeenCalledWith(expect.stringContaining("Edge speech playback failed"));
-    expect(setVoiceCaptureLease).toHaveBeenLastCalledWith(true);
+    expect(voice.continuousVoice).toBe(false);
+    expect(mic.starts).toBe(1);
+    expect(props.pushWarning).toHaveBeenCalledWith(
+      "Speech stopped before the reply finished. Please retry the request.",
+    );
+    expect(setVoiceCaptureLease).toHaveBeenLastCalledWith(false);
   });
   it("does not restart when a non-speech brain turn rejects", async () => {
     props.sendMessage.mockRejectedValueOnce(new Error("turn failed"));
