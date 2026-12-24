@@ -74,6 +74,15 @@ async function nativeSpeak(text: string, options: SpeechOptions = {}): Promise<v
 // disappear early on longer replies whose real duration ran past the guess.
 let stopCurrent: (() => void) | null = null;
 let cloudSpeechAbort: AbortController | null = null;
+
+class EdgeTtsFailure extends Error {
+  readonly edgeTtsFailure = true;
+
+  constructor(cause: unknown) {
+    super(cause instanceof Error ? cause.message : String(cause));
+    this.name = "EdgeTtsFailure";
+  }
+}
 /** Bumped by every stop() (and every speak()). A STOP that lands while the native speak
  *  call is still in flight finds no `stopCurrent` to cut short, and the wait that started
  *  after it would never see speech begin: it sat out the whole length ceiling (minutes)

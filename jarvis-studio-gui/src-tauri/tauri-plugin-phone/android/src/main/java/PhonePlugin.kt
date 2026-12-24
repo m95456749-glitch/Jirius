@@ -1410,10 +1410,9 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
         } catch (error: Throwable) {
             if (generation == speakGeneration && !voicePluginDestroyed && edgeTtsConsentGranted) {
                 val detail = error.message?.takeIf { it.isNotBlank() } ?: "The online speech service did not return playable audio."
-                activity.runOnUiThread {
-                    if (generation == speakGeneration && !voicePluginDestroyed && edgeTtsConsentGranted)
-                        failSpeech("Edge TTS failed: $detail")
-                }
+                // Stop the producer, but let AudioTrack play every PCM frame already queued.
+                // PcmSpeechPlayer publishes this error only after its written frames drain.
+                player.finish("Edge TTS failed: $detail")
             }
         } finally {
             session.close()

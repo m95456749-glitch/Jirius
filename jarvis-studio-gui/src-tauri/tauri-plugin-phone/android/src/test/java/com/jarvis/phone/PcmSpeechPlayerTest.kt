@@ -86,6 +86,31 @@ class PcmSpeechPlayerTest {
     }
 
     @Test
+    fun `synthesis failure is reported only after already queued PCM drains`() {
+        val sink = FakeSink()
+        val completed = CountDownLatch(1)
+        var completionError: String? = null
+        val player = PcmSpeechPlayer(sink) { error ->
+            completionError = error
+            completed.countDown()
+        }
+
+        assertTrue(player.start())
+        assertTrue(player.enqueue(byteArrayOf(1, 0, 2, 0)) { ok, _ -> assertTrue(ok) })
+        assertTrue(sink.wrote.await(1, TimeUnit.SECONDS))
+        assertTrue(player.finish("Edge TTS failed after this audio."))
+        assertFalse(completed.await(30, TimeUnit.MILLISECONDS))
+        synchronized(sink.written) {
+            assertEquals(listOf<Byte>(1, 0, 2, 0), sink.written)
+        }
+
+        sink.framesPlayed.set(2)
+        assertTrue(completed.await(1, TimeUnit.SECONDS))
+        assertTrue(player.awaitStopped(1_000))
+        assertEquals("Edge TTS failed after this audio.", completionError)
+    }
+
+    @Test
     fun `rejects incomplete frames and data after finish`() {
         val sink = FakeSink()
         val player = PcmSpeechPlayer(sink) { }

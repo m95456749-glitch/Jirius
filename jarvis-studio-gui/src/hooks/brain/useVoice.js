@@ -450,18 +450,21 @@ export function useVoice({
         // command instead of treating that expected playback interruption as STOP.
         if (!bargePendingRef.current) {
           if (error?.edgeTtsFailure) {
-            // Reply audio is optional to the live conversation. webspeech.ts has
-            // stopped/cleaned up the failed Edge playback; retain the foreground
-            // session and proceed to the ordinary follow-up listen below.
-            pushWarning("Edge speech playback failed; you can continue speaking: " + (error?.message || error));
-          } else {
-            if (!continuousRef.current) throw error;
+            // Partial Edge audio is not a completed reply: do not reopen STT on the
+            // silence that follows. End the voice turn cleanly and let the user retry.
             continuousRef.current = false;
             setContinuousVoice(false);
-            pushWarning("Voice conversation stopped: " + (error?.message || error));
+            void setVoiceCaptureLease(false).catch(() => {});
+            pushWarning("Speech stopped before the reply finished. Please retry the request.");
             if (!busyRef.current) setStatus("idle");
             return;
           }
+          if (!continuousRef.current) throw error;
+          continuousRef.current = false;
+          setContinuousVoice(false);
+          pushWarning("Voice conversation stopped: " + (error?.message || error));
+          if (!busyRef.current) setStatus("idle");
+          return;
         }
       }
       if (!continuousRef.current || generation !== listenGenerationRef.current) {

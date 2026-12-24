@@ -37,6 +37,8 @@ internal class PcmSpeechPlayer(
     private var queuedBytes = 0
     private var writtenFrames = 0L
     private var preRollWritten = false
+    /** Report a producer-side synthesis failure only after queued PCM has drained. */
+    private var drainError: String? = null
     @Volatile private var worker: Thread? = null
 
     fun start(): Boolean {
@@ -85,9 +87,10 @@ internal class PcmSpeechPlayer(
     }
 
     /** No more chunks will arrive; completion fires after the last frame is audible. */
-    fun finish(): Boolean {
+    fun finish(error: String? = null): Boolean {
         synchronized(lock) {
             if (stopped || !accepting) return false
+            drainError = error
             accepting = false
             lock.notifyAll()
         }
@@ -163,6 +166,7 @@ internal class PcmSpeechPlayer(
                 current = null
             }
 
+            if (failure == null) failure = synchronized(lock) { drainError }
             val durationMs = writtenFrames * 1_000L / sampleRate
             val deadline = System.nanoTime() + (durationMs + MAX_DRAIN_GRACE_MS) * 1_000_000L
             while (!stopped && sink.playbackHeadFrames() < writtenFrames) {
