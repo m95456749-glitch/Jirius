@@ -46,41 +46,51 @@ internal object EdgeTtsProtocol {
     ): String {
         val parts = voice.split('-')
         val locale = if (parts.size >= 2) "${parts[0]}-${parts[1]}" else "en-US"
-        val chosen = if (voice == ProsodyProfile.PERSIAN_VOICE || voice == "en-US-EmmaMultilingualNeural") {
-            // Keep both voices acoustically matched to the calibrated Dilara baseline.
+        val acousticLock = voice == ProsodyProfile.PERSIAN_VOICE || voice == "en-US-EmmaMultilingualNeural"
+        val chosen = if (acousticLock) {
+            // Both voices use the calibrated baseline. Keep this exact lock across
+            // every sibling segment in a mixed-script request.
             ProsodyProfile.ssmlAttributes(Prosody.NEUTRAL)
         } else {
             ProsodyProfile.ssmlAttributes(prosody ?: Prosody(rate = "-7%", pitch = "+1Hz"))
         }
         val body = if (voice == ProsodyProfile.PERSIAN_VOICE) mixedScriptBody(text, chosen)
-            else EdgeTtsText.escapeXml(text)
+            else voiceBlock(voice, EdgeTtsText.escapeXml(text), chosen)
         val ssml = "<speak version='1.0' xmlns='http://www.w3.org/2001/10/synthesis' " +
-            "xml:lang='$locale'><voice name='$voice'><prosody pitch='${chosen.pitch}' " +
-            "rate='${chosen.rate}' volume='${chosen.volume}'>" +
-            "$body</prosody></voice></speak>"
+            "xml:lang='$locale'>$body</speak>"
         return "X-RequestId:$requestId\r\n" +
             "Content-Type:application/ssml+xml\r\n" +
             "X-Timestamp:${timestamp}Z\r\n" +
             "Path:ssml\r\n\r\n$ssml"
     }
 
-    /** Compose Persian and English phonetics into a single SSML synthesis payload. */
+    private fun voiceBlock(voice: String, escapedText: String, prosody: Prosody): String {
+        val attributes = "rate='${prosody.rate}' pitch='${prosody.pitch}' volume='${prosody.volume}'"
+        val language = if (voice == "en-US-EmmaMultilingualNeural") " xml:lang='en-US'" else ""
+        return "<voice name='$voice'$language><prosody $attributes>$escapedText</prosody></voice>"
+    }
+
+    /** Compose alternating sibling voice blocks directly below <speak>; never nest voice/prosody. */
     private fun mixedScriptBody(text: String, prosody: Prosody): String {
         val latinWord = "[A-Za-z][A-Za-z0-9]*(?:[’'-][A-Za-z0-9]+)*"
-        // Route every Latin token/run, including a single technical word, through Emma
-        // inside this same SSML payload. No extra synthesis request or socket is opened.
-        val englishPhrase = Regex("(?<![A-Za-z])$latinWord(?:\\s+$latinWord)*(?![A-Za-z])")
-        val attributes = "pitch='${prosody.pitch}' rate='${prosody.rate}' volume='${prosody.volume}'"
-        val out = StringBuilder(text.length + 128)
+        // Include adjacent sentence-ending punctuation in Emma's text when it follows
+        // the final Latin word, while preserving all inter-segment whitespace verbatim.
+        val englishPhrase = Regex("(?<![A-Za-z])$latinWord(?:\\s+$latinWord)*(?:[.!?]+)?(?![A-Za-z])")
+        val out = StringBuilder(text.length + 256)
         var cursor = 0
         for (match in englishPhrase.findAll(text)) {
-            out.append(EdgeTtsText.escapeXml(text.substring(cursor, match.range.first)))
-            out.append("<voice name='en-US-EmmaMultilingualNeural' xml:lang='en-US'><prosody $attributes>")
-            out.append(EdgeTtsText.escapeXml(match.value))
-            out.append("</prosody></voice>")
+            if (match.range.first > cursor) {
+                val persian = EdgeTtsText.escapeXml(text.substring(cursor, match.range.first))
+                if (persian.isNotEmpty()) out.append(voiceBlock(ProsodyProfile.PERSIAN_VOICE, persian, prosody))
+            }
+            val english = EdgeTtsText.escapeXml(match.value)
+            if (english.isNotEmpty()) out.append(voiceBlock("en-US-EmmaMultilingualNeural", english, prosody))
             cursor = match.range.last + 1
         }
-        out.append(EdgeTtsText.escapeXml(text.substring(cursor)))
+        if (cursor < text.length) {
+            val persian = EdgeTtsText.escapeXml(text.substring(cursor))
+            if (persian.isNotEmpty()) out.append(voiceBlock(ProsodyProfile.PERSIAN_VOICE, persian, prosody))
+        }
         return out.toString()
     }
 

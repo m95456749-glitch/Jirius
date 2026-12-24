@@ -449,12 +449,19 @@ export function useVoice({
         // A confirmed barge-in intentionally stops AudioTrack. Preserve its PCM
         // command instead of treating that expected playback interruption as STOP.
         if (!bargePendingRef.current) {
-          if (!continuousRef.current) throw error;
-          continuousRef.current = false;
-          setContinuousVoice(false);
-          pushWarning("Voice conversation stopped: " + (error?.message || error));
-          if (!busyRef.current) setStatus("idle");
-          return;
+          if (error?.edgeTtsFailure) {
+            // Reply audio is optional to the live conversation. webspeech.ts has
+            // stopped/cleaned up the failed Edge playback; retain the foreground
+            // session and proceed to the ordinary follow-up listen below.
+            pushWarning("Edge speech playback failed; you can continue speaking: " + (error?.message || error));
+          } else {
+            if (!continuousRef.current) throw error;
+            continuousRef.current = false;
+            setContinuousVoice(false);
+            pushWarning("Voice conversation stopped: " + (error?.message || error));
+            if (!busyRef.current) setStatus("idle");
+            return;
+          }
         }
       }
       if (!continuousRef.current || generation !== listenGenerationRef.current) {

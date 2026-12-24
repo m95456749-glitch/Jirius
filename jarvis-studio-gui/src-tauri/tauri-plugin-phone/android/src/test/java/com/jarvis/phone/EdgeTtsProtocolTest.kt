@@ -55,8 +55,22 @@ class EdgeTtsProtocolTest {
         assertEquals(6, Regex("name='en-US-EmmaMultilingualNeural'").findAll(message).count())
         assertTrue(message.contains("name='fa-IR-DilaraNeural'"))
         assertTrue(message.contains("xml:lang='en-US'"))
-        assertTrue(message.contains("<prosody pitch='+2Hz' rate='-6%' volume='-15%'>The early bird catches the worm</prosody>"))
+        assertTrue(message.contains("<prosody rate='-6%' pitch='+2Hz' volume='-15%'>The early bird catches the worm</prosody>"))
         assertTrue(message.contains("وای‌فای و سی‌پی‌یو و اندروید؛ "))
+        val payload = message.substringAfter("\r\n\r\n")
+        val speak = javax.xml.parsers.DocumentBuilderFactory.newInstance().apply { isNamespaceAware = true }
+            .newDocumentBuilder().parse(org.xml.sax.InputSource(java.io.StringReader(payload)))
+        val voices = speak.getElementsByTagNameNS("http://www.w3.org/2001/10/synthesis", "voice")
+        assertEquals(11, voices.length)
+        for (i in 0 until voices.length) {
+            val voice = voices.item(i)
+            assertEquals("speak", voice.parentNode.localName)
+            assertEquals("prosody", voice.firstChild.localName)
+            val prosody = voice.firstChild.attributes
+            assertEquals("-6%", prosody.getNamedItem("rate").nodeValue)
+            assertEquals("+2Hz", prosody.getNamedItem("pitch").nodeValue)
+            assertEquals("-15%", prosody.getNamedItem("volume").nodeValue)
+        }
         val fullEnglish = EdgeTtsProtocol.ssmlMessage(
             "id-en", "en-US-EmmaMultilingualNeural", "The early bird catches the worm", "now",
         )

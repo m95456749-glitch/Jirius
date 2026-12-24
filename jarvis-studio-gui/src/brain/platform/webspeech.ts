@@ -25,6 +25,15 @@ import { SpeechSentenceBuffer } from "../tts/sentenceBuffer";
 import { getLanguage } from "../../i18n";
 import { speechLanguageTag, type AppLanguage } from "../language";
 
+/** Identifies a reply-playback failure so voice input can continue without hiding other errors. */
+export class EdgeTtsFailure extends Error {
+  readonly edgeTtsFailure = true;
+  constructor(cause: unknown) {
+    super(cause instanceof Error ? cause.message : String(cause), { cause });
+    this.name = "EdgeTtsFailure";
+  }
+}
+
 /** The native TTS engine's language state, as pollSpeaking reports it. */
 export interface TtsStatus {
   speaking: boolean;
@@ -432,7 +441,8 @@ async function speakWithEdge(clean: string, options: SpeechOptions, mine: number
     if (mine !== generation) return;
     if (began && !activeSignal.aborted)
       await queueNative(() => invoke("plugin:phone|stop_speaking").catch(() => {}));
-    throw error;
+    if (error instanceof DOMException && error.name === "AbortError") throw error;
+    throw error instanceof EdgeTtsFailure ? error : new EdgeTtsFailure(error);
   } finally {
     if (cloudSpeechAbort === controller) cloudSpeechAbort = null;
   }
@@ -625,7 +635,8 @@ async function beginEdgeSpeechStream(
       await writes;
       if (streamError) {
         await cancelStream();
-        throw streamError;
+        if (streamError instanceof DOMException && streamError.name === "AbortError") throw streamError;
+        throw streamError instanceof EdgeTtsFailure ? streamError : new EdgeTtsFailure(streamError);
       }
       if (!started) {
         finished = true;
