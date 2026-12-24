@@ -84,8 +84,13 @@ class EdgeTtsProtocolTest {
             assertEquals("prosody", voices.item(0).firstChild.localName)
             val attributes = prosodies.item(0).attributes
             assertEquals("-6%", attributes.getNamedItem("rate").nodeValue)
-            assertEquals("+2Hz", attributes.getNamedItem("pitch").nodeValue)
-            assertEquals("-15%", attributes.getNamedItem("volume").nodeValue)
+            if (turn.voice == "en-US-EmmaMultilingualNeural") {
+                assertEquals("+1Hz", attributes.getNamedItem("pitch").nodeValue)
+                assertEquals("-22%", attributes.getNamedItem("volume").nodeValue)
+            } else {
+                assertEquals("+2Hz", attributes.getNamedItem("pitch").nodeValue)
+                assertEquals("-15%", attributes.getNamedItem("volume").nodeValue)
+            }
         }
     }
 
