@@ -83,7 +83,19 @@ const persianTechnicalTerms = new Map<string, string>([
   ["thanks", "تنکس"], ["like", "لایک"], ["story", "استوری"],
   ["post", "پست"], ["page", "پیج"], ["save", "سیو"],
   ["safe", "سیف"], ["edit", "ادیت"], ["reset", "ریست"],
-  ["charge", "شارژ"],
+  ["charge", "شارژ"], ["work", "ورک"], ["home", "هوم"],
+  ["cancel", "کنسل"], ["party", "پارتی"], ["weekend", "ویکند"],
+  ["time", "تایم"], ["music", "موزیک"], ["level", "لول"],
+  ["base", "بیس"], ["trend", "ترند"], ["gift", "گیفت"],
+  ["cute", "کیوت"], ["focus", "فوکوس"], ["normal", "نرمال"],
+  ["fix", "فیکس"], ["lock", "لاک"], ["pack", "پک"],
+  ["deadline", "ددلاین"], ["report", "ریپورت"], ["target", "تارگت"],
+  ["manager", "منیجر"], ["office", "آفیس"],
+  ["presentation", "پرزنتیشن"], ["feedback", "فیدبک"],
+  ["server", "سرور"], ["data", "دیتا"], ["code", "کد"],
+  ["bug", "باگ"], ["test", "تست"], ["file", "فایل"],
+  ["download", "دانلود"], ["upload", "آپلود"], ["login", "لاین"],
+  ["logout", "لاگ‌اوت"], ["system", "سیستم"], ["backup", "بکاپ"],
 ]);
 
 /**
@@ -92,7 +104,7 @@ const persianTechnicalTerms = new Map<string, string>([
  */
 export function normalizeEnglishTechnicalTermsForPersianTts(input: string): string {
   const word = "[A-Za-z][A-Za-z0-9]*(?:[-'][A-Za-z0-9]+)*";
-  const run = new RegExp(`(?<![A-Za-z])${word}(?:\\s+${word})*(?![A-Za-z])`, "giu");
+  const run = new RegExp(`(?<![\\p{L}\\p{N}_\\u200C])${word}(?:\\s+${word})*(?![\\p{L}\\p{N}_\\u200C])`, "giu");
   return (input ?? "").replace(run, (phrase) => {
     const words = phrase.split(/\s+/u);
     if (words.length >= 3) return phrase;

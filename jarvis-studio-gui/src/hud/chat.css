@@ -130,9 +130,16 @@
 .cv-bubble {
   min-width: 0;
   font-size: 15px;
-  line-height: 1.6;
+  text-align: start;
+  line-height: 1.7;
+  letter-spacing: normal;
   overflow-wrap: anywhere;
+  word-break: normal;
 }
+.cv-bubble p { margin-block: 0.55em; }
+.cv-bubble :is(code, pre, blockquote, .chat-md a) { unicode-bidi: isolate; }
+.cv-bubble :is(code, pre) { direction: ltr; text-align: left; }
+.cv-bubble :lang(en) { unicode-bidi: isolate; }
 /* Who is speaking: the NEX orb and name, once per run of replies. */
 .cv-who {
   display: flex;

@@ -1365,12 +1365,17 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
         val session = EdgeTtsWebSocket.takeWarmSession() ?: EdgeTtsWebSocket()
         try {
             var decodedBytes = 0
+            var hadPlayableTurn = false
             while (true) {
                 ensureEdgeSpeechCurrent(generation)
                 val text = input.take() ?: break
-                val turns = EdgeTtsText.split(text).flatMap { chunk -> EdgeTtsText.routeByVoice(chunk, voice) }
+                val turns = EdgeTtsText.split(text)
+                    .flatMap { chunk -> EdgeTtsText.routeByVoice(chunk, voice) }
+                    .map { it.copy(text = it.text.trim()) }
+                    .filter { turn -> turn.text.any { it.isLetterOrDigit() } }
                 if (turns.isEmpty()) continue
                 for (turn in turns) {
+                    hadPlayableTurn = true
                     ensureEdgeSpeechCurrent(generation)
                     if (!registerEdgeTtsClient(session, generation))
                         throw InterruptedException("Edge TTS was stopped before connecting.")
@@ -1400,7 +1405,7 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
                 }
             }
             ensureEdgeSpeechCurrent(generation)
-            if (decodedBytes == 0) throw IllegalStateException("Edge TTS returned no playable audio.")
+            if (decodedBytes == 0 && hadPlayableTurn) throw IllegalStateException("Edge TTS returned no playable audio.")
             if (!player.finish()) throw IllegalStateException("Android PCM playback stopped before Edge TTS finished.")
         } catch (error: Throwable) {
             if (generation == speakGeneration && !voicePluginDestroyed && edgeTtsConsentGranted) {

@@ -1063,7 +1063,7 @@ function AgentMessage({ m }) {
         <span className="agentmsg-says">{agentSays(m.kind)}</span>
         {who(to)}
       </div>
-      <div className="cv-bubble agentmsg-bubble">
+      <div className="cv-bubble agentmsg-bubble" dir="auto">
         {m.text}
         {m.items?.length > 0 && (
           <ul className="agentmsg-items">
@@ -1098,7 +1098,7 @@ const ChatMessage = memo(function ChatMessage({
           NEX
         </div>
       )}
-      <div className={`cv-bubble${m.streaming ? " cv-bubble--live" : ""}${m.interim ? " cv-bubble--interim" : ""}`}>
+      <div className={`cv-bubble${m.streaming ? " cv-bubble--live" : ""}${m.interim ? " cv-bubble--interim" : ""}`} dir="auto">
         {user ? (
           <>
             {m.image && <img className="cv-photo" src={m.image} alt={t("Attached photo")} />}

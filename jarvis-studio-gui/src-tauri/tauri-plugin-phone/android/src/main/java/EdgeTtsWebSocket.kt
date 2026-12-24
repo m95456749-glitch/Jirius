@@ -71,7 +71,8 @@ internal object EdgeTtsProtocol {
     private fun voiceBlock(voice: String, escapedText: String, prosody: Prosody): String {
         val attributes = "rate='${prosody.rate}' pitch='${prosody.pitch}' volume='${prosody.volume}'"
         val language = if (voice == "en-US-EmmaMultilingualNeural") " xml:lang='en-US'" else ""
-        return "<voice name='$voice'$language><prosody $attributes>$escapedText</prosody></voice>"
+        val openingPause = if (voice == "en-US-EmmaMultilingualNeural") "<break time='50ms'/>" else ""
+        return "<voice name='$voice'$language>$openingPause<prosody $attributes>$escapedText</prosody></voice>"
     }
 
     fun parseTextMessage(payload: ByteArray): Pair<Map<String, String>, String> {
