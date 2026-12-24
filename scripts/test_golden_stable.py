@@ -87,6 +87,8 @@ class GoldenStableTests(unittest.TestCase):
         self.assertIn('--v3-signing-enabled true', workflow)
         self.assertIn('keytool -printcert -jarfile "$NEX_APK"', workflow)
         self.assertIn('NEX-3.2.46-3020077-stable-arm64.apk', workflow)
+        self.assertIn('uses: actions/upload-artifact@v4', workflow)
+        self.assertIn('name: NEX-3.2.46-3020077-stable-arm64', workflow)
         self.assertIn('gh release create "$tag"', workflow)
 
     def test_strict_api34_build_and_native_extraction(self):
