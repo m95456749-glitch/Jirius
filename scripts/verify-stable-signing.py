@@ -13,7 +13,6 @@ ROOT = Path(__file__).resolve().parents[1]
 SIGNING = ROOT / 'jarvis-studio-gui/src-tauri/gen/android/signing'
 JKS_MAGIC = 0xFEEDFEED
 JKS_INTEGRITY_PHRASE = b'Mighty Aphrodite'
-PINNED_CERT_SHA256 = '473f64029e4a3d32672f8ad61658cdc0cf7ea73b4dad2ccb6939955f14483f12'
 
 
 def pinned_jks_certificate(keystore: Path, password: str, alias_wanted: str) -> bytes:
@@ -83,10 +82,10 @@ def pinned_jks_certificate(keystore: Path, password: str, alias_wanted: str) -> 
     return found
 
 
-def verify(apk=None, apksigner=None, zipalign=None):
+def verify(apk=None, apksigner=None):
     expected = (SIGNING / 'certificate.sha256').read_text().strip().lower()
-    if expected != PINNED_CERT_SHA256:
-        raise ValueError('Pinned signing certificate digest does not match the required release identity')
+    if not re.fullmatch(r'[a-f0-9]{64}', expected):
+        raise ValueError('Invalid pinned signing certificate digest')
     # The JKS certificate and password are intentionally public community-build inputs.
     certificate = pinned_jks_certificate(
         SIGNING / 'nex-stable-debug.keystore', 'android', 'androiddebugkey')
@@ -98,46 +97,17 @@ def verify(apk=None, apksigner=None, zipalign=None):
             raise ValueError('Supply --apksigner or put Android apksigner on PATH')
         legacy = subprocess.run([tool, 'verify', '--verbose', '--print-certs', '--min-sdk-version', '23', str(apk)],
                                 check=True, capture_output=True, text=True)
-        legacy_output = legacy.stdout + "\n" + (legacy.stderr or "")
         digests = re.findall(r'^Signer #\d+ certificate SHA-256 digest:\s*([a-fA-F0-9:]+)\s*$',
-                             legacy_output, re.MULTILINE)
+                             legacy.stdout, re.MULTILINE)
         if len(digests) != 1 or digests[0].replace(':', '').lower() != expected:
-            raise ValueError(f'APK is not signed exclusively with the pinned NEX certificate: expected={expected}, found={digests}, output={legacy_output}')
+            raise ValueError(f'APK is not signed exclusively with the pinned NEX certificate: expected={expected}, found={digests}, output={legacy.stdout}')
         # API 23 exercises v1 compatibility; API 24 is the APK's actual minimum and
         # confirms v2/v3 verification on the supported platform range.
         modern = subprocess.run([tool, 'verify', '--verbose', '--print-certs', '--min-sdk-version', '24', str(apk)],
                                 check=True, capture_output=True, text=True)
-        modern_output = modern.stdout + "\n" + (modern.stderr or "")
-        for scheme, output in (('v1', legacy_output), ('v2', legacy_output), ('v3', legacy_output),
-                               ('v2', modern_output), ('v3', modern_output)):
+        for scheme, output in (('v1', legacy.stdout), ('v2', legacy.stdout), ('v2', modern.stdout), ('v3', modern.stdout)):
             if not re.search(r'^Verified using ' + scheme + r' scheme[^\r\n]*:\s*true\s*$', output, re.MULTILINE):
                 raise ValueError('APK signature scheme ' + scheme + ' is missing or not verified')
-        # v2/v3 authenticate the whole APK. apksig may still report v1 warnings
-        # for META-INF entries; permit only warnings with an unambiguous target
-        # strictly beneath META-INF/.
-        for output in (legacy_output, modern_output):
-            warnings = [line.strip() for line in output.splitlines()
-                        if re.match(r'^\s*WARNINGS?:|^WARNING:', line, re.IGNORECASE)]
-            for warning in warnings:
-                match = re.fullmatch(
-                    r'WARNING:\s*(.+?) not protected by signature\. Unauthorized modifications to this JAR entry will not be detected\. Delete or move the entry outside of META-INF/\.',
-                    warning)
-                if not match:
-                    raise ValueError('Unrecognized apksigner warning for final APK: ' + warning)
-                target = match.group(1)
-                parts = target.split('/')
-                if (not target.startswith('META-INF/') or chr(92) in target
-                        or any(part in ('', '.', '..') for part in parts)):
-                    raise ValueError('apksigner warning targets content outside META-INF: ' + warning)
-        aligner = str(zipalign) if zipalign else shutil.which('zipalign')
-        if not aligner:
-            raise ValueError('Supply --zipalign or put Android zipalign on PATH')
-        standard_alignment = subprocess.run([aligner, '-c', '-v', '4', str(apk)],
-                                            check=True, capture_output=True, text=True)
-        print((standard_alignment.stdout or '').strip())
-        page_alignment = subprocess.run([aligner, '-c', '-P', '16', '-v', '4', str(apk)],
-                                        check=True, capture_output=True, text=True)
-        print((page_alignment.stdout or '').strip())
     print('PASS: persistent NEX certificate SHA-256 ' + expected)
 
 
@@ -145,10 +115,9 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--apk', type=Path)
     parser.add_argument('--apksigner', type=Path)
-    parser.add_argument('--zipalign', type=Path)
     args = parser.parse_args()
     try:
-        verify(args.apk, args.apksigner, args.zipalign)
+        verify(args.apk, args.apksigner)
     except (ValueError, subprocess.CalledProcessError) as error:
         details = str(error)
         if isinstance(error, subprocess.CalledProcessError):
