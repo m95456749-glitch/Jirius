@@ -81,7 +81,13 @@ class EdgeTtsProtocolTest {
             assertEquals(1, voices.length)
             assertEquals(1, prosodies.length)
             assertEquals("speak", voices.item(0).parentNode.localName)
-            assertEquals("prosody", voices.item(0).firstChild.localName)
+            if (turn.voice == "en-US-EmmaMultilingualNeural") {
+                assertEquals("break", voices.item(0).firstChild.localName)
+                assertEquals("50ms", voices.item(0).firstChild.attributes.getNamedItem("time").nodeValue)
+                assertEquals("prosody", voices.item(0).firstChild.nextSibling.localName)
+            } else {
+                assertEquals("prosody", voices.item(0).firstChild.localName)
+            }
             val attributes = prosodies.item(0).attributes
             assertEquals("-6%", attributes.getNamedItem("rate").nodeValue)
             if (turn.voice == "en-US-EmmaMultilingualNeural") {
@@ -121,6 +127,7 @@ class EdgeTtsProtocolTest {
 
     @Test
     fun shortMixedSentencesStayInOneSynthesisTurn() {
+        assertEquals(emptyList<String>(), EdgeTtsText.split("   \t\n  "))
         assertEquals(
             listOf("First. Second? Third, fourth سلام!"),
             EdgeTtsText.split("First. Second? Third, fourth\nسلام!"),
