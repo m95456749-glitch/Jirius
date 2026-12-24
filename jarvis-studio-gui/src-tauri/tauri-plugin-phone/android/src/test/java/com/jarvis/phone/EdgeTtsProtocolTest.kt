@@ -61,7 +61,7 @@ class EdgeTtsProtocolTest {
         val speak = javax.xml.parsers.DocumentBuilderFactory.newInstance().apply { isNamespaceAware = true }
             .newDocumentBuilder().parse(org.xml.sax.InputSource(java.io.StringReader(payload)))
         val voices = speak.getElementsByTagNameNS("http://www.w3.org/2001/10/synthesis", "voice")
-        assertEquals(11, voices.length)
+        assertEquals(12, voices.length)
         for (i in 0 until voices.length) {
             val voice = voices.item(i)
             assertEquals("speak", voice.parentNode.localName)
