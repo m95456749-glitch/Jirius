@@ -35,6 +35,20 @@ describe("Persian TTS pronunciation normalizer", () => {
     expect(normalizeEnglishTechnicalTermsForPersianTts("The early bird catches the worm")).toBe(
       "The early bird catches the worm",
     );
+    expect(normalizeEnglishTechnicalTermsForPersianTts("Bluetooth, Wi-Fi: Online?"))
+      .toBe("بلوتوث, وای‌فای: آنلاین?");
+    expect(normalizeEnglishTechnicalTermsForPersianTts("**Bluetooth**, __Online__"))
+      .toBe("**بلوتوث**, __آنلاین__");
+    expect(
+      prepareTtsText(
+        normalizeEnglishTechnicalTermsForPersianTts("**Bluetooth**, __Online__"),
+        "fa",
+      ),
+    ).toBe("بلوتوث، آنلاین");
+    expect(normalizeEnglishTechnicalTermsForPersianTts("سلام، امروز هوا چطوره؟"))
+      .toBe("سلام، امروز هوا چطوره؟");
+    expect(normalizeEnglishTechnicalTermsForPersianTts("MicroKernel, Cache!"))
+      .toBe("MicroKernel, Cache!");
     expect(raw).toBe("CPU, Wi-Fi, RAM, Update, Android");
   });
   it("transliterates and strips Markdown only in an ephemeral TTS copy", () => {
