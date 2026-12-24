@@ -22,13 +22,19 @@ class EdgeTtsProtocolTest {
         val message = EdgeTtsProtocol.ssmlMessage(
             requestId = "0123456789abcdef0123456789abcdef",
             voice = "fa-IR-FaridNeural",
-            text = "الف & <ب> \"ج\"",
+            text = "الف & <ب> \"ج\" 'د'",
             timestamp = "Wed Dec 10 2026 12:00:00 GMT+0000 (Coordinated Universal Time)",
         )
         assertTrue(message.contains("xml:lang='fa-IR'"))
         assertTrue(message.contains("name='fa-IR-FaridNeural'"))
-        assertTrue(message.contains("الف &amp; &lt;ب&gt; &quot;ج&quot;"))
+        assertTrue(message.contains("الف &amp; &lt;ب&gt; &quot;ج&quot; &apos;د&apos;"))
         assertFalse(message.contains("الف & <ب>"))
+        val payload = message.substringAfter("\r\n\r\n")
+        val document = javax.xml.parsers.DocumentBuilderFactory.newInstance().apply { isNamespaceAware = true }
+            .newDocumentBuilder().parse(org.xml.sax.InputSource(java.io.StringReader(payload)))
+        assertEquals("fa-IR", document.documentElement.getAttribute("xml:lang"))
+        assertEquals(1, document.getElementsByTagNameNS("http://www.w3.org/2001/10/synthesis", "voice").length)
+        assertEquals(1, document.getElementsByTagNameNS("http://www.w3.org/2001/10/synthesis", "prosody").length)
     }
 
     @Test
@@ -81,13 +87,10 @@ class EdgeTtsProtocolTest {
             assertEquals(1, voices.length)
             assertEquals(1, prosodies.length)
             assertEquals("speak", voices.item(0).parentNode.localName)
-            if (turn.voice == "en-US-EmmaMultilingualNeural") {
-                assertEquals("break", voices.item(0).firstChild.localName)
-                assertEquals("50ms", voices.item(0).firstChild.attributes.getNamedItem("time").nodeValue)
-                assertEquals("prosody", voices.item(0).firstChild.nextSibling.localName)
-            } else {
-                assertEquals("prosody", voices.item(0).firstChild.localName)
-            }
+            assertEquals("prosody", voices.item(0).firstChild.localName)
+            assertFalse(message.contains("<break"))
+            val expectedLanguage = if (turn.voice == "en-US-EmmaMultilingualNeural") "en-US" else "fa-IR"
+            assertEquals(expectedLanguage, speak.documentElement.getAttribute("xml:lang"))
             val attributes = prosodies.item(0).attributes
             assertEquals("-6%", attributes.getNamedItem("rate").nodeValue)
             if (turn.voice == "en-US-EmmaMultilingualNeural") {
@@ -98,6 +101,17 @@ class EdgeTtsProtocolTest {
                 assertEquals("-15%", attributes.getNamedItem("volume").nodeValue)
             }
         }
+    }
+
+    @Test
+    fun punctuationOnlyAndWhitespaceSegmentsNeverBecomeSynthesisTurns() {
+        assertTrue(EdgeTtsText.routeByVoice("", "fa-IR-DilaraNeural").isEmpty())
+        assertTrue(EdgeTtsText.routeByVoice("  \t\n  ", "fa-IR-DilaraNeural").isEmpty())
+        assertTrue(EdgeTtsText.routeByVoice("... , !?", "fa-IR-DilaraNeural").isEmpty())
+        val routed = EdgeTtsText.routeByVoice("... Hello!!! ...", "fa-IR-DilaraNeural")
+        assertEquals(1, routed.size)
+        assertEquals("... Hello!!! ...", routed.single().text)
+        assertTrue(routed.single().text.any(Char::isLetterOrDigit))
     }
 
     @Test

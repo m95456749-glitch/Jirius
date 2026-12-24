@@ -50,12 +50,21 @@ internal object EdgeTtsText {
         val fallbackVoice = if (hasPersian && preferredVoice.startsWith("fa-IR-")) preferredVoice
             else if (hasPersian) ProsodyProfile.PERSIAN_VOICE else preferredVoice
         val result = mutableListOf<EdgeTtsVoiceSegment>()
+        var leadingNonSpeech = ""
         fun append(value: String, voice: String) {
             if (value.isEmpty()) return
+            if (value.none(Char::isLetterOrDigit)) {
+                val previous = result.lastOrNull()
+                if (previous == null) leadingNonSpeech += value
+                else result[result.lastIndex] = previous.copy(text = previous.text + value)
+                return
+            }
+            val textWithLeading = leadingNonSpeech + value
+            leadingNonSpeech = ""
             val previous = result.lastOrNull()
             if (previous != null && previous.voice == voice) {
-                result[result.lastIndex] = previous.copy(text = previous.text + value)
-            } else result += EdgeTtsVoiceSegment(value, voice)
+                result[result.lastIndex] = previous.copy(text = previous.text + textWithLeading)
+            } else result += EdgeTtsVoiceSegment(textWithLeading, voice)
         }
 
         var cursor = 0
@@ -74,7 +83,6 @@ internal object EdgeTtsText {
             cursor = end
         }
         append(text.substring(cursor), fallbackVoice)
-        if (result.isEmpty() && text.isNotEmpty()) result += EdgeTtsVoiceSegment(text, fallbackVoice)
         return result
     }
 
