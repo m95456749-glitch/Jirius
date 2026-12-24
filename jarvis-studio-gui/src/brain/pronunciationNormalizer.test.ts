@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { prepareTtsText } from "./formatting";
 import {
   ENABLE_PRONUNCIATION_NORMALIZER,
   normalizeEnglishTechnicalTermsForPersianTts,
@@ -13,9 +14,9 @@ describe("Persian TTS pronunciation normalizer", () => {
     );
     expect(normalizeEnglishTechnicalTermsForPersianTts("Wi-Fi CPU")).toBe("وای‌فای سی‌پی‌یو");
     const loanwords = {
-      Bluetooth: "بلوتوث", "Wi-Fi": "وای‌فای", CPU: "سی‌پی‌یو", RAM: "رَم",
-      Update: "آپدیت", Online: "آنلاین", Offline: "آفلاین", Android: "اندروید",
-      App: "اَپ", Settings: "تنظیمات",
+      Meeting: "میتینگ", Team: "تیم", Bluetooth: "بلوتوث", "Wi-Fi": "وای‌فای",
+      CPU: "سی‌پی‌یو", RAM: "رَم", Update: "آپدیت", Online: "آنلاین",
+      Offline: "آفلاین", Android: "اندروید", App: "اپ", Settings: "ستینگز",
     };
     for (const [input, expected] of Object.entries(loanwords)) {
       expect(normalizeEnglishTechnicalTermsForPersianTts(input)).toBe(expected);
@@ -25,6 +26,13 @@ describe("Persian TTS pronunciation normalizer", () => {
     );
     expect(raw).toBe("CPU, Wi-Fi, RAM, Update, Android");
   });
+  it("transliterates and strips Markdown only in an ephemeral TTS copy", () => {
+    const raw = "**Meeting**, *Team*, __Bluetooth__,\n# Wi-Fi";
+    const ttsCopy = prepareTtsText(normalizeEnglishTechnicalTermsForPersianTts(raw), "fa");
+    expect(ttsCopy).toBe("میتینگ، تیم، بلوتوث،\nوای‌فای");
+    expect(raw).toBe("**Meeting**, *Team*, __Bluetooth__,\n# Wi-Fi");
+  });
+
   it("ships enabled, bypasses exactly when disabled, and leaves the raw input untouched", () => {
     expect(ENABLE_PRONUNCIATION_NORMALIZER).toBe(true);
     const raw = "  Python,,,  کشتی  ";
