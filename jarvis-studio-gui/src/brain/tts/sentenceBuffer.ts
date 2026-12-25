@@ -46,21 +46,26 @@ export class SpeechSentenceBuffer {
   }
 }
 
+/** Decimal-safe sentence punctuation; Unicode numbers include Persian and Arabic-Indic digits. */
+const sentenceDelimiterRegex = /(?:(?<!\p{N})[.!?؟]+(?!\p{N})|[۔。;؛]|[\r\n])/gu;
+
 /** End offset of the next complete clause, including its punctuation; -1 if not ready. */
 function nextBoundary(text: string, final: boolean, start = 0): number {
-  for (let i = start; i < text.length; i++) {
-    const char = text[i]!;
-    if (char === "\n" || char === "\r") {
-      let end = i + 1;
+  sentenceDelimiterRegex.lastIndex = start;
+  let match: RegExpExecArray | null;
+  while ((match = sentenceDelimiterRegex.exec(text)) !== null) {
+    const i = match.index;
+    const token = match[0];
+    if (token === "\n" || token === "\r") {
+      let end = i + token.length;
       while (end < text.length && (text[end] === "\n" || text[end] === "\r")) end++;
       return i > 0 ? i : end;
     }
-    if (!".!?؟۔;؛".includes(char)) continue;
-    if (char === "." && /\d/.test(text[i - 1] ?? "") && /\d/.test(text[i + 1] ?? "")) continue;
-    if (char === "." && /(?:\b(?:mr|mrs|ms|dr|prof|sr|jr|e\.g|i\.e|vs))$/i.test(text.slice(0, i + 1)))
+    const endOfPunctuation = i + token.length;
+    if (token.includes(".") && /(?:\b(?:mr|mrs|ms|dr|prof|sr|jr|e\.g|i\.e|vs))$/i.test(text.slice(0, endOfPunctuation)))
       continue;
 
-    let end = i + 1;
+    let end = endOfPunctuation;
     while (end < text.length && /["'”’»)\]}]/u.test(text[end]!)) end++;
     if (end < text.length && !/\s/u.test(text[end]!)) continue;
     if (end === text.length && !final && end === text.length) return end;

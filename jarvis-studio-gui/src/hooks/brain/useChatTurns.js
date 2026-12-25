@@ -257,10 +257,13 @@ export function useChatTurns({
             try {
               await stream.finish(spoken);
             } catch (error) {
+              const audioWasDispatched = typeof stream.hasDispatched === "function"
+                ? stream.hasDispatched()
+                : true; // unknown stream state is treated conservatively as potentially audible
               await stream.cancel();
               if (stop.signal.aborted) return;
-              if (voice) throw error; // do not replay a partly spoken voice answer
-              // Existing speak owns consent-aware local fallback.
+              if (voice || audioWasDispatched) throw error; // never replay partly dispatched audio
+              // Existing speak owns consent-aware fallback, but only before any audio dispatch.
               return webSpeechTTS.speak(spoken, speechOptions);
             }
           })();

@@ -42,10 +42,6 @@ export interface TtsStatus {
   status: string;
 }
 
-function androidTauri(): boolean {
-  return inTauri() && typeof navigator !== "undefined" && /Android/i.test(navigator.userAgent);
-}
-
 function synth(): SpeechSynthesis | null {
   return typeof window !== "undefined" && "speechSynthesis" in window
     ? window.speechSynthesis
@@ -452,7 +448,7 @@ async function speakWithEdge(clean: string, options: SpeechOptions, mine: number
 async function beginEdgeSpeechStream(
   options: SpeechOptions,
   parentSignal?: AbortSignal,
-): Promise<SpeechTextStream | null> {
+): Promise<(SpeechTextStream & { hasDispatched(): boolean }) | null> {
   if (!inTauri() || options.engine !== "edge") return null;
 
   const mine = ++generation;
@@ -465,7 +461,8 @@ async function beginEdgeSpeechStream(
   }
   if (mine !== generation || parentSignal?.aborted) return null;
 
-  const language = "fa" as const;
+  const language: AppLanguage = options.language === "en" ? "en" : "fa";
+  const voice = options.voice ?? (language === "en" ? "en-US-EmmaMultilingualNeural" : "fa-IR-DilaraNeural");
   const controller = new AbortController();
   const abortParent = () => controller.abort();
   parentSignal?.addEventListener("abort", abortParent, { once: true });
@@ -488,6 +485,7 @@ async function beginEdgeSpeechStream(
   let finished = false;
   let cancelled = false;
   let streamError: unknown;
+  let dispatched = false;
   let writes: Promise<void> = Promise.resolve();
   let nativeCancel: Promise<void> | null = null;
   // Stream only at real sentence boundaries; never invent a word-count cutoff.
@@ -525,7 +523,7 @@ async function beginEdgeSpeechStream(
         action: "cancel",
         text: "",
         language,
-        voice: options.voice ?? "",
+        voice,
       });
       checkedResponse(response, "Edge TTS stream could not be stopped.");
     }).then(
@@ -548,6 +546,9 @@ async function beginEdgeSpeechStream(
   };
   const enqueue = (text: string) => {
     if (!text || cancelled || finished) return;
+    // Conservatively record dispatch before the asynchronous native IPC settles: a
+    // rejected invocation does not prove that the native queue did not accept it.
+    dispatched = true;
     writes = writes
       .then(async () => {
         if (streamError) throw streamError;
@@ -559,7 +560,7 @@ async function beginEdgeSpeechStream(
             action,
             text: normalizeForTts(text),
             language,
-            voice: "fa-IR-DilaraNeural",
+            voice,
           }),
         );
         checkedResponse(response, "Edge TTS stream rejected a sentence.");
@@ -574,6 +575,7 @@ async function beginEdgeSpeechStream(
     if (finished && !started) return;
     finished = true;
     cancelled = true;
+    buffer.reset();
     controller.abort();
     await writes;
     if (started) await stopNative();
@@ -653,7 +655,7 @@ async function beginEdgeSpeechStream(
           action: "finish",
           text: "",
           language,
-          voice: options.voice ?? "",
+          voice,
         }),
       );
       checkedResponse(response, "Edge TTS stream could not be finished.");
@@ -671,6 +673,7 @@ async function beginEdgeSpeechStream(
       cleanup();
     },
     cancel: cancelStream,
+    hasDispatched: () => dispatched,
   };
 }
 
@@ -698,9 +701,6 @@ export async function speakNativeLocal(text: string, language: AppLanguage = "fa
 
 export const webSpeechTTS: TextToSpeech = {
   beginStream(options: SpeechOptions, signal?: AbortSignal): Promise<SpeechTextStream | null> {
-    // Android's one-shot native queue must inspect the full response before deciding
-    // script engines; streaming early Latin/Persian prefixes can lock into one Edge voice.
-    if (androidTauri()) return Promise.resolve(null);
     return beginEdgeSpeechStream(options, signal);
   },
 
