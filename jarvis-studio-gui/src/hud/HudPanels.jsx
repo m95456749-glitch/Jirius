@@ -1592,14 +1592,6 @@ export function ChatOverlay({
         </div>
       }
     >
-      <div
-        className={`cv-live-float${liveTranscriptInterim && liveTranscript.trim() ? " is-visible" : ""}`}
-        aria-hidden={!liveTranscriptInterim || !liveTranscript.trim()}
-        aria-live="polite"
-      >
-        <span className="cv-live-float__pulse" aria-hidden="true" />
-        <span>{liveTranscript}</span>
-      </div>
       <div className="cv" aria-live="polite">
         {messages.map((m, i) => (
           <ChatMessage
@@ -1619,6 +1611,14 @@ export function ChatOverlay({
             }
           />
         ))}
+        {liveTranscript.trim() && !messages.some((m) => m.role === "user" && m.text?.trim() === liveTranscript.trim()) && (
+          <div className="cv-msg cv-msg--user cv-msg--start" aria-live="polite">
+            <span className="sp-sr">{t("You:")}</span>
+            <div className={`cv-bubble${liveTranscriptInterim ? " cv-bubble--interim" : ""}`} dir="auto">
+              {liveTranscript}
+            </div>
+          </div>
+        )}
         {/* Until you've said something — the launch greeting alone used to hide these. */}
         {!messages.some((m) => m.role === "user") && (
           <div className="cv-empty">

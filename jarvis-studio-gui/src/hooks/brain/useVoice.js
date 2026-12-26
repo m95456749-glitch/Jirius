@@ -33,6 +33,8 @@ import { watchNativeBarge } from "../../brain/platform/nativeBarge";
 // a ceiling a forgotten second tap leaves listeningRef true, and isBusy() reads it,
 // so "Hey Nex" goes quietly dead for the rest of the session.
 const MAX_LISTEN_MS = 30_000;
+const FOLLOW_UP_IDLE_MS = 5_000;
+const FOLLOW_UP_BOUNDARY_GRACE_MS = 200;
 // Listening for the rest of a chain (see sendHeard): the speaker stopped mid-sentence, so
 // the rest comes at once or not at all. The wake capture's own no-speech limit, not
 // tap-to-talk's 8 s, which a false "…then." would sit through before being sent.
@@ -116,6 +118,8 @@ export function useVoice({
   const listenGenerationRef = useRef(0);
   // Hard ceiling on one push-to-talk recording (see startListen).
   const listenTimerRef = useRef(undefined);
+  const followUpIdleTimerRef = useRef(undefined);
+  const followUpSpeechSeenRef = useRef(false);
   const finishListenRef = useRef(null);
   // The first part of a chain the speaker paused in, while the mic records the rest.
   const chainRef = useRef(null);
@@ -131,7 +135,7 @@ export function useVoice({
   // callers leave it off and call finishListen on release. `chain`: the first part of a
   // chain cut by a pause; finishListen sends it with what this recording hears.
   const startListen = useCallback(
-    async ({ autoSend, chain, nativeWake = false } = {}) => {
+    async ({ autoSend, chain, nativeWake = false, followUp = false } = {}) => {
       if (busyRef.current || listeningRef.current || listenStartingRef.current) return false;
       if (!secretsReady) {
         pushWarning("کلیدهای امن هنوز در حال بارگذاری هستند؛ چند لحظه صبر کنید.");
@@ -141,6 +145,10 @@ export function useVoice({
       // normal tap/wake/cloud paths remain unchanged, and local failures never upload audio.
       const localConversation = import.meta.env.VITE_VOSK_OFFLINE === "1" && continuousRef.current;
       const generation = ++listenGenerationRef.current;
+      if (followUp) {
+        clearTimeout(followUpIdleTimerRef.current);
+        followUpSpeechSeenRef.current = false;
+      }
       listenStartingRef.current = true;
       try {
         // Wake and the device-proven live-call control use identical provider,
@@ -161,6 +169,11 @@ export function useVoice({
         micRef.current?.cancel();
         micRef.current = provider === "android"
           ? new NativeMicRecorder(stored.language, (partial) => {
+              if (partial) {
+                followUpSpeechSeenRef.current = true;
+                clearTimeout(followUpIdleTimerRef.current);
+                followUpIdleTimerRef.current = undefined;
+              }
               setLiveTranscript(partial);
               setLiveTranscriptInterim(Boolean(partial));
             })
@@ -211,6 +224,42 @@ export function useVoice({
             ? { auto: true, end: { heard: false, silenceMs: MAX_LISTEN_MS } }
             : undefined);
         }, MAX_LISTEN_MS);
+        if (followUp && continuousRef.current && !followUpSpeechSeenRef.current) {
+          const disarmIfStillSilent = () => {
+            if (generation !== listenGenerationRef.current || !continuousRef.current || !listeningRef.current) return;
+            // Native ASR supplies partials; WebView VAD tracks this flag internally.
+            // The short boundary grace lets an onset already reaching either path win.
+            const heard = followUpSpeechSeenRef.current || Boolean(micRef.current?.heardSpeech);
+            if (heard) {
+              followUpIdleTimerRef.current = undefined;
+              return;
+            }
+            followUpIdleTimerRef.current = setTimeout(async () => {
+              if (generation !== listenGenerationRef.current || !continuousRef.current || !listeningRef.current) return;
+              const speechArrived = followUpSpeechSeenRef.current || Boolean(micRef.current?.heardSpeech);
+              if (speechArrived) {
+                followUpIdleTimerRef.current = undefined;
+                return;
+              }
+              // Invalidate this capture before closing hardware so a queued result at
+              // the timeout boundary cannot dispatch a stale/duplicate user turn.
+              listenGenerationRef.current++;
+              continuousRef.current = false;
+              setContinuousVoice(false);
+              listeningRef.current = false;
+              clearTimeout(listenTimerRef.current);
+              setLiveTranscript("");
+              setLiveTranscriptInterim(false);
+              setStatus("idle");
+              try {
+                if (micRef.current instanceof NativeMicRecorder) micRef.current.cancel();
+                else await micRef.current?.stop();
+              } catch { /* close is best-effort; release the lease below regardless */ }
+              await setVoiceCaptureLease(false).catch(() => {});
+            }, FOLLOW_UP_BOUNDARY_GRACE_MS);
+          };
+          followUpIdleTimerRef.current = setTimeout(disarmIfStillSilent, FOLLOW_UP_IDLE_MS);
+        }
         return true;
       } catch (e) {
         if (generation !== listenGenerationRef.current) return false;
@@ -247,6 +296,8 @@ export function useVoice({
     setLiveTranscript("");
     listenGenerationRef.current++;
     clearTimeout(listenTimerRef.current);
+    clearTimeout(followUpIdleTimerRef.current);
+    followUpIdleTimerRef.current = undefined;
     const wasListening = listeningRef.current;
     listeningRef.current = false;
     chainRef.current = null; // cancelled: the first part goes too
@@ -314,7 +365,7 @@ export function useVoice({
   // WebView-callable continuation entry point. Reuses the same permission, lease,
   // recognizer and six-second endpointing path as the initial live-call turn.
   const startFollowUpListening = useCallback(
-    () => startListen({ autoSend: true }),
+    () => startListen({ autoSend: true, followUp: true }),
     [startListen],
   );
 
@@ -325,6 +376,9 @@ export function useVoice({
       if (!providedBlob && (!listeningRef.current || !micRef.current)) return;
       if (providedBlob && !continuousRef.current) return;
       const generation = listenGenerationRef.current;
+      clearTimeout(followUpIdleTimerRef.current);
+      followUpIdleTimerRef.current = undefined;
+      if (liveTranscript.trim()) followUpSpeechSeenRef.current = true;
       const heardAt = Date.now();
       const chain = chainRef.current;
       chainRef.current = null;
@@ -487,12 +541,10 @@ export function useVoice({
           return;
         }
       }
-      // sendMessage resolves after TTS. Keep the STT microphone closed during playback,
-      // then allow the requested 150 ms acoustic tail before reopening for follow-up.
-      // A chain may already have started a new recording; do not open another one.
-      // Android needs a short HAL settle after TTS releases the capture lease; browser
-      // preview has no shared native AudioRecord and should not delay its follow-up turn.
-      if (inTauri() && !listeningRef.current) await new Promise(resolve => setTimeout(resolve, 150));
+      // sendMessage resolves only after native playback reports completion and its PCM
+      // queue has drained. The capture lease/stop acknowledgement are the handoff barriers;
+      // a fixed post-completion timer only delays the user's first word. A chain may
+      // already have started a new recording, so do not open another one here.
       if (!listeningRef.current && continuousRef.current && !(await startFollowUpListening())) {
         continuousRef.current = false;
         setContinuousVoice(false);
@@ -511,6 +563,7 @@ export function useVoice({
       pushWarning,
       listeningRef,
       setStatus,
+      liveTranscript,
     ],
   );
 
@@ -708,6 +761,8 @@ export function useVoice({
       if (voiceTurnRef.current) turnAbortController?.abort();
       generationRef.current = Math.max(generationRef.current, generationAtSetup) + 1;
       clearTimeout(listenTimerRef.current);
+      clearTimeout(followUpIdleTimerRef.current);
+      followUpIdleTimerRef.current = undefined;
       if (listeningRef.current || listenStartingRef.current) {
         listeningRef.current = false;
         micRef.current?.cancel?.();
@@ -791,13 +846,23 @@ export function useVoice({
       await register("nex:stt_interim", payload => {
         if (disposed) return;
         const interim = typeof payload?.interimText === "string" ? payload.interimText : "";
+        if (interim) {
+          followUpSpeechSeenRef.current = true;
+          clearTimeout(followUpIdleTimerRef.current);
+          followUpIdleTimerRef.current = undefined;
+        }
         setLiveTranscript(interim);
         setLiveTranscriptInterim(Boolean(interim));
       });
       await register("nex:stt_final", payload => {
         if (disposed) return;
         const finalText = typeof payload?.finalText === "string" ? payload.finalText : "";
-        if (finalText) setLiveTranscript(finalText);
+        if (finalText) {
+          followUpSpeechSeenRef.current = true;
+          clearTimeout(followUpIdleTimerRef.current);
+          followUpIdleTimerRef.current = undefined;
+          setLiveTranscript(finalText);
+        }
         setLiveTranscriptInterim(false);
         if (continuousRef.current) setStatus("thinking");
       });
@@ -978,12 +1043,10 @@ export function useVoice({
           }
         }
         // sendHeard can already open a recorder for a cut-off joiner. Otherwise hold
-        // the conversation lease through reply playback, then re-open STT after its
-        // completion and 150 ms acoustic settle. Do not return to wake-word mode here.
+        // the conversation lease through reply playback, then reopen STT immediately
+        // after the awaited native completion barrier. Do not return to wake-word mode here.
         if (foreground && continuousRef.current && generation === listenGenerationRef.current && !listeningRef.current) {
-          await new Promise(resolve => setTimeout(resolve, 150));
-          if (continuousRef.current && generation === listenGenerationRef.current &&
-              !(await wakeHandlersRef.current?.startFollowUpListening?.())) {
+          if (!(await wakeHandlersRef.current?.startFollowUpListening?.())) {
             continuousRef.current = false;
             setContinuousVoice(false);
             await setVoiceCaptureLease(false);

@@ -51,6 +51,8 @@ vi.mock("../../brain/platform/stt", async (actual) => ({
   transcribe: vi.fn(async () => heard),
   MicRecorder: class {
     async start(options) {
+      this.heardSpeech = false;
+      mic.recorder = this;
       mic.onInterrupted = options?.onInterrupted;
       mic.preview = options?.onPreview;
       mic.starts += 1;
@@ -101,7 +103,7 @@ beforeEach(async () => {
   vi.mocked(setVoiceCaptureLease).mockReset().mockResolvedValue(undefined);
   vi.stubGlobal("window", new EventTarget());
   vi.stubGlobal("document", new EventTarget()); // never "visible": no assistant polling
-  Object.assign(mic, { done: null, noSpeechMs: undefined, starts: 0, stops: 0, native: false, cancelled: false, onInterrupted: null });
+  Object.assign(mic, { done: null, noSpeechMs: undefined, starts: 0, stops: 0, native: false, cancelled: false, recorder: null, onInterrupted: null });
   heard = "";
   barge = null;
   sent = [];
@@ -131,6 +133,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
   await act(async () => renderer?.unmount());
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
   vi.mocked(transcribe).mockClear();
@@ -722,4 +725,34 @@ it("dispatches a native transcript and reopens follow-up capture after the reply
   expect(mic.starts).toBe(1);
   expect(voice.continuousVoice).toBe(true);
   expect(setVoiceCaptureLease).toHaveBeenLastCalledWith(true);
+});
+
+it("disarms a silent follow-up after five seconds and releases mic ownership", async () => {
+  vi.useFakeTimers();
+  await act(async () => { await voice.startContinuousVoice(); });
+  heard = "hello";
+  await speakerStops({ heard: true, silenceMs: 4500 });
+  expect(mic.starts).toBe(2); // first turn, then exactly one follow-up recorder
+  expect(voice.continuousVoice).toBe(true);
+
+  await act(async () => { await vi.advanceTimersByTimeAsync(5200); });
+  expect(mic.stops).toBeGreaterThanOrEqual(2);
+  expect(voice.continuousVoice).toBe(false);
+  expect(props.listeningRef.current).toBe(false);
+  expect(setVoiceCaptureLease).toHaveBeenLastCalledWith(false);
+});
+
+it("does not disarm when speech reaches the five-second boundary", async () => {
+  vi.useFakeTimers();
+  await act(async () => { await voice.startContinuousVoice(); });
+  heard = "hello";
+  await speakerStops({ heard: true, silenceMs: 4500 });
+  expect(mic.recorder).toBeTruthy();
+
+  mic.recorder.heardSpeech = true;
+  await act(async () => { await vi.advanceTimersByTimeAsync(5200); });
+  expect(voice.continuousVoice).toBe(true);
+  expect(props.listeningRef.current).toBe(true);
+  expect(setVoiceCaptureLease).toHaveBeenLastCalledWith(true);
+  await act(async () => { voice.stopContinuousVoice(); await Promise.resolve(); });
 });
