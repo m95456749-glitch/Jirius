@@ -163,6 +163,28 @@ describe("native speech command ordering", () => {
     expect(finished).toBe(true);
   });
 
+  it.each([
+    ["fa", "راستش، پاسخ همین‌جاست.", "راستش، پاسخ همین‌جاست."],
+    ["en", "Honestly, the answer starts here.", "Honestly، the answer starts here."],
+  ] as const)("keeps the first spoken words intact for the %s Edge stream", async (language, firstSentence, expected) => {
+    native.invoke.mockResolvedValue({ ok: true, speaking: false });
+    const stream = await webSpeechTTS.beginStream({ engine: "edge", language, liveDeltas: true });
+    native.invoke.mockClear();
+    const split = Math.max(1, firstSentence.indexOf(" ") + 1);
+    stream!.push(firstSentence.slice(0, split));
+    await flush();
+    expect(native.invoke).not.toHaveBeenCalled(); // no player start on an incomplete phrase
+    stream!.push(firstSentence.slice(split));
+    await flush();
+    expect(native.invoke).toHaveBeenCalledWith(
+      "plugin:phone|edge_speech_stream",
+      expect.objectContaining({ action: "start", text: expected }),
+    );
+    const done = stream!.finish(firstSentence);
+    await vi.runAllTimersAsync();
+    await done;
+  });
+
   it("does not flush a word-count fragment before actual sentence punctuation", async () => {
     native.invoke.mockResolvedValue({ ok: true, speaking: false });
     const stream = await webSpeechTTS.beginStream({
