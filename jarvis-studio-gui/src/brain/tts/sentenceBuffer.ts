@@ -1,6 +1,7 @@
 /**
  * Incremental sentence boundaries for streamed speech. Only punctuation actually present
- * in assistant prose can end a chunk; no fixed word-count flush adds an artificial pause.
+ * in assistant prose can end a chunk. The first response has a whitespace-only
+ * six-word readiness split to start TTS earlier; it never treats commas as boundaries.
  * Unbalanced Markdown is held until its closing marker arrives.
  */
 
@@ -8,6 +9,7 @@ import { prepareTtsText } from "../formatting";
 
 export class SpeechSentenceBuffer {
   private pending = "";
+  private emittedFirstChunk = false;
 
   constructor(private readonly language: "fa" | "en") {}
 
@@ -22,6 +24,7 @@ export class SpeechSentenceBuffer {
 
   reset(): void {
     this.pending = "";
+    this.emittedFirstChunk = false;
   }
 
   private drain(final: boolean): string[] {
@@ -30,6 +33,13 @@ export class SpeechSentenceBuffer {
       let end = nextBoundary(this.pending, final);
       while (end >= 0 && hasUnclosedMarkdown(this.pending.slice(0, end))) {
         end = nextBoundary(this.pending, final, end);
+      }
+      if (end < 0 && !final && !this.emittedFirstChunk && !hasUnclosedMarkdown(this.pending)) {
+        // Start preparing the first response audio once a useful opening fragment
+        // exists; whitespace only, never a comma. Keep the entire buffer for all
+        // later chunks so normal sentence boundaries and existing punctuation policy
+        // are unchanged.
+        end = firstUsefulFragmentBoundary(this.pending);
       }
       if (end < 0) {
         // Long streamed clauses without sentence punctuation must not monopolize
@@ -42,7 +52,10 @@ export class SpeechSentenceBuffer {
       }
       const raw = this.pending.slice(0, end);
       const clean = prepareTtsText(raw, this.language);
-      if (clean) chunks.push(clean);
+      if (clean) {
+        chunks.push(clean);
+        this.emittedFirstChunk = true;
+      }
       this.pending = this.pending.slice(end).replace(/^[\s]+/u, "");
     }
     if (final && this.pending) {
@@ -52,6 +65,21 @@ export class SpeechSentenceBuffer {
     }
     return chunks;
   }
+}
+
+const FIRST_FRAGMENT_WORDS = 6;
+
+/** First-audio optimization: split only at a whitespace boundary after six words. */
+function firstUsefulFragmentBoundary(text: string): number {
+  const words = [...text.matchAll(/\S+/gu)];
+  if (words.length <= FIRST_FRAGMENT_WORDS) return -1;
+  for (let wordIndex = FIRST_FRAGMENT_WORDS - 1; wordIndex < Math.min(words.length - 1, 8); wordIndex++) {
+    const boundary = words[wordIndex];
+    const end = (boundary?.index ?? -1) + (boundary?.[0].length ?? 0);
+    if (end > 0 && end < text.length && /\s/u.test(text[end]!) && !/[,،]$/u.test(boundary?.[0] ?? ""))
+      return end;
+  }
+  return -1;
 }
 
 const LONG_UNPUNCTUATED_LIMIT = 160;

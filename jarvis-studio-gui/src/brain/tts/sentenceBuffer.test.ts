@@ -2,11 +2,12 @@ import { describe, it, expect } from "vitest";
 import { SpeechSentenceBuffer } from "./sentenceBuffer";
 
 describe("speech sentence buffer", () => {
-  it("waits for real punctuation instead of cutting a sentence at a word-count threshold", () => {
+  it("releases the first useful fragment at six words, never on a comma, then uses sentence boundaries", () => {
     const buffer = new SpeechSentenceBuffer("en");
-    expect(buffer.push("one two three four five six seven eight nine ")).toEqual([]);
-    expect(buffer.push("continues. ")).toEqual(["one two three four five six seven eight nine continues."]);
-    expect(buffer.finish()).toEqual([]);
+    expect(buffer.push("one two three four five ")).toEqual([]);
+    expect(buffer.push("six, seven eight ")).toEqual(["one two three four five six، seven"]);
+    expect(buffer.push("continues. Next reply starts here with seven words ")).toEqual(["eight continues."]);
+    expect(buffer.finish()).toEqual(["Next reply starts here with seven words"]);
   });
   it("releases a sentence as soon as its real boundary arrives", () => {
     const buffer = new SpeechSentenceBuffer("fa");

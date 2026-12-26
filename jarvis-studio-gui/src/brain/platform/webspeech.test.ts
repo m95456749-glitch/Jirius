@@ -185,7 +185,7 @@ describe("native speech command ordering", () => {
     await done;
   });
 
-  it("does not flush a word-count fragment before actual sentence punctuation", async () => {
+  it("streams the first useful fragment early and preserves the rest in order", async () => {
     native.invoke.mockResolvedValue({ ok: true, speaking: false });
     const stream = await webSpeechTTS.beginStream({
       engine: "edge",
@@ -195,15 +195,15 @@ describe("native speech command ordering", () => {
     native.invoke.mockClear();
     stream!.push("one two three four five six seven eight nine ");
     await flush();
-    expect(native.invoke).not.toHaveBeenCalled();
+    expect(native.invoke).toHaveBeenCalledWith(
+      "plugin:phone|edge_speech_stream",
+      expect.objectContaining({ action: "start", text: "one two three four five six" }),
+    );
     stream!.push("continues. ");
     await flush();
     expect(native.invoke).toHaveBeenCalledWith(
       "plugin:phone|edge_speech_stream",
-      expect.objectContaining({
-        action: "start",
-        text: "one two three four five six seven eight nine continues.",
-      }),
+      expect.objectContaining({ action: "append", text: "seven eight nine continues." }),
     );
     const done = stream!.finish("one two three four five six seven eight nine continues.");
     await vi.runAllTimersAsync();
