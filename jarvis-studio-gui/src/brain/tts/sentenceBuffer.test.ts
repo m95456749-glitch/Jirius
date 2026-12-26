@@ -2,16 +2,24 @@ import { describe, it, expect } from "vitest";
 import { SpeechSentenceBuffer } from "./sentenceBuffer";
 
 describe("speech sentence buffer", () => {
-  it("releases the first ten complete words without waiting for end punctuation in live mode", () => {
-    const buffer = new SpeechSentenceBuffer("en", 10);
+  it("waits for real punctuation instead of cutting a sentence at a word-count threshold", () => {
+    const buffer = new SpeechSentenceBuffer("en");
     expect(buffer.push("one two three four five six seven eight nine ")).toEqual([]);
-    expect(buffer.push("ten eleven ")).toEqual(["one two three four five six seven eight nine ten"]);
-    expect(buffer.finish()).toEqual(["eleven"]);
+    expect(buffer.push("continues. ")).toEqual(["one two three four five six seven eight nine continues."]);
+    expect(buffer.finish()).toEqual([]);
+  });
+  it("releases a sentence as soon as its real boundary arrives", () => {
+    const buffer = new SpeechSentenceBuffer("fa");
+    expect(buffer.push("سلام. ")).toEqual(["سلام."]);
+  });
+  it("preserves authentic commas without adding punctuation", () => {
+    const buffer = new SpeechSentenceBuffer("en");
+    expect(buffer.push("Thanks, how are you? ")).toEqual(["Thanks، how are you?"]);
   });
   it("merges short Persian and English comma clauses across deltas", () => {
     for (const [language, prefix, suffix, expected] of [
       ["fa", "مرسی،", " تو چه خبر؟", "مرسی، تو چه خبر؟"],
-      ["en", "Thanks,", " how are you?", "Thanks, how are you?"],
+      ["en", "Thanks,", " how are you?", "Thanks، how are you?"],
     ] as const) {
       const buffer = new SpeechSentenceBuffer(language);
       expect(buffer.push(prefix)).toEqual([]);
@@ -24,6 +32,24 @@ describe("speech sentence buffer", () => {
     expect(buffer.push("این یک مثال است، ")).toEqual([]);
     expect(buffer.push("خب، ")).toEqual([]);
     expect(buffer.finish()).toEqual(["این یک مثال است، خب،"]);
+  });
+
+  it("keeps comma clauses together until long unpunctuated prose needs a whitespace flush", () => {
+    const buffer = new SpeechSentenceBuffer("en");
+    const text = `${"word ".repeat(33)}tail`;
+    expect(text.length).toBeGreaterThan(160);
+    const chunks = buffer.push(text);
+    expect(chunks.length).toBe(1);
+    expect(chunks[0]).toMatch(/^word/);
+    expect(chunks[0]).not.toMatch(/,$/);
+    const rest = buffer.finish();
+    expect([...chunks, ...rest].join(" ").replace(/\\s+/g, " ").trim()).toBe(text.trim());
+  });
+
+  it("does not split short comma-only clauses", () => {
+    const buffer = new SpeechSentenceBuffer("en");
+    expect(buffer.push("One, two, three ")).toEqual([]);
+    expect(buffer.finish()).toEqual(["One، two، three"]);
   });
 
   it("holds unfinished prose and drains the last sentence", () => {

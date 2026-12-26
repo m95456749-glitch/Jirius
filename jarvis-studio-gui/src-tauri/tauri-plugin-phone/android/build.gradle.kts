@@ -58,6 +58,15 @@ android {
     }
 }
 
+tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
+    testLogging {
+        events("passed", "skipped", "failed", "standardOut", "standardError")
+        showStandardStreams = true
+        showStackTraces = true
+        exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+    }
+}
+
 dependencies {
     // Constrained Persian keyword decoding alongside openWakeWord, same PCM source.
     implementation("com.alphacephei:vosk-android:0.3.75@aar")

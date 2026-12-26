@@ -1011,6 +1011,32 @@ Denies the notification_action command without any pre-configured scope.
 <tr>
 <td>
 
+`phone:allow-companion`
+
+</td>
+<td>
+
+Enables the companion command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`phone:deny-companion`
+
+</td>
+<td>
+
+Denies the companion command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
 `phone:allow-observe`
 
 </td>

@@ -11,10 +11,18 @@ class NativeSpeechPolicyTest {
         catch (_: IllegalStateException) { rejected = true }
         assertTrue(rejected)
     }
-    @Test fun allowsNaturalConversationalPauses() {
-        assertEquals(1800L, NativeSpeechPolicy.COMPLETE_SILENCE_MS)
-        assertEquals(1500L, NativeSpeechPolicy.POSSIBLY_COMPLETE_SILENCE_MS)
-        assertEquals(3000L, NativeSpeechPolicy.MINIMUM_INPUT_MS)
+    @Test fun endpointingUsesTheCurrentWakeConversationBounds() {
+        assertEquals(5500L, NativeSpeechPolicy.COMPLETE_SILENCE_MS)
+        assertEquals(5500L, NativeSpeechPolicy.POSSIBLY_COMPLETE_SILENCE_MS)
+        assertEquals(7500L, NativeSpeechPolicy.MINIMUM_INPUT_MS)
+        assertEquals(9000L, NativeSpeechPolicy.POST_SPEECH_WATCHDOG_MS)
+        assertEquals(6000L, NativeSpeechPolicy.FOLLOW_UP_SILENCE_MS)
+        assertEquals(8000L, NativeSpeechPolicy.FOLLOW_UP_WATCHDOG_MS)
+        assertEquals(250L, NativeSpeechPolicy.RECOGNIZER_BUSY_RETRY_DELAY_MS)
+        assertTrue(NativeSpeechPolicy.shouldRetryRecognizerStart(NativeSpeechPolicy.ERROR_AUDIO, false))
+        assertTrue(NativeSpeechPolicy.shouldRetryRecognizerStart(NativeSpeechPolicy.ERROR_RECOGNIZER_BUSY, false))
+        assertTrue(!NativeSpeechPolicy.shouldRetryRecognizerStart(NativeSpeechPolicy.ERROR_AUDIO, true))
+        assertTrue(!NativeSpeechPolicy.shouldRetryRecognizerStart(7, false))
     }
     @Test fun persianUsesTheOfficialIranLocale() {
         assertEquals("fa-IR", NativeSpeechPolicy.locale("fa"))

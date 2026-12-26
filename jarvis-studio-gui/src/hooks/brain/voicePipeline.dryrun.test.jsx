@@ -6,13 +6,13 @@ import { act, create } from "react-test-renderer";
 import { afterEach, expect, it, vi } from "vitest";
 const io = vi.hoisted(() => ({ starts: 0, endpoint: null, wake: null, calls: [], speak: vi.fn(), beginStream: vi.fn(async () => null) }));
 vi.mock("../../brain/platform", () => ({ ensureMicrophonePermission: async () => ({ ok: true }), closeAssist: async () => false, pollAssist: async () => ({ pressed: false }) }));
-vi.mock("../../brain/platform/webspeech", () => ({ stopTtsForCapture: async () => true, webSpeechTTS: { speak: io.speak, beginStream: io.beginStream, stop: vi.fn() } }));
+vi.mock("../../brain/platform/webspeech", () => ({ stopTtsForCapture: async () => true, prewarmEdgeSpeech: vi.fn(), webSpeechTTS: { speak: io.speak, beginStream: io.beginStream, stop: vi.fn() } }));
 vi.mock("../../brain/platform/cloudAudioConsent", () => ({
   CLOUD_AUDIO_SETTINGS_CHANGED: "consent-changed", requireCloudAudioReady: async () => "groq", requireCloudAudioConsent: async () => {},
   withCloudAudioRequest: (signal, work) => work(signal || new AbortController().signal),
   withCloudAudioAuthorization: (_provider, signal, work) => work(signal || new AbortController().signal),
 }));
-vi.mock("../../brain/tools/httpClient", () => ({ singleAttemptFetch: async (url, init) => {
+vi.mock("../../brain/tools/httpClient", () => ({ inTauri: () => false, singleAttemptFetch: async (url, init) => {
   const body = new FormData();
   for (const [key, value] of init.body.entries()) body.append(key, value);
   io.calls.push({ url, init: { ...init, body } });
@@ -41,7 +41,20 @@ it("submits final Persian exactly once and never reopens the microphone before r
   const played = [];
   io.speak.mockImplementation(() => new Promise(resolve => played.push(resolve)));
   const displayed = [];
-  const ask = vi.fn(async text => { expect(text).toBe("سلام نکس، یک پاسخ کوتاه بده"); return "سلام، در خدمتم."; });
+  const longPersianReply = [
+    "پاراگراف اول: چرخهٔ گفتار باید کامل بماند و جمله‌های فارسی را درست پخش کند.",
+    "پاراگراف دوم: یک مکث طبیعی نباید باعث ارسال زودهنگام متن ناقص شود.",
+    "پاراگراف سوم: قطعات صوتی تا پایان تولید و پخش در صف باقی می‌مانند.",
+    "پاراگراف چهارم: هنگام تأخیر شبکه میکروفون نباید زودتر از موعد فعال شود.",
+    "پاراگراف پنجم: پس از پایان واقعی پاسخ، میکروفون برای نوبت بعدی بازمی‌گردد.",
+  ].join("\n\n");
+  let releaseAnswer;
+  const delayedAnswer = new Promise(resolve => { releaseAnswer = resolve; });
+  const ask = vi.fn(async text => {
+    expect(text).toBe("سلام نکس، یک پاسخ کوتاه بده");
+    await delayedAnswer;
+    return longPersianReply;
+  });
   const shared = {
     brainRef: ref({ ask }), busyRef: ref(false), listeningRef: ref(false), listenStartingRef: ref(false), voiceMarksRef: ref(null),
     turnAbortRef: ref(null), storedRef: ref({ groqKey: "synthetic-key", tts: "edge", language: "fa" }),
@@ -68,9 +81,14 @@ it("submits final Persian exactly once and never reopens the microphone before r
   expect(form.get("file").type).toBe("audio/wav");
   expect(ask).toHaveBeenCalledTimes(1);
   expect(ask.mock.calls[0][4]).toMatchObject({ spoken: true });
-  expect(displayed).toEqual(["سلام نکس، یک پاسخ کوتاه بده", "سلام، در خدمتم."]);
-  expect(io.starts).toBe(1); // playback is still pending
+  expect(displayed).toEqual(["سلام نکس، یک پاسخ کوتاه بده"]);
+  expect(io.speak).not.toHaveBeenCalled(); // delayed model response has not completed
+  expect(io.starts).toBe(1);
   expect(shared.listeningRef.current).toBe(false);
+  await act(async () => { releaseAnswer(); await new Promise(resolve => setImmediate(resolve)); });
+  expect(displayed).toEqual(["سلام نکس، یک پاسخ کوتاه بده", longPersianReply]);
+  expect(io.speak).toHaveBeenCalledWith(longPersianReply, expect.anything());
+  expect(io.starts).toBe(1); // five-paragraph playback is still pending
   await act(async () => { played.shift()(); await new Promise(resolve => setImmediate(resolve)); });
   expect(io.starts).toBe(2);
   expect(shared.listeningRef.current).toBe(true);

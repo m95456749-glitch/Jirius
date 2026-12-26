@@ -11,6 +11,14 @@ import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
+import app.tauri.plugin.JSObject
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.cancel
 
 /**
  * Foreground service that owns the "Hey Nex" listener. Its whole reason to exist:
@@ -53,8 +61,9 @@ class WakeWordService : Service() {
         private const val WAKE_CHANNEL_ID = "nex_wake_entry_v1"
         private const val LIFECYCLE_PREFS = "nex_wake_lifecycle_v1"
         private const val ENABLED = "enabled"
+        private const val EDGE_TTS_CONSENT = "edgeTtsConsent"
+        private const val EDGE_TTS_CONSENT_VERSION = "edge-tts-transcript-v1"
         const val ACTION_STOP = "com.jarvis.phone.WAKEWORD_STOP"
-
         /** Set by PhonePlugin BEFORE calling [launch] — a companion (not instance)
          *  property so it can be set before the service exists at all:
          *  startForegroundService() returns immediately, while onCreate()/
@@ -86,6 +95,9 @@ class WakeWordService : Service() {
         private fun stopByUser() {
             stoppedByUser = true
             clearPendingWake()
+            instance?.releaseListeningPower()
+            instance?.releaseDetectionPower()
+            instance?.releaseNativeSpeechPower()
         }
 
         /** A detection not yet handed to the WebView, including during a cold UI resume. */
@@ -120,15 +132,40 @@ class WakeWordService : Service() {
             }
         }
         val nativeHandoff: Boolean get() = instance?.handoffPending == true
-        fun consumeHandoff() { instance?.handoffPending = false; clearPendingWake() }
+        fun consumeHandoff() {
+            instance?.let {
+                it.handoffPending = false
+                clearPendingWake()
+                it.releaseNativeSpeechPower()
+            } ?: clearPendingWake()
+        }
 
-        fun pauseForSpeech() {
-            instance?.let { it.speechActive = true; it.pauseForSpeechInternal() }
+        /** Called only after STT has terminated (or failed before starting), never when
+         * the recognizer is merely being handed the microphone. */
+        fun nativeSpeechFinished() {
+            consumeHandoff()
+            instance?.armConversationRecoveryWatchdog()
+        }
+
+        /** The native recognizer confirmed mic-open; the direct wake path needs no JS ack. */
+        fun nativeSpeechStarted() { instance?.releaseNativeSpeechPower() }
+
+        fun pauseForSpeech(afterAudioRecordReleased: () -> Unit = {}) {
+            val service = instance
+            if (service == null) {
+                afterAudioRecordReleased()
+                return
+            }
+            service.speechActive = true
+            service.pauseForSpeechInternal(afterAudioRecordReleased)
         }
 
         /** Resume only an existing service; user-disabled wake word is never restarted here. */
         fun resumeAfterSpeech() {
-            instance?.let { it.speechActive = false; it.resumeAfterSpeechInternal() }
+            instance?.let { service ->
+                service.speechActive = false
+                service.scheduleSpeechRearm()
+            }
         }
 
         /** The reason the LAST start attempt failed, if any — read after the service
@@ -222,15 +259,87 @@ class WakeWordService : Service() {
         catch (_: RuntimeException) { }
     }
 
+    // CPU lease while the user-enabled AudioRecord listener is genuinely active.
+    // Every stop, mic handoff, startup failure and service destruction releases it.
+    private val listeningWakeLock by lazy {
+        (getSystemService(Context.POWER_SERVICE) as android.os.PowerManager)
+            .newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "$packageName:wake-listening")
+            .apply { setReferenceCounted(false) }
+    }
+    private fun acquireListeningPower() {
+        try {
+            if (enabled(this) && !isStoppedByUser && !pausedForSpeech && !listeningWakeLock.isHeld)
+                listeningWakeLock.acquire()
+        } catch (error: RuntimeException) {
+            android.util.Log.w(TAG, "Wake listener CPU lease unavailable", error)
+        }
+    }
+    private fun releaseListeningPower() {
+        try { if (listeningWakeLock.isHeld) listeningWakeLock.release() }
+        catch (_: RuntimeException) { }
+    }
+
+    // Bounded (≤10 s, never renewed) CPU lease for the native wake→STT window only.
+    private val nativeSpeechWakeLock by lazy {
+        (getSystemService(Context.POWER_SERVICE) as android.os.PowerManager)
+            .newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "$packageName:wake-native-stt")
+            .apply { setReferenceCounted(false) }
+    }
+    private fun acquireNativeSpeechPower() {
+        try { if (!nativeSpeechWakeLock.isHeld) nativeSpeechWakeLock.acquire(10_000L) }
+        catch (error: RuntimeException) { android.util.Log.w(TAG, "Native STT CPU lease unavailable", error) }
+    }
+    private fun releaseNativeSpeechPower() {
+        try { if (nativeSpeechWakeLock.isHeld) nativeSpeechWakeLock.release() }
+        catch (_: RuntimeException) { }
+    }
+
     private var captureRevision = 0L
-    private var captureActive = false
-    private var speechActive = false
+    @Volatile private var captureActive = false
+    @Volatile private var speechActive = false
     private var handoffPending = false
     private var releasing: WakeWordManager? = null
+    private var conversationWatchdogGeneration = 0L
+    private var conversationWatchdog: Runnable? = null
+
+    /** STT completion starts an independent 10 s fallback; it does not depend on the
+     * handoffPending flag, which is deliberately cleared as soon as PhonePlugin consumes it. */
+    private fun armConversationRecoveryWatchdog() {
+        if (android.os.Looper.myLooper() != android.os.Looper.getMainLooper()) {
+            recycleHandler.post { armConversationRecoveryWatchdog() }
+            return
+        }
+        cancelConversationRecoveryWatchdog()
+        val generation = conversationWatchdogGeneration
+        val watchdog = Runnable {
+            if (generation != conversationWatchdogGeneration || instance !== this ||
+                (!captureActive && !MicrophoneOwnership.dormant())) return@Runnable
+            captureActive = false
+            handoffPending = false
+            captureRevision++
+            clearPendingWake()
+            releaseNativeSpeechPower()
+            // STT has finished before this watchdog is armed. Clear only conversation
+            // and a stale native-STT token; never steal another owner's wake lease.
+            MicrophoneOwnership.recoverConversation()
+            conversationWatchdog = null
+            resumeAfterSpeechInternal()
+        }
+        conversationWatchdog = watchdog
+        recycleHandler.postDelayed(watchdog, 10_000L)
+    }
+
+    private fun cancelConversationRecoveryWatchdog() {
+        conversationWatchdogGeneration++
+        conversationWatchdog?.let(recycleHandler::removeCallbacks)
+        conversationWatchdog = null
+    }
+
     private val captureLeaseTimeout = Runnable {
         // Expiry is crash recovery, not permission to steal an active ASR mic.
         if (handoffPending && !MicrophoneOwnership.busy() && !speechActive) {
             captureActive = false; handoffPending = false; clearPendingWake()
+            releaseNativeSpeechPower()
             MicrophoneOwnership.endConversation(); resumeAfterSpeechInternal()
         }
         // Once accepted, only an explicit conversation close releases DORMANT.
@@ -241,41 +350,141 @@ class WakeWordService : Service() {
         captureActive = active
         recycleHandler.removeCallbacks(captureLeaseTimeout)
         if (active) {
+            cancelConversationRecoveryWatchdog()
             pauseForSpeechInternal(released)
             recycleHandler.postDelayed(captureLeaseTimeout, 45_000L)
         } else {
+            cancelConversationRecoveryWatchdog()
             handoffPending = false
             clearPendingWake()
-            resumeAfterSpeechInternal()
+            releaseNativeSpeechPower()
+            // Do not bypass the HAL settle window: JS releases this lease after the
+            // native TTS completion callback, and can race the already scheduled re-arm.
+            scheduleSpeechRearm()
             released()
         }
     }
 
-    private var manager: WakeWordManager? = null
     @Volatile private var pausedForSpeech = false
     private val recycleHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private val rearmAudioWorker = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val audioLifecycleFence = AudioLifecycleFence()
+    private var rearmJob: Job? = null
+    @Volatile private var rearmGeneration = 0
+    @Volatile private var manager: WakeWordManager? = null
     private val recycleRunnable = Runnable { recycleEngine() }
     private val rearmRunnable = Runnable { resumeAfterSpeechInternal() }
+    private val rearmReadinessWatchdog = Runnable {
+        try {
+            if (instance === this && !pausedForSpeech && !isStoppedByUser && manager != null && manager?.isListening != true) {
+                throw java.util.concurrent.TimeoutException("AudioRecord did not reach RECORDSTATE_RECORDING")
+            }
+        } catch (failure: Throwable) {
+            reportRearmException(failure)
+        }
+    }
+    private fun watchManagerReadiness() {
+        recycleHandler.removeCallbacks(rearmReadinessWatchdog)
+        recycleHandler.postDelayed(rearmReadinessWatchdog, 10_000L)
+    }
+    private fun scheduleSpeechRearm() {
+        recycleHandler.removeCallbacks(rearmRunnable)
+        recycleHandler.removeCallbacks(rearmReadinessWatchdog)
+        rearmJob?.cancel()
+        val generation = ++rearmGeneration
+        rearmJob = rearmAudioWorker.launch {
+            delay(300L)
+            try {
+                if (generation != rearmGeneration || captureActive || speechActive || MicrophoneOwnership.dormant() ||
+                    !pausedForSpeech || isStoppedByUser || instance !== this@WakeWordService) return@launch
+                val old = manager
+                manager = null
+                if (old != null) {
+                    old.release()
+                    // Bounded observation only: the lease stays busy until AudioRecord's
+                    // reader-finally releases it, so the acquisition below cannot collide.
+                    old.awaitReleasedBounded(200L)
+                }
+                if (generation != rearmGeneration || isStoppedByUser || instance !== this@WakeWordService) return@launch
+                if (MicrophoneOwnership.busy()) {
+                    delay(100L)
+                    if (generation == rearmGeneration) recycleHandler.post { scheduleSpeechRearm() }
+                    return@launch
+                }
+                pausedForSpeech = false
+                acquireListeningPower()
+                val resumed = newManager(verifyStartupAudio = true)
+                manager = resumed
+                scheduleRecycle()
+                recycleHandler.post { if (generation == rearmGeneration) watchManagerReadiness() }
+                var started = false
+                if (!audioLifecycleFence.runIfOpen { started = resumed.start() }) return@launch
+                if (!started) throw IllegalStateException(resumed.lastError ?: "Wake manager did not start")
+                recycleHandler.post {
+                    if (manager === resumed && generation == rearmGeneration && instance === this@WakeWordService) lastError = null
+                }
+            } catch (failure: Throwable) {
+                recycleHandler.post { if (generation == rearmGeneration) reportRearmException(failure) }
+            }
+        }
+    }
+    private fun reportRearmException(
+        failure: Throwable,
+        exceptionName: String = failure.javaClass.simpleName,
+    ) {
+        if (android.os.Looper.myLooper() != android.os.Looper.getMainLooper()) {
+            recycleHandler.post { reportRearmException(failure, exceptionName) }
+            return
+        }
+        android.util.Log.e(TAG, "wake microphone re-arm failed", failure)
+        recycleHandler.removeCallbacks(rearmReadinessWatchdog)
+        val stale = manager
+        manager = null
+        releaseListeningPower()
+        try { stale?.release() } catch (cleanup: Throwable) {
+            android.util.Log.e(TAG, "failed to release stale wake manager", cleanup)
+        }
+        pausedForSpeech = false
+        if (instance === this && !isStoppedByUser) {
+            try { scheduleRecovery() } catch (scheduleFailure: Throwable) {
+                android.util.Log.e(TAG, "failed to schedule wake recovery", scheduleFailure)
+            }
+        }
+    }
     private var recoveryAttempt = 0
     private val recoveryRunnable = Runnable { recoverMicrophone() }
 
     /** Bounded recovery inside an already authorized microphone FGS, never a boot alarm. */
     private fun scheduleRecovery() {
         recycleHandler.removeCallbacks(recoveryRunnable)
-        if (pausedForSpeech || isStoppedByUser || !enabled(this) || instance !== this) return
-        if (recoveryAttempt >= 5) { releaseDetectionPower(); stopSelf(); return }
-        val delay = 1_000L shl recoveryAttempt++
+        if (pausedForSpeech || isStoppedByUser || !enabled(this) || instance !== this) {
+            releaseListeningPower()
+            return
+        }
+        releaseListeningPower()
+        // Keep recovering while the user-enabled listener remains authorized. Capped
+        // exponential backoff avoids hot retries without silently ending the loop.
+        val delay = (1_000L shl recoveryAttempt.coerceAtMost(5)).coerceAtMost(30_000L)
+        recoveryAttempt = (recoveryAttempt + 1).coerceAtMost(5)
         recycleHandler.postDelayed(recoveryRunnable, delay)
     }
 
     private fun recoverMicrophone() {
-        if (manager != null || pausedForSpeech || isStoppedByUser || !enabled(this)) return
+        val current = manager
+        if (current?.hasActiveJob == true || pausedForSpeech || isStoppedByUser || !enabled(this)) return
+        if (current != null) {
+            android.util.Log.w(TAG, "RECOVERY: replacing stale completed manager job")
+            current.release()
+            manager = null
+        }
+        acquireListeningPower()
         val candidate = newManager()
         if (candidate.start()) {
             manager = candidate
             lastError = null
             recoveryAttempt = 0
             scheduleRecycle()
+            watchManagerReadiness()
         } else {
             lastError = candidate.lastError
             candidate.release()
@@ -310,6 +519,8 @@ class WakeWordService : Service() {
     }
 
     private var acknowledgement: WakeAcknowledgement? = null
+    // Wake-word detection never starts a second recognizer from the Service. The live
+    // WebView routes the handoff through PhonePlugin.nativeSpeech after this mic is idle.
 
     override fun onCreate() {
         super.onCreate()
@@ -318,31 +529,65 @@ class WakeWordService : Service() {
         acknowledgement = WakeAcknowledgement(applicationContext, R.raw.janam)
     }
 
+    /** Start a consent-gated, text-free Edge websocket handshake while the user speaks. */
+    private fun prewarmEdgeTtsForWake() {
+        Thread({
+            val granted = try {
+                SecureSecretStore(applicationContext).get(EDGE_TTS_CONSENT) == EDGE_TTS_CONSENT_VERSION
+            } catch (error: Exception) {
+                android.util.Log.i(TAG, "EDGE_PREWARM_SKIPPED: consent unavailable (${error.javaClass.simpleName})")
+                false
+            }
+            if (!granted) {
+                android.util.Log.i(TAG, "EDGE_PREWARM_SKIPPED: consent not granted")
+                return@Thread
+            }
+            EdgeTtsWebSocket.prewarm("fa-IR-DilaraNeural") {
+                instance === this && !isStoppedByUser && try {
+                    SecureSecretStore(applicationContext).get(EDGE_TTS_CONSENT) == EDGE_TTS_CONSENT_VERSION
+                } catch (_: Exception) { false }
+            }
+        }, "nex-edge-prewarm").apply { isDaemon = true }.start()
+    }
+
     private var engineGeneration = 0
-    private fun newManager(): WakeWordManager {
+    private fun newManager(verifyStartupAudio: Boolean = false): WakeWordManager {
         val generation = ++engineGeneration
         return WakeWordManager(
             applicationContext,
-            onReady = {
-                if (instance === this && generation == engineGeneration && !pausedForSpeech && !isStoppedByUser) {
-                    lastError = null
-                    onStartResult?.also { callback -> onStartResult = null; callback(true, null) }
+            onReady = { _ ->
+                try {
+                    if (instance === this && generation == engineGeneration && !pausedForSpeech && !isStoppedByUser) {
+                        acquireListeningPower()
+                        recycleHandler.removeCallbacks(rearmReadinessWatchdog)
+                        lastError = null
+                        onStartResult?.also { callback -> onStartResult = null; callback(true, null) }
+                    }
+                } catch (failure: Throwable) {
+                    reportRearmException(failure)
                 }
             },
+            onAudioStage = { stage -> android.util.Log.d(TAG, "wake audio stage=$stage") },
             onFailure = { reason ->
                 if (instance === this && generation == engineGeneration && !pausedForSpeech) {
                     lastError = reason
-                    onStartResult?.also { callback -> onStartResult = null; callback(false, reason) }
-                    manager?.release()
-                    manager = null
-                    clearPendingWake() // discard an interrupted capture, never deliver it as a command
-                    releaseDetectionPower()
-                    // Explicit stop after denial/exhaustion: no alarm, sticky restart storm
-                    // or silent claim that another application's microphone can be taken.
-                    stopSelf()
+                    if (reason.startsWith("REARM_EX:")) {
+                        val exceptionType = reason.substringAfter(':').substringBefore(':')
+                        reportRearmException(IllegalStateException(reason), exceptionType)
+                    } else {
+                        onStartResult?.also { callback -> onStartResult = null; callback(false, reason) }
+                        releaseListeningPower()
+                        manager?.release()
+                        manager = null
+                        clearPendingWake() // discard an interrupted capture, never deliver it as a command
+                        releaseDetectionPower()
+                        // Permission loss / bounded retry exhaustion is terminal; don't spin.
+                        stopSelf()
+                    }
                 }
             },
             acknowledging = { acknowledgement?.playing == true },
+            verifyStartupAudio = verifyStartupAudio,
             onDetected = { _ ->
                 // Manager has already released AudioRecord. Latch DORMANT before any
                 // acknowledgement, UI callback, notification or TTS can race a restart.
@@ -351,15 +596,34 @@ class WakeWordService : Service() {
                 // pauseForSpeechInternal releases old event locks; acquire this wake's
                 // bounded CPU lease AFTER that pause so screen-off janam can run.
                 acquireDetectionPower()
-                val announce: (Boolean) -> Unit = {
+                // Keep the CPU up briefly across janam and direct native STT startup. The
+                // recognizer opens in PhonePlugin on the main looper without a JS round trip.
+                acquireNativeSpeechPower()
+                val announce: (Boolean) -> Unit = { janamPlayed ->
                     if (instance === this && captureActive && !isStoppedByUser) {
                         handoffPending = true
                         val seq = wakeSeq.incrementAndGet()
                         pendingWakeSeq.set(seq)
                         publishWakeEntry()
                         AssistInbox.surfaceForWake(applicationContext)
-                        onDetected?.invoke()
-                        releaseDetectionPower()
+                        // The completion callback can be delivered on vendor-specific threads.
+                        // Always enqueue the direct recognizer handoff on Android's main looper;
+                        // JS/Tauri events below are observers only and are never prerequisites.
+                        android.os.Handler(android.os.Looper.getMainLooper()).post {
+                            if (instance === this && captureActive && !isStoppedByUser) {
+                                // Defensive barrier even for watchdog/error completion: silence
+                                // and reset the MediaPlayer before SpeechRecognizer is created.
+                                acknowledgement?.silence()
+                                // TEMPORARY FIELD DIAGNOSTICS — remove after Redmi 13X verification.
+                                val currentActivity = PhonePlugin.currentActivity
+                                if (currentActivity != null && !currentActivity.isFinishing && !currentActivity.isDestroyed) {
+                                    prewarmEdgeTtsForWake()
+                                    PhonePlugin.startNativeSpeechDirect(currentActivity)
+                                }
+                                onDetected?.invoke()
+                                releaseDetectionPower()
+                            }
+                        }
                     }
                 }
                 recycleHandler.postAtFrontOfQueue {
@@ -399,7 +663,9 @@ class WakeWordService : Service() {
         }
         pausedForSpeech = true
         engineGeneration++ // ignore any readiness/failure callback queued by the old recorder
+        recycleHandler.removeCallbacks(rearmReadinessWatchdog)
         releaseDetectionPower()
+        releaseListeningPower()
         recycleHandler.removeCallbacks(recycleRunnable)
         recycleHandler.removeCallbacks(recoveryRunnable)
         val old = manager
@@ -417,30 +683,12 @@ class WakeWordService : Service() {
     }
 
     private fun resumeAfterSpeechInternal() {
-        if (captureActive || speechActive || MicrophoneOwnership.dormant() || !pausedForSpeech || isStoppedByUser || instance !== this) return
-        if (releasing != null || MicrophoneOwnership.busy()) {
-            recycleHandler.removeCallbacks(rearmRunnable)
-            recycleHandler.postDelayed(rearmRunnable, 100L)
+        if (android.os.Looper.myLooper() != android.os.Looper.getMainLooper()) {
+            recycleHandler.post { resumeAfterSpeechInternal() }
             return
         }
-        pausedForSpeech = false
-        if (manager == null) {
-            val resumed = newManager()
-            if (resumed.start()) {
-                manager = resumed
-                lastError = null
-                scheduleRecycle()
-            } else {
-                lastError = resumed.lastError
-                resumed.release()
-                android.util.Log.w(TAG, "resume after speech failed: ${resumed.lastError}")
-                scheduleRecovery()
-            }
-        }
-        try {
-            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            nm.notify(NOTIF_ID, buildNotification(paused = false))
-        } catch (_: Throwable) { }
+        if (captureActive || speechActive || MicrophoneOwnership.dormant() || !pausedForSpeech || isStoppedByUser || instance !== this) return
+        scheduleSpeechRearm()
     }
 
     /** Proactive self-heal: tear down and recreate the engine on a fixed cadence
@@ -459,8 +707,9 @@ class WakeWordService : Service() {
         val ok = mgr.start()
         if (ok) {
             manager = mgr
-            android.util.Log.i(TAG, "watchdog: recycle OK, still listening")
+            android.util.Log.i(TAG, "watchdog: recycle started; awaiting recording readiness")
             scheduleRecycle()
+            watchManagerReadiness()
         } else {
             // Couldn't restart — don't sit around as a dead foreground service;
             // stopSelf() flips isListening to false so the JS poll's own self-heal
@@ -482,6 +731,7 @@ class WakeWordService : Service() {
             return START_NOT_STICKY
         }
         if (!enabled(this) || isStoppedByUser) {
+            releaseListeningPower()
             stopSelfResult(startId)
             return START_NOT_STICKY
         }
@@ -502,9 +752,11 @@ class WakeWordService : Service() {
                 onStartResult = null
                 callback(false, reason)
             }
+            releaseListeningPower()
             stopSelfResult(startId)
             return START_NOT_STICKY
         }
+        if (!pausedForSpeech) acquireListeningPower()
         if (manager == null) {
             lastError = null
             val mgr = newManager()
@@ -513,6 +765,7 @@ class WakeWordService : Service() {
             if (ok) {
                 manager = mgr
                 scheduleRecycle()
+                watchManagerReadiness()
                 // onReady reports actual AudioRecord startup asynchronously.
                 // Keep the callback until then; do not resolve true for a model load.
                 if (mgr.isListening) onStartResult?.also { callback -> onStartResult = null; callback(true, null) }
@@ -526,6 +779,7 @@ class WakeWordService : Service() {
                 cb?.invoke(false, mgr.lastError)
                 android.util.Log.w(TAG, "start failed → stopSelf (reason=${mgr.lastError})")
                 mgr.release()
+                releaseListeningPower()
                 stopSelf()
             }
         } else {
@@ -540,7 +794,11 @@ class WakeWordService : Service() {
         // A system restart may restore an already user-enabled service. Android can
         // still reject microphone/FGS access: the guarded start above stops without
         // a restart loop. Force-stop, permission revocation and OEM kills are not bypassed.
-        return if (manager != null) START_STICKY else START_NOT_STICKY
+        // Once the microphone foreground-service start was authorized, ask Android to
+        // recreate this service after process reclaim. onStartCommand revalidates the
+        // persisted user opt-in and foreground-service permission before reopening audio.
+        // Explicit user stop and startup failure still call stopSelf()/return NOT_STICKY above.
+        return START_STICKY
     }
 
     private fun startForegroundCompat() {
@@ -602,24 +860,38 @@ class WakeWordService : Service() {
             try { startForegroundCompat() }
             catch (error: RuntimeException) {
                 lastError = "Wake foreground service unavailable: ${error.message}"
+                releaseListeningPower()
                 stopSelf()
                 super.onTaskRemoved(rootIntent)
                 return
             }
-            if (manager == null) { recoveryAttempt = 0; scheduleRecovery() }
+            if (manager?.hasActiveJob != true) {
+                manager?.release()
+                manager = null
+                recoveryAttempt = 0
+                scheduleRecovery()
+            }
         }
         super.onTaskRemoved(rootIntent)
     }
 
     override fun onDestroy() {
         android.util.Log.i(TAG, "onDestroy")
+        audioLifecycleFence.close()
+        rearmGeneration++
+        rearmJob?.cancel()
+        rearmAudioWorker.cancel()
         engineGeneration++
         recycleHandler.removeCallbacks(recycleRunnable)
         recycleHandler.removeCallbacks(recoveryRunnable)
         recycleHandler.removeCallbacks(captureLeaseTimeout)
+        cancelConversationRecoveryWatchdog()
         recycleHandler.removeCallbacks(rearmRunnable)
+        recycleHandler.removeCallbacks(rearmReadinessWatchdog)
         try { (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).cancel(WAKE_NOTIF_ID) } catch (_: RuntimeException) { }
         releaseDetectionPower()
+        releaseListeningPower()
+        releaseNativeSpeechPower()
         acknowledgement?.release()
         acknowledgement = null
         manager?.release()

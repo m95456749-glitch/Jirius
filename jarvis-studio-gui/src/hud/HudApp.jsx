@@ -201,6 +201,8 @@ export function JarvisHUD({
   onListen,
   continuousVoice,
   liveTranscript,
+  liveTranscriptInterim,
+  audioLevel,
   onStartContinuousVoice,
   onStopContinuousVoice,
   conversationMode,
@@ -532,6 +534,8 @@ export function JarvisHUD({
               onStart={onStartContinuousVoice}
               onStop={onStopContinuousVoice}
               transcript={liveTranscript}
+              transcriptInterim={liveTranscriptInterim}
+              audioLevel={audioLevel}
               paused={covered}
             />
           }
@@ -634,6 +638,8 @@ export function JarvisHUD({
         continuousVoice={continuousVoice}
         onStartContinuousVoice={onStartContinuousVoice}
         onStopContinuousVoice={onStopContinuousVoice}
+        liveTranscript={liveTranscript}
+        liveTranscriptInterim={liveTranscriptInterim}
         conversationMode={conversationMode}
         onConversationMode={onConversationMode}
         agentMode={agentMode}

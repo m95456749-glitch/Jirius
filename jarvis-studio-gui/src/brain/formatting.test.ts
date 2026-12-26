@@ -4,6 +4,12 @@ import {
   inlineMarkdownSegments,
   isPreviewableCode,
   mathToSpeech,
+  prepareTtsSegments,
+  prepareTtsText,
+  TTS_PAUSE_MS,
+  capTtsPauseMs,
+  punctuationPauseMs,
+  normalizeTtsPunctuation,
   previewPage,
   splitCodeFences,
   splitMarkdownTables,
@@ -20,6 +26,41 @@ describe("reply formatting", () => {
   it("speaks Persian and English numbers without changing the displayed answer", () => {
     expect(stripMarkdownForSpeech("۱۲۳", "fa")).toBe("یکصد و بیست و سه");
     expect(stripMarkdownForSpeech("42", "en")).toBe("forty-two");
+  });
+
+  it("flattens mixed-script TTS preparation without transliterating Latin tokens", () => {
+    expect(prepareTtsText("وای‌فای و CPU و Wi-Fi و Android و آپدیت", "fa")).toBe(
+      "وای‌فای و CPU و Wi-Fi و Android و آپدیت",
+    );
+  });
+
+  it("splits mixed Persian and English before applying pronunciation rules", () => {
+    expect(prepareTtsSegments("سلام, ChatGPT says: API works!", "fa")).toEqual([
+      { text: "سلام، ", language: "fa" },
+      { text: "ChatGPT says: API works!", language: "en" },
+    ]);
+    expect(
+      prepareTtsText(
+        "WiFi Python OK AI ChatGPT CPU RAM Android Telegram Google Online Offline Link App SMS API",
+        "fa",
+      ),
+    ).toBe(
+      "WiFi Python OK AI ChatGPT CPU RAM Android Telegram Google Online Offline Link App SMS API",
+    );
+    expect(prepareTtsSegments("سلام API 42", "fa")).toEqual([
+      { text: "سلام ", language: "fa" },
+      { text: "API 42", language: "en" },
+    ]);
+  });
+
+  it("standardizes Persian half-spaces without inventing pauses or punctuation", () => {
+    expect(prepareTtsText("می شود و گفته اند در خانه اش", "fa")).toBe(
+      "می‌شود و گفته‌اند در خانه‌اش",
+    );
+    const longText =
+      "این جمله برای ایجاد مکث طبیعی چند کلمه دارد که ادامه دارد اما بعد مکث می‌کنیم";
+    expect(prepareTtsText(longText, "fa")).toBe(longText);
+    expect(prepareTtsText("پرسش واقعی؟ ادامهٔ پاسخ.", "fa")).toBe("پرسش واقعی؟ ادامهٔ پاسخ.");
   });
 
   it("turns paired Markdown emphasis into plain speech", () => {
@@ -275,6 +316,27 @@ describe("code blocks in replies", () => {
   });
 });
 
+describe("punctuation pause table", () => {
+  it("normalizes noisy punctuation while preserving Persian question and emphasis", () => {
+    expect(normalizeTtsPunctuation("سلام,,, خوبی؟؟؟ عالی!!!!! تمام.....  بعد")).toBe(
+      "سلام، خوبی؟ عالی! تمام. بعد",
+    );
+    expect(prepareTtsText("سلام, خوبی؟ عالی!", "fa")).toBe("سلام، خوبی؟ عالی!");
+  });
+
+  it("uses the requested punctuation durations and bounds pauses", () => {
+    expect(TTS_PAUSE_MS).toEqual({ phrase: 120, sentence: 300, paragraph: 450, maximum: 700 });
+    expect(punctuationPauseMs("Clause, ")).toBe(120);
+    expect(punctuationPauseMs("Sentence؟")).toBe(300);
+    expect(punctuationPauseMs("Sentence!")).toBe(300);
+    expect(punctuationPauseMs("Sentence.")).toBe(300);
+    expect(punctuationPauseMs("First line\n\nSecond line")).toBe(450);
+    expect(punctuationPauseMs("ordinary phrase")).toBe(0);
+    expect(capTtsPauseMs(900)).toBe(700);
+    expect(capTtsPauseMs(-1)).toBe(0);
+    expect(capTtsPauseMs(Number.NaN)).toBe(0);
+  });
+});
 
 it("keeps Persian question, exclamation and ellipsis prosody cues for Dilara", () => {
   const text = "رفیق، خوبی؟ واقعاً! خب... بگو… می‌شنوم.";

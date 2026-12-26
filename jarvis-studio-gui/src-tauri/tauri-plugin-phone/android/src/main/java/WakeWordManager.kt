@@ -8,6 +8,7 @@ import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
 import androidx.core.content.ContextCompat
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -22,6 +23,7 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** Local Nex keyword decoding, sharing one 16 kHz microphone with command capture.
  * No English/Jarvis acoustic detector, cloud polling or second audio recorder. */
@@ -33,8 +35,12 @@ class WakeWordManager(
      *  the wake word sounded like speech. */
     private val onClip: (audio: ShortArray, speech: Boolean) -> Unit,
     private val acknowledging: () -> Boolean = { false },
-    private val onReady: () -> Unit = {},
+    private val onReady: (recordingState: Int) -> Unit = {},
+    private val onModelReady: () -> Unit = {},
     private val onFailure: (String) -> Unit = {},
+    private val onAudioStage: (String) -> Unit = {},
+    /** Probe initial PCM only for a post-speech re-arm; leave first-wake startup unchanged. */
+    private val verifyStartupAudio: Boolean = false,
 ) {
     companion object {
         private const val TAG = "JarvisWW"
@@ -67,13 +73,27 @@ class WakeWordManager(
         private val reaper = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     }
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val scope = CoroutineScope(
+        SupervisorJob() + Dispatchers.Default + CoroutineExceptionHandler { _, failure ->
+            microphoneActive = false
+            lastError = "${failure.javaClass.simpleName}: ${failure.message ?: "wake coroutine failed"}"
+            android.util.Log.e(TAG, "uncaught wake-manager failure", failure)
+            android.os.Handler(android.os.Looper.getMainLooper()).post {
+                try { onFailure("REARM_EX:${failure.javaClass.simpleName}") }
+                catch (callbackFailure: Throwable) {
+                    android.util.Log.e(TAG, "wake-manager failure callback threw", callbackFailure)
+                }
+            }
+        },
+    )
     /** Recording + inference. Ours, so [stop] can wait for it before closing the models. */
     private var job: Job? = null
     @Volatile private var microphoneActive = false
     /** True only after AudioRecord has entered RECORDSTATE_RECORDING. */
+    val hasActiveJob: Boolean
+        get() = job?.isActive == true
     val isListening: Boolean
-        get() = job?.isActive == true && microphoneActive
+        get() = hasActiveJob && microphoneActive
     private val ring = PreRollRing(PRE_ROLL_SAMPLES)
     private val noise = NoiseFloor()
     /** The command being recorded after a detection (null = idle-listening). */
@@ -111,8 +131,17 @@ class WakeWordManager(
     @Volatile var lastError: String? = null
         private set
 
+    @Synchronized
     fun start(): Boolean {
-        if (job != null) return true
+        val previous = job
+        if (previous?.isActive == true) return true
+        // A successful wake deliberately exits the flow and leaves its completed Job in
+        // this object. A restart must clear that stale handle or it will claim success
+        // without reopening AudioRecord.
+        if (previous != null) {
+            job = null
+            microphoneActive = false
+        }
         lastError = null
         return try {
             require(
@@ -121,7 +150,12 @@ class WakeWordManager(
             ) { "RECORD_AUDIO permission is required for wake word detection" }
             job = scope.launch {
                 // Load/copy off the UI thread. The same PCM stream drives both engines.
-                val persian = try { PersianWakeSpotter(context.applicationContext) }
+                val persian = try {
+                    WakeModelReadiness.initialize(
+                        factory = { PersianWakeSpotter(context.applicationContext) },
+                        ready = onModelReady,
+                    )
+                }
                 catch (error: Exception) {
                     lastError = "Persian Nex model unavailable: ${error.message}"
                     android.util.Log.e(TAG, lastError, error)
@@ -133,6 +167,7 @@ class WakeWordManager(
                     withContext(Dispatchers.Main) { onFailure(lastError!!) }
                     return@launch
                 }
+                var wakeDetected = false
                 try {
                     var lastFire = 0L
                     var matchingFrames = 0
@@ -187,7 +222,10 @@ class WakeWordManager(
                                 }
                             }
                         } catch (_: WakeHandoff) {
-                            withContext(Dispatchers.Main) { onDetected(1f) }
+                            // Do not start janam/STT inside the collector: first unwind mic(),
+                            // which stops and releases AudioRecord, effects, and its exclusive
+                            // MicrophoneOwnership lease in finally.
+                            wakeDetected = true
                             break // DORMANT: this manager never captures commands/re-arms itself
                         } catch (e: Exception) {
                             if (!isActive) break
@@ -205,6 +243,16 @@ class WakeWordManager(
                 } finally {
                     try { persian.close() } catch (error: Exception) {
                         android.util.Log.w(TAG, "Persian wake cleanup failed", error)
+                    }
+                }
+                if (wakeDetected && isActive) {
+                    val completedWakeJob = currentCoroutineContext()[Job]
+                    reaper.launch {
+                        // Use a short first join, then wait without a false-success timeout.
+                        // Never announce the wake while the read coroutine owns AudioRecord.
+                        val exitedQuickly = withTimeoutOrNull(200L) { completedWakeJob?.join(); true } == true
+                        if (!exitedQuickly) completedWakeJob?.join()
+                        withContext(Dispatchers.Main) { onDetected(1f) }
                     }
                 }
             }
@@ -231,33 +279,39 @@ class WakeWordManager(
         val ownership = MicrophoneOwnership.acquireWake()
             ?: throw IllegalStateException("Wake microphone is DORMANT or already owned")
         try {
+        try { onAudioStage("AR_INIT") } catch (failure: Throwable) { android.util.Log.e(TAG, "AR_INIT telemetry failed", failure) }
         val min = AudioRecord.getMinBufferSize(SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
         val rec = AudioRecord(
             MediaRecorder.AudioSource.VOICE_RECOGNITION,
             SAMPLE_RATE,
             AudioFormat.CHANNEL_IN_MONO,
             AudioFormat.ENCODING_PCM_16BIT,
-            maxOf(min, CHUNK * 2),
+            maxOf(min, CHUNK * 4),
         )
         recorder = rec
-        // Optional hardware effects: unsupported devices still record; never synthesize gain
-        // by clipping PCM. Release effects together with their one AudioRecord session.
-        val effects = MicrophoneEffectRack { name ->
-            android.util.Log.w(TAG, "Optional microphone effect unavailable or refused: $name")
-        }
-        fun optionalEffect(name: String, create: () -> android.media.audiofx.AudioEffect?) {
-            effects.attach(name) {
-                create()?.let { effect ->
-                    object : MicrophoneEffect {
-                        override fun enable(): Boolean =
-                            effect.setEnabled(true) == android.media.audiofx.AudioEffect.SUCCESS && effect.enabled
-                        override fun release() = effect.release()
+        var effects: MicrophoneEffectRack? = null
+        try {
+            // Everything after AudioRecord construction is covered by this finally,
+            // including vendor Errors from effects/start/read, so no dead handle remains.
+            check(rec.state == AudioRecord.STATE_INITIALIZED) {
+                "AudioRecord is not initialized (state=${rec.state}); replacing recorder"
+            }
+            // Optional hardware effects: unsupported devices still record; never synthesize gain
+            // by clipping PCM. Release effects together with their one AudioRecord session.
+            effects = MicrophoneEffectRack { name ->
+                android.util.Log.w(TAG, "Optional microphone effect unavailable or refused: $name")
+            }
+            fun optionalEffect(name: String, create: () -> android.media.audiofx.AudioEffect?) {
+                effects?.attach(name) {
+                    create()?.let { effect ->
+                        object : MicrophoneEffect {
+                            override fun enable(): Boolean =
+                                effect.setEnabled(true) == android.media.audiofx.AudioEffect.SUCCESS && effect.enabled
+                            override fun release() = effect.release()
+                        }
                     }
                 }
             }
-        }
-        try {
-            check(rec.state == AudioRecord.STATE_INITIALIZED) { "Failed to initialize AudioRecord" }
             optionalEffect("AGC") {
                 if (android.media.audiofx.AutomaticGainControl.isAvailable())
                     android.media.audiofx.AutomaticGainControl.create(rec.audioSessionId) else null
@@ -272,29 +326,66 @@ class WakeWordManager(
             }
             val buf = ShortArray(CHUNK)
             val progress = WakeReadProgress()
-            rec.startRecording()
-            check(rec.recordingState == AudioRecord.RECORDSTATE_RECORDING) {
-                "AudioRecord did not enter the recording state"
+            android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_AUDIO)
+            try { onAudioStage("AR_STARTING") } catch (failure: Throwable) { android.util.Log.e(TAG, "AR_STARTING telemetry failed", failure) }
+            if (verifyStartupAudio) {
+                try { onAudioStage("REARM_HEALTH") }
+                catch (failure: Throwable) { android.util.Log.e(TAG, "re-arm health telemetry failed", failure) }
             }
+            rec.startRecording()
+            val recordingState = rec.recordingState
+            check(recordingState == AudioRecord.RECORDSTATE_RECORDING) {
+                "AudioRecord did not enter the recording state (state=$recordingState)"
+            }
+            val recordingStartedAt = android.os.SystemClock.elapsedRealtime()
+            val startupSignal = if (verifyStartupAudio) StartupAudioSignalGuard() else null
             lastError = null
             microphoneActive = true
-            withContext(Dispatchers.Main) { onReady() }
+            var readinessReported = false
             while (currentCoroutineContext().isActive) {
                 // Do not feed privacy-silenced zero PCM into a fake "listening" state.
                 if (android.os.Build.VERSION.SDK_INT >= 29 && rec.activeRecordingConfiguration?.isClientSilenced == true)
                     throw MicrophoneSilenced()
                 val n = rec.read(buf, 0, CHUNK, AudioRecord.READ_BLOCKING)
-                // A negative read (e.g. ERROR_DEAD_OBJECT after the audio server restarts)
-                // repeats forever: throw, so the listener's hiccup path re-opens the mic.
+                // Every negative AudioRecord error tears down this whole flow collection;
+                // its finally releases the old record and the outer bounded retry creates
+                // a fresh AudioRecord after backoff instead of spinning on a dead handle.
+                if (n < 0) {
+                    android.util.Log.w(TAG, "AudioRecord.read failed code=$n; recreating recorder")
+                    throw IllegalStateException("AudioRecord.read failed: code=$n")
+                }
                 check(progress.accept(n)) { "AudioRecord made no progress (read=$n)" }
-                if (n > 0) emit(buf.copyOf(n)) else delay(80L)
+                if (n > 0) {
+                    if (startupSignal?.shouldRecreate(
+                            android.os.SystemClock.elapsedRealtime() - recordingStartedAt,
+                            buf,
+                            n,
+                        ) == true
+                    ) {
+                        android.util.Log.w(TAG, "re-arm PCM remained digitally silent for ${android.os.SystemClock.elapsedRealtime() - recordingStartedAt}ms; recreating AudioRecord")
+                        throw IllegalStateException("MutedAudioPipeline: all-zero PCM during re-arm startup probe")
+                    }
+                    if (!readinessReported) {
+                        check(rec.recordingState == AudioRecord.RECORDSTATE_RECORDING) { "AudioRecord stopped before first buffer" }
+                        readinessReported = true
+                        withContext(Dispatchers.Main) { onReady(recordingState) }
+                    }
+                    emit(buf.copyOf(n))
+                } else delay(80L)
             }
         } finally {
             microphoneActive = false
-            try { if (rec.recordingState == AudioRecord.RECORDSTATE_RECORDING) rec.stop() } catch (_: RuntimeException) {}
-            effects.release()
-            rec.release()
-            recorder = null
+            try { if (rec.recordingState == AudioRecord.RECORDSTATE_RECORDING) rec.stop() }
+            catch (_: Throwable) { }
+            try { effects?.release() } catch (error: Throwable) {
+                android.util.Log.w(TAG, "microphone effect cleanup failed", error)
+            }
+            try { rec.release() } catch (error: Throwable) {
+                android.util.Log.w(TAG, "AudioRecord cleanup failed", error)
+            }
+            if (recorder === rec) recorder = null
+            try { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_DEFAULT) }
+            catch (_: Throwable) { }
         }
         } finally { MicrophoneOwnership.release(ownership) }
     }.flowOn(Dispatchers.IO)
@@ -308,6 +399,8 @@ class WakeWordManager(
         j?.cancel()
         // Unblock READ_BLOCKING off the UI thread, then wait for the IO finally.
         reaper.launch {
+            // stop() unblocks AudioRecord.READ_BLOCKING; only the reader's finally block
+            // releases the hardware handle and clears recorder. Keep this off Main.
             try { recorder?.stop() } catch (_: RuntimeException) { }
             j?.cancelAndJoin()
         }
@@ -316,9 +409,18 @@ class WakeWordManager(
     fun awaitReleased(completed: () -> Unit) {
         val j = job ?: retiring
         reaper.launch {
-            j?.join()
+            // Give the blocking-read thread the requested short join window first. A
+            // timeout is not permission to hand off: wait for its finally block to
+            // release the driver before reporting readiness.
+            val exitedQuickly = withTimeoutOrNull(200L) { j?.join(); true } == true
+            if (!exitedQuickly) j?.join()
             withContext(Dispatchers.Main) { completed() }
         }
+    }
+
+    suspend fun awaitReleasedBounded(timeoutMs: Long = 300L): Boolean {
+        val j = job ?: retiring
+        return withTimeoutOrNull(timeoutMs) { j?.join(); true } ?: false
     }
 
     fun release() { stop(); scope.cancel() }

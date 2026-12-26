@@ -100,7 +100,7 @@ class EmbeddedTts(context: Context) : EmbeddedSpeaker {
 
     override fun error(): String? = failure
 
-    override fun speak(text: String, onDone: (finished: Boolean, error: String?) -> Unit) {
+    override fun speak(text: String, speed: Float, onDone: (finished: Boolean, error: String?) -> Unit) {
         if (closed.get()) {
             onDone(false, "the built-in voice is shut down")
             return
@@ -128,7 +128,7 @@ class EmbeddedTts(context: Context) : EmbeddedSpeaker {
                     return@execute
                 }
                 try {
-                    play(mine, TtsText.prepare(text), current, onDone)
+                    play(mine, TtsText.prepare(text), current, speed.coerceIn(0.8f, 1.2f), onDone)
                 } catch (t: Throwable) {
                     // AudioTrack construction and text preparation can fail before play's cleanup block.
                     onDone(false, t.javaClass.simpleName + ": " + t.message)
@@ -174,6 +174,7 @@ class EmbeddedTts(context: Context) : EmbeddedSpeaker {
         mine: Int,
         text: String,
         tts: OfflineTts,
+        speed: Float,
         onDone: (finished: Boolean, error: String?) -> Unit,
     ) {
         if (turn.get() != mine || text.isEmpty()) {
@@ -216,7 +217,7 @@ class EmbeddedTts(context: Context) : EmbeddedSpeaker {
             // Bound native generation per chunk to limit peak memory on long responses.
             for (chunk in TtsText.chunks(text)) {
                 if (turn.get() != mine) break
-                tts.generateWithCallback(chunk, 0, 1.0f) { samples ->
+                tts.generateWithCallback(chunk, 0, speed) { samples ->
                     if (turn.get() != mine) return@generateWithCallback 0
                     var offset = 0
                     while (offset < samples.size && turn.get() == mine) {
@@ -229,15 +230,8 @@ class EmbeddedTts(context: Context) : EmbeddedSpeaker {
                 }
             }
             if (turn.get() == mine) {
-                // A breath of silence: the voice ends abruptly otherwise.
-                val tail = FloatArray(rate / 5)
-                var offset = 0
-                while (offset < tail.size && turn.get() == mine) {
-                    val written = track.write(tail, offset, tail.size - offset, AudioTrack.WRITE_BLOCKING)
-                    if (written <= 0) throw IllegalStateException("AudioTrack tail write failed: $written")
-                    offset += written
-                    frames[0] += written.toLong()
-                }
+                // Drain only generated speech frames. Do not append a fixed silent tail:
+                // the next language run must enter the queue without an artificial pause.
                 val until = System.currentTimeMillis() + frames[0] * 1000 / rate + 2000
                 while (
                     turn.get() == mine &&

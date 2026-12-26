@@ -160,6 +160,8 @@ export default function App() {
     triggerListen,
     continuousVoice,
     liveTranscript,
+    liveTranscriptInterim,
+    audioLevel,
     startContinuousVoice,
     stopContinuousVoice,
     stopSpeech,
@@ -1170,6 +1172,8 @@ export default function App() {
             onListen={triggerListen}
             continuousVoice={continuousVoice}
             liveTranscript={liveTranscript}
+            liveTranscriptInterim={liveTranscriptInterim}
+            audioLevel={audioLevel}
             onStartContinuousVoice={IS_MOBILE ? startContinuousVoice : undefined}
             onStopContinuousVoice={IS_MOBILE ? stopContinuousVoice : undefined}
             conversationMode={conversationMode}

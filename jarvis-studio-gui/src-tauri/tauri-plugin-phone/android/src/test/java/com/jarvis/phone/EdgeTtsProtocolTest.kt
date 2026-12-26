@@ -22,29 +22,105 @@ class EdgeTtsProtocolTest {
         val message = EdgeTtsProtocol.ssmlMessage(
             requestId = "0123456789abcdef0123456789abcdef",
             voice = "fa-IR-FaridNeural",
-            text = "الف & <ب> \"ج\"",
+            text = "الف & <ب> \"ج\" 'د'",
             timestamp = "Wed Dec 10 2026 12:00:00 GMT+0000 (Coordinated Universal Time)",
         )
         assertTrue(message.contains("xml:lang='fa-IR'"))
         assertTrue(message.contains("name='fa-IR-FaridNeural'"))
-        assertTrue(message.contains("الف &amp; &lt;ب&gt; &quot;ج&quot;"))
+        assertTrue(message.contains("الف &amp; &lt;ب&gt; &quot;ج&quot; &apos;د&apos;"))
         assertFalse(message.contains("الف & <ب>"))
+        val payload = message.substringAfter("\r\n\r\n")
+        val document = javax.xml.parsers.DocumentBuilderFactory.newInstance().apply { isNamespaceAware = true }
+            .newDocumentBuilder().parse(org.xml.sax.InputSource(java.io.StringReader(payload)))
+        assertEquals("fa-IR", document.documentElement.getAttribute("xml:lang"))
+        assertEquals(1, document.getElementsByTagNameNS("http://www.w3.org/2001/10/synthesis", "voice").length)
+        assertEquals(1, document.getElementsByTagNameNS("http://www.w3.org/2001/10/synthesis", "prosody").length)
     }
 
     @Test
-    fun dilaraUsesSixPercentAndPreservesPersianHalfSpaces() {
+    fun dilaraUsesTheCalibratedBaselineAndOtherVoicesKeepTheirExistingFallback() {
         val message = EdgeTtsProtocol.ssmlMessage("id", "fa-IR-DilaraNeural", "می‌روم؛ خانه‌ام", "now")
-        assertTrue(message.contains("rate='+6%'"))
+        assertTrue(message.contains("rate='-6%'"))
+        assertTrue(message.contains("pitch='+2Hz'"))
+        assertTrue(message.contains("volume='-15%'"))
         assertTrue(message.contains("می‌روم؛ خانه‌ام"))
+        assertFalse(message.contains("<break"))
+        assertTrue(message.contains("<speak"))
+        assertTrue(message.contains("</speak>"))
+        val emma = EdgeTtsProtocol.ssmlMessage("id", "en-US-EmmaMultilingualNeural", "Hello there", "now")
+        assertTrue(emma.contains("rate='-6%'"))
+        assertTrue(emma.contains("pitch='+1Hz'"))
+        assertTrue(emma.contains("volume='-22%'"))
         val other = EdgeTtsProtocol.ssmlMessage("id", "en-US-AriaNeural", "Hello", "now")
-        assertTrue(other.contains("rate='+0%'"))
+        assertTrue(other.contains("rate='-7%'"))
+    }
+
+    @Test
+    fun mixedTextRoutesToSequentialTurnsAndEverySsmlTurnHasExactlyOneVoiceAndProsody() {
+        val routed = EdgeTtsText.routeByVoice(
+            "«Actions speak louder than words.» یعنی: صدای عمل، رساتر از کلام است",
+            "fa-IR-DilaraNeural",
+        )
+        assertEquals(2, routed.size)
+        assertEquals("en-US-EmmaMultilingualNeural", routed[0].voice)
+        assertEquals("Actions speak louder than words.", routed[0].text.trim('«', '»'))
+        assertEquals("fa-IR-DilaraNeural", routed[1].voice)
+        assertTrue(routed[1].text.contains("یعنی:"))
+
+        val technical = EdgeTtsText.routeByVoice("بلوتوث و وای‌فای", "fa-IR-DilaraNeural")
+        assertEquals(1, technical.size)
+        assertEquals("fa-IR-DilaraNeural", technical.single().voice)
+        val phrase = EdgeTtsText.routeByVoice("Actions speak louder than words.", "fa-IR-DilaraNeural")
+        assertEquals("en-US-EmmaMultilingualNeural", phrase.single().voice)
+        val unknownLoanword = EdgeTtsText.routeByVoice("امروز xyz بودم", "fa-IR-DilaraNeural")
+        assertEquals(3, unknownLoanword.size)
+        assertEquals("en-US-EmmaMultilingualNeural", unknownLoanword[1].voice)
+        assertEquals("xyz", unknownLoanword[1].text)
+
+        for ((index, turn) in routed.withIndex()) {
+            val message = EdgeTtsProtocol.ssmlMessage("id-$index", turn.voice, turn.text, "now")
+            val payload = message.substringAfter("\r\n\r\n")
+            val speak = javax.xml.parsers.DocumentBuilderFactory.newInstance().apply { isNamespaceAware = true }
+                .newDocumentBuilder().parse(org.xml.sax.InputSource(java.io.StringReader(payload)))
+            val voices = speak.getElementsByTagNameNS("http://www.w3.org/2001/10/synthesis", "voice")
+            val prosodies = speak.getElementsByTagNameNS("http://www.w3.org/2001/10/synthesis", "prosody")
+            assertEquals(1, voices.length)
+            assertEquals(1, prosodies.length)
+            assertEquals("speak", voices.item(0).parentNode.localName)
+            assertEquals("prosody", voices.item(0).firstChild.localName)
+            assertFalse(message.contains("<break"))
+            val expectedLanguage = if (turn.voice == "en-US-EmmaMultilingualNeural") "en-US" else "fa-IR"
+            assertEquals(expectedLanguage, speak.documentElement.getAttribute("xml:lang"))
+            val attributes = prosodies.item(0).attributes
+            assertEquals("-6%", attributes.getNamedItem("rate").nodeValue)
+            if (turn.voice == "en-US-EmmaMultilingualNeural") {
+                assertEquals("+1Hz", attributes.getNamedItem("pitch").nodeValue)
+                assertEquals("-22%", attributes.getNamedItem("volume").nodeValue)
+            } else {
+                assertEquals("+2Hz", attributes.getNamedItem("pitch").nodeValue)
+                assertEquals("-15%", attributes.getNamedItem("volume").nodeValue)
+            }
+        }
+    }
+
+    @Test
+    fun punctuationOnlyAndWhitespaceSegmentsNeverBecomeSynthesisTurns() {
+        assertTrue(EdgeTtsText.routeByVoice("", "fa-IR-DilaraNeural").isEmpty())
+        assertTrue(EdgeTtsText.routeByVoice("  \t\n  ", "fa-IR-DilaraNeural").isEmpty())
+        assertTrue(EdgeTtsText.routeByVoice("... , !?", "fa-IR-DilaraNeural").isEmpty())
+        val routed = EdgeTtsText.routeByVoice("... Hello!!! ...", "fa-IR-DilaraNeural")
+        assertEquals(1, routed.size)
+        assertEquals("... Hello!!! ...", routed.single().text)
+        assertTrue(routed.single().text.any(Char::isLetterOrDigit))
     }
 
     @Test
     fun persianQuestionsAndPausesReachEdgeUnchanged() {
         val message = EdgeTtsProtocol.ssmlMessage("id", "fa-IR-DilaraNeural", "خوبی؟ عالی! خب... بگو…", "now")
         assertTrue(message.contains("خوبی؟ عالی! خب... بگو…"))
-        assertTrue(message.contains("rate='+6%'"))
+        assertTrue(message.contains("rate='-6%'"))
+        assertTrue(message.contains("pitch='+2Hz'"))
+        assertTrue(message.contains("volume='-15%'"))
     }
 
     @Test
@@ -64,9 +140,10 @@ class EdgeTtsProtocolTest {
     }
 
     @Test
-    fun sentencesCommasAndNewlinesAreIndependentSpeechChunks() {
+    fun shortMixedSentencesStayInOneSynthesisTurn() {
+        assertEquals(emptyList<String>(), EdgeTtsText.split("   \t\n  "))
         assertEquals(
-            listOf("First.", "Second?", "Third, fourth", "سلام!"),
+            listOf("First. Second? Third, fourth سلام!"),
             EdgeTtsText.split("First. Second? Third, fourth\nسلام!"),
         )
     }

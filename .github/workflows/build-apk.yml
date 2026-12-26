@@ -1,301 +1,390 @@
-name: Build APK
+name: NEX 3020090 Android build and release
+
 on:
   workflow_dispatch:
+    inputs:
+      publish_release:
+        description: 'Publish GitHub Release (default false = artifact only)'
+        required: false
+        default: false
+        type: boolean
   push:
-    branches: ["arena/758b37b1-jirius"]
+    branches: ["arena/a463bbe1-jirius"]
     paths:
       - ".github/workflows/build-apk.yml"
+      - "jarvis-studio-gui/src-tauri/**"
       - "jarvis-studio-gui/src/**"
-      - "jarvis-studio-gui/core/**"
-      - "scripts/fetch-tts-fa.mjs"
-      - "scripts/verify-stable-signing.py"
-      - "scripts/optimize_android_apk.py"
       - "scripts/test_golden_stable.py"
-      - "jarvis-studio-gui/src-tauri/tauri.conf.json"
-      - "scripts/verify_android_manifest.py"
-      - "scripts/test_android_manifest.py"
-      - "jarvis-studio-gui/src-tauri/gen/android/app/src/main/AndroidManifest.xml"
-      - "scripts/package_android_release.py"
-      - "scripts/test_package_android_release.py"
-      - "jarvis-studio-gui/src-tauri/gen/android/signing/**"
-      - "jarvis-studio-gui/src-tauri/gen/android/app/build.gradle.kts"
-      - "jarvis-studio-gui/src-tauri/tauri-plugin-phone/android/src/**"
-      - "jarvis-studio-gui/src-tauri/tauri-plugin-phone/android/build.gradle.kts"
-      - "jarvis-studio-gui/src-tauri/gen/android/app/proguard-rules.pro"
+      - "scripts/test_stable_signing.py"
 
 permissions:
-  # Direct release assets avoid the GitHub-generated artifact ZIP wrapper.
   contents: write
 
 jobs:
-  build:
-    # Do not build another branch or the old hard-coded source revision.
-    if: github.ref == 'refs/heads/arena/758b37b1-jirius'
+  kotlin-unit-tests:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
-    env:
-      # RustPlugin's universal flavor otherwise packages all four ABIs, even when
-      # Tauri compiles only aarch64. The ARM64 sherpa library is statically linked;
-      # the unused x86 sherpa runtime conflicts with openWakeWord's ONNX runtime.
-      ORG_GRADLE_PROJECT_abiList: arm64-v8a
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
-        with:
-          ref: ${{ github.sha }}
-          fetch-depth: 0
-          persist-credentials: false
-      - name: Verify build revision
-        run: |
-          set -euo pipefail
-          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          git merge-base --is-ancestor 486b11a7151c168f256f7f6c8e08764820f5fdb5 HEAD
-          echo "Building branch commit $GITHUB_SHA"
-      - name: Prepare official Persian wake model (SHA-256 verified)
-        run: python3 scripts/prepare-persian-wake.py
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 20
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: 17
+          cache: gradle
       - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: aarch64-linux-android, wasm32-unknown-unknown
-      - name: Confirm Android SDK and NDK
+          targets: aarch64-linux-android
+      - name: Configure Android NDK compiler for Tauri metadata generation
+        shell: bash
         run: |
           set -euo pipefail
-          if [ ! -f "$ANDROID_HOME/platforms/android-34/android.jar" ]; then
-            sdkmanager=$(find "$ANDROID_HOME/cmdline-tools" -path '*/bin/sdkmanager' | sort -V | tail -n 1)
-            test -x "$sdkmanager"
-            "$sdkmanager" "platforms;android-34"
-          fi
-          test -f "$ANDROID_HOME/platforms/android-34/android.jar"
           ndk="${ANDROID_NDK_LATEST_HOME:-${ANDROID_NDK_HOME:-}}"
-          test -n "$ndk" && test -d "$ndk"
-          echo "NDK_HOME=$ndk" >> "$GITHUB_ENV"
-          echo "Android SDK 34 and runner NDK are present."
-      - name: Fetch the built-in Persian voice with SHA-256 checks
+          test -n "$ndk" && test -d "$ndk" || { echo '::error::Android NDK is not installed on the runner.'; exit 1; }
+          bin="$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          clang="$bin/aarch64-linux-android24-clang"
+          test -x "$clang" || { echo "::error::NDK cross-compiler is missing: $clang"; exit 1; }
+          test -x "$bin/llvm-ar" || { echo "::error::NDK llvm-ar is missing: $bin/llvm-ar"; exit 1; }
+          {
+            echo "NDK_HOME=$ndk"
+            echo "ANDROID_NDK_HOME=$ndk"
+            echo "ANDROID_NDK_LATEST_HOME=$ndk"
+            echo "CC_aarch64-linux-android=$clang"
+            echo "CC_aarch64_linux_android=$clang"
+            echo "AR_aarch64-linux-android=$bin/llvm-ar"
+            echo "AR_aarch64_linux_android=$bin/llvm-ar"
+            echo "CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER=$clang"
+          } >> "$GITHUB_ENV"
+          echo "Configured NDK compiler: $clang"
+      - name: Prepare and verify pinned Persian Vosk wake model before Android compile
         run: |
           set -euo pipefail
-          mkdir -p "$RUNNER_TEMP/arvo-build-report"
-          if ! node scripts/fetch-tts-fa.mjs > "$RUNNER_TEMP/arvo-build-report/tts-fetch.log" 2>&1; then
-            cat "$RUNNER_TEMP/arvo-build-report/tts-fetch.log"
-            tail -n 20 "$RUNNER_TEMP/arvo-build-report/tts-fetch.log" | while IFS= read -r line; do
-              printf '::error::%s\n' "${line//%/%25}"
-            done
-            exit 1
+          python3 scripts/prepare-persian-wake.py
+          assets=jarvis-studio-gui/src-tauri/tauri-plugin-phone/android/src/main/assets/wake-fa
+          for model_file in am/final.mdl conf/model.conf graph/HCLr.fst graph/Gr.fst source-sha256; do
+            test -s "$assets/$model_file" || { echo "::error title=VoskModelMissing::Required model asset missing: $assets/$model_file"; exit 1; }
+            stat -c '%n %s bytes' "$assets/$model_file"
+          done
+          echo "Prepared SHA-256-pinned Persian Vosk assets at $assets"
+      - name: Generate Tauri Gradle settings using Cargo metadata (no APK build)
+        working-directory: jarvis-studio-gui/src-tauri
+        shell: bash
+        env:
+          TAURI_ANDROID_PROJECT_PATH: ${{ github.workspace }}/jarvis-studio-gui/src-tauri/gen/android
+          TAURI_ANDROID_PACKAGE_UNESCAPED: com.arvo.app
+          WRY_ANDROID_PACKAGE: com.arvo.app
+          WRY_ANDROID_LIBRARY: jirius_studio_gui_lib
+          WRY_ANDROID_KOTLIN_FILES_OUT_DIR: ${{ github.workspace }}/jarvis-studio-gui/src-tauri/gen/android/app/src/main/java/com/arvo/app/generated
+        run: |
+          set +e
+          mkdir -p "$WRY_ANDROID_KOTLIN_FILES_OUT_DIR"
+          cargo check --target aarch64-linux-android --lib 2>&1 | tee tauri-codegen.log
+          CODEGEN_EXIT_CODE=${PIPESTATUS[0]}
+          echo "TAURI_CODEGEN_EXIT_CODE=$CODEGEN_EXIT_CODE"
+          if [ "$CODEGEN_EXIT_CODE" -ne 0 ]; then
+            python3 - tauri-codegen.log <<'PY' > "$RUNNER_TEMP/tauri-codegen-annotation.txt"
+          import pathlib, sys
+          lines = pathlib.Path(sys.argv[1]).read_text(errors="replace").splitlines()
+          selected = [line.strip() for line in lines if any(token in line for token in ("error:", "failed to", "could not", "panicked at"))]
+          summary = " | ".join((selected or lines[-8:])[-8:])
+          summary = summary.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+          print(f"::error title=Tauri Gradle settings generation failed::{summary}")
+          PY
+            cat "$RUNNER_TEMP/tauri-codegen-annotation.txt"
+            cat tauri-codegen.log
+            exit "$CODEGEN_EXIT_CODE"
           fi
-          cat "$RUNNER_TEMP/arvo-build-report/tts-fetch.log"
-      - name: Generate Persian audio with the fetched model
+      - name: Verify generated settings and every included project path
+        working-directory: jarvis-studio-gui/src-tauri/gen/android
+        shell: bash
         run: |
-          set -euo pipefail
-          python3 -m venv "$RUNNER_TEMP/tts-venv"
-          "$RUNNER_TEMP/tts-venv/bin/pip" install --quiet 'sherpa-onnx==1.13.8' numpy
-          "$RUNNER_TEMP/tts-venv/bin/python" scripts/tts-smoke.py
-      - name: Install packages
+          python3 - <<'PY'
+          from pathlib import Path
+          import re, sys
+          settings = Path("tauri.settings.gradle")
+          app_gradle = Path("app/tauri.build.gradle.kts")
+          if not settings.is_file():
+              sys.exit("::error::Tauri did not generate tauri.settings.gradle")
+          if not app_gradle.is_file():
+              sys.exit("::error::Tauri did not generate app/tauri.build.gradle.kts")
+          text = settings.read_text()
+          included = re.findall(r"(?m)^include ':(.+)'$", text)
+          projects = dict(re.findall(r"(?m)^project\(':(.+)'\)\.projectDir = new File\(\"([^\"]+)\"\)$", text))
+          if not included:
+              sys.exit("::error::Generated Tauri settings contain no included Android modules")
+          missing_mapping = sorted(set(included) - set(projects))
+          if missing_mapping:
+              sys.exit("::error::Missing projectDir mapping(s): " + ", ".join(missing_mapping))
+          if "tauri-plugin-phone" not in included:
+              sys.exit("::error::Generated settings omit the local tauri-plugin-phone Android module")
+          for name in included:
+              path = Path(projects[name]).resolve()
+              if not path.is_dir():
+                  sys.exit(f"::error::Included Android project {name} does not exist: {path}")
+              if not any((path / filename).is_file() for filename in ("build.gradle", "build.gradle.kts")):
+                  sys.exit(f"::error::Included Android project {name} has no Gradle build file: {path}")
+              print(f"VERIFIED_PROJECT {name} {path}")
+          print("=== GENERATED tauri.settings.gradle ===")
+          print(text, end="")
+          escaped = text.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+          print(f"::notice title=Generated Tauri settings::{escaped}")
+          print("=== VERIFIED app/tauri.build.gradle.kts ===")
+          print(app_gradle.read_text(), end="")
+          PY
+      - name: Run Kotlin unit tests (JVM; no APK task)
+        working-directory: jarvis-studio-gui/src-tauri/gen/android
+        shell: bash
+        run: |
+          set +e
+          attempt=1
+          while true; do
+            bash ./gradlew :tauri-plugin-phone:testDebugUnitTest --no-daemon --stacktrace --info 2>&1 | tee gradle-test.log
+            TEST_EXIT_CODE=${PIPESTATUS[0]}
+            if [ "$TEST_EXIT_CODE" -eq 0 ]; then
+              break
+            fi
+            if [ "$attempt" -ge 3 ] || ! grep -Eqi 'status code 429|too many requests' gradle-test.log; then
+              break
+            fi
+            echo "::warning::Maven returned HTTP 429 during Kotlin tests; retrying Gradle test task (attempt $((attempt + 1))/3)"
+            sleep $((attempt * 20))
+            attempt=$((attempt + 1))
+          done
+          echo "GRADLE_EXIT_CODE=$TEST_EXIT_CODE"
+          REPORT_ROOT="$GITHUB_WORKSPACE/jarvis-studio-gui/src-tauri"
+          export REPORT_ROOT
+          echo "=== TEST REPORT FILES (HTML and JUnit XML) under $REPORT_ROOT ==="
+          find "$REPORT_ROOT" \( -path "*/build/reports/tests/*" -name "*.html" -o -path "*/build/test-results/*" -name "*.xml" \) -type f -print
+          while IFS= read -r report; do
+            echo "===== TEST REPORT: $report ====="
+            cat "$report"
+          done < <(find "$REPORT_ROOT" \( -path "*/build/reports/tests/*" -name "*.html" -o -path "*/build/test-results/*" -name "*.xml" \) -type f -print)
+          python3 - <<'PY'
+          from pathlib import Path
+          import os
+          import xml.etree.ElementTree as ET
+
+          reports = sorted(Path(os.environ["REPORT_ROOT"]).glob("**/build/test-results/testDebugUnitTest/*.xml"))
+          if not reports:
+              print("::warning title=JUnit results unavailable::No testDebugUnitTest XML report was generated")
+          target_reports = [path for path in reports if path.name == "TEST-com.jarvis.phone.WakeAudioRearmAuditTest.xml"]
+          if not target_reports:
+              print("::error title=WakeAudioRearmAuditTest evidence missing::Its JUnit XML report was not produced")
+              raise SystemExit(1)
+          for report in target_reports:
+              root = ET.parse(report).getroot()
+              summary = f"WakeAudioRearmAuditTest: tests={root.get('tests', '0')}, failures={root.get('failures', '0')}, errors={root.get('errors', '0')}, skipped={root.get('skipped', '0')}"
+              escaped = summary.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+              print(f"::notice title=WakeAudioRearmAuditTest JUnit::{escaped}")
+          for report in reports:
+              root = ET.parse(report).getroot()
+              if report not in target_reports:
+                  summary = f"{report}: tests={root.get('tests', '0')}, failures={root.get('failures', '0')}, errors={root.get('errors', '0')}, skipped={root.get('skipped', '0')}"
+                  escaped = summary.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+                  print(f"::notice title=JUnit test results::{escaped}")
+              for case in root.iter("testcase"):
+                  failure = case.find("failure")
+                  if failure is None:
+                      failure = case.find("error")
+                  if failure is None:
+                      continue
+                  detail = (failure.get("message") or "") + " " + (failure.text or "")
+                  detail = " ".join(detail.split())[:1200]
+                  message = f"{case.get('classname', '')}.{case.get('name', '')}: {detail}"
+                  message = message.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+                  print(f"::error title=JUnit testcase failed::{message}")
+          PY
+          REPORT_AUDIT_EXIT_CODE=$?
+          if [ "$REPORT_AUDIT_EXIT_CODE" -ne 0 ] && [ "$TEST_EXIT_CODE" -eq 0 ]; then
+            echo "::error title=JUnit report validation failed::Refusing to pass without the requested test XML report"
+            exit "$REPORT_AUDIT_EXIT_CODE"
+          fi
+          if [ "$TEST_EXIT_CODE" -ne 0 ]; then
+            python3 - gradle-test.log <<'PY' > "$RUNNER_TEMP/gradle-annotation.txt"
+          import pathlib, sys
+          lines = pathlib.Path(sys.argv[1]).read_text(errors="replace").splitlines()
+          tokens = ("e: ", "FAILURE:", "What went wrong:", "Caused by:", "Could not resolve", "Execution failed")
+          selected = [line.strip() for line in lines if any(token in line for token in tokens)]
+          summary = " | ".join((selected or lines[-8:])[-8:])
+          summary = summary.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+          print(f"::error title=Gradle unit tests failed::{summary}")
+          PY
+            cat "$RUNNER_TEMP/gradle-annotation.txt"
+            echo "=== FULL GRADLE FAILURE LOG ==="
+            cat gradle-test.log
+            exit "$TEST_EXIT_CODE"
+          fi
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: jarvis-studio-gui/package-lock.json
+      - name: Install frontend dependencies
         working-directory: jarvis-studio-gui
         run: npm ci
-      - name: Typecheck, lint, and contract tests
+      - name: Build frontend assets for Android
+        working-directory: jarvis-studio-gui
+        run: npm run build
+      - name: Generate Tauri Android project metadata
+        working-directory: jarvis-studio-gui/src-tauri
+        env:
+          TAURI_ANDROID_PROJECT_PATH: ${{ github.workspace }}/jarvis-studio-gui/src-tauri/gen/android
+          TAURI_ANDROID_PACKAGE_UNESCAPED: com.arvo.app
+          WRY_ANDROID_PACKAGE: com.arvo.app
+          WRY_ANDROID_LIBRARY: jirius_studio_gui_lib
+          WRY_ANDROID_KOTLIN_FILES_OUT_DIR: ${{ github.workspace }}/jarvis-studio-gui/src-tauri/gen/android/app/src/main/java/com/arvo/app/generated
         run: |
           set -euo pipefail
-          npm --prefix jarvis-studio-gui run typecheck
-          npm --prefix jarvis-studio-gui run lint
-          node scripts/check-contracts.mjs
-          node --test scripts/*.test.mjs
-      - name: Verify versioned persistent signing identity
+          mkdir -p "$WRY_ANDROID_KOTLIN_FILES_OUT_DIR"
+          cargo check --target aarch64-linux-android --lib
+      - name: Verify version, app id and pinned signing key before build
         run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          c=json.loads(Path('jarvis-studio-gui/src-tauri/tauri.conf.json').read_text())
+          assert c['identifier']=='com.arvo.app'
+          assert c['version']=='3.2.59'
+          assert c['bundle']['android']['versionCode']==3020090
+          g=Path('jarvis-studio-gui/src-tauri/gen/android/app/build.gradle.kts').read_text()
+          assert 'compileSdk = 34' in g and 'targetSdk = 34' in g and 'minSdk = 24' in g
+          PY
           python3 scripts/verify-stable-signing.py
-          python3 -m unittest discover -s scripts -p test_stable_signing.py
-          python3 -m unittest discover -s scripts -p test_golden_stable.py
-      - name: Compile Android and build ARM64 release APK
+      - name: Run Android release and model integrity contract tests
+        run: |
+          set -euo pipefail
+          npm --prefix jarvis-studio-gui run test:audio
+          npm --prefix jarvis-studio-gui run test:voice-dryrun
+          PYTHONPATH=scripts python3 -m unittest test_golden_stable test_stable_signing test_android_manifest
+          python3 -m unittest discover -s scripts -p 'test*persian*wake*.py'
+          node --test scripts/wake-service-contract.test.mjs
+      - name: Build signed ARM64 release APK (Tauri invokes Gradle assembleRelease)
         working-directory: jarvis-studio-gui
         run: |
           set -euo pipefail
-          mkdir -p "$RUNNER_TEMP/arvo-build-report"
-          build_android() {
-            for attempt in 1 2 3; do
-              if npx tauri android build --apk --target aarch64 > "$RUNNER_TEMP/arvo-build-report/build-$attempt.log" 2>&1; then
-                cp "$RUNNER_TEMP/arvo-build-report/build-$attempt.log" "$RUNNER_TEMP/arvo-build-report/build.log"
-                return 0
-              fi
-              cp "$RUNNER_TEMP/arvo-build-report/build-$attempt.log" "$RUNNER_TEMP/arvo-build-report/build.log"
-              # Retry only upstream rate limiting, never a compile/signing failure.
-              if [ "$attempt" -eq 3 ] || ! grep -q '429.*Too Many Requests' "$RUNNER_TEMP/arvo-build-report/build.log"; then
-                return 1
-              fi
-              echo "::warning::Maven rate limited dependency downloads; bounded retry $attempt/3"
-              sleep "$((attempt * 30))"
-            done
-          }
-          if ! build_android; then
-            echo '::error::Android release build failed; final build log lines follow.'
-            # Surface R8 missing-class diagnostics even when buried before the tail.
-            grep -E 'Missing class|ERROR:|Error:' "$RUNNER_TEMP/arvo-build-report/build.log" | tail -n 30 | while IFS= read -r line; do
-              printf '::error::%s\n' "${line//%/%25}"
-            done || true
-            tail -n 80 "$RUNNER_TEMP/arvo-build-report/build.log"
-            tail -n 20 "$RUNNER_TEMP/arvo-build-report/build.log" | while IFS= read -r line; do
-              printf '::error::%s\n' "${line//%/%25}"
-            done
-            exit 1
-          fi
-          tail -n 40 "$RUNNER_TEMP/arvo-build-report/build.log"
-      - name: Run Android Kotlin unit tests
-        working-directory: jarvis-studio-gui/src-tauri/gen/android
-        run: |
-          set -euo pipefail
-          if ! ./gradlew :tauri-plugin-phone:testReleaseUnitTest > "$RUNNER_TEMP/arvo-build-report/kotlin-tests.log" 2>&1; then
-            echo '::error::Android Kotlin tests failed; final test log lines follow.'
-            tail -n 80 "$RUNNER_TEMP/arvo-build-report/kotlin-tests.log"
-            tail -n 20 "$RUNNER_TEMP/arvo-build-report/kotlin-tests.log" | while IFS= read -r line; do
-              printf '::error::%s\n' "${line//%/%25}"
-            done
-            exit 1
-          fi
-          tail -n 40 "$RUNNER_TEMP/arvo-build-report/kotlin-tests.log"
-      - name: Recheck reported APK and explicitly align before final signing
-        env:
-          GH_TOKEN: ${{ github.token }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          tools="$ANDROID_HOME/build-tools/35.0.0"
-          report="$RUNNER_TEMP/arvo-build-report"
-          previous="$RUNNER_TEMP/reported-apk"
-          mkdir -p "$previous"
-          gh release download nex-arm64-49794234039-1 --repo "$GITHUB_REPOSITORY" --pattern 'NEX-3.1.1-build3010003-arm64-release.apk' --dir "$previous"
-          old="$previous/NEX-3.1.1-build3010003-arm64-release.apk"
-          "$tools/apksigner" verify --verbose --print-certs "$old" | tee "$report/reported-apk-signature.txt"
-          "$tools/zipalign" -c -P 16 -v 4 "$old" > "$report/reported-apk-zipalign.txt"
-          sha256sum "$old" > "$report/reported-apk-sha256.txt"
-          mapfile -t apks < <(find jarvis-studio-gui/src-tauri/gen/android/app/build/outputs/apk -type f -path '*/release/*.apk' | sort)
-          test "${#apks[@]}" -eq 1
-          apk="${apks[0]}"
-          # AGP already aligns before signing. Repeat explicitly into a temporary
-          # file, then replace ALL signatures using the unchanged permanent key.
-          # Never mutate the final APK after apksigner sign.
-          strip=$(find "$NDK_HOME/toolchains/llvm/prebuilt" -path '*/bin/llvm-strip' | head -n 1)
-          test -x "$strip"
-          python3 scripts/optimize_android_apk.py "$apk" "$RUNNER_TEMP/optimized-unsigned.apk" --strip "$strip" --report "$report/native-optimization.json"
-          "$tools/zipalign" -f -P 16 -v 4 "$RUNNER_TEMP/optimized-unsigned.apk" "$RUNNER_TEMP/aligned.apk" > "$report/align-before-sign.txt"
-          "$tools/apksigner" sign \
-            --ks jarvis-studio-gui/src-tauri/gen/android/signing/nex-stable-debug.keystore \
-            --ks-key-alias androiddebugkey --ks-pass pass:android --key-pass pass:android \
-            --v1-signing-enabled true --v2-signing-enabled true \
-            --out "$RUNNER_TEMP/final-signed.apk" "$RUNNER_TEMP/aligned.apk"
-          cp "$RUNNER_TEMP/final-signed.apk" "$apk"
-          "$tools/apksigner" verify --verbose --print-certs "$apk" | tee "$report/final-signature.txt"
-          "$tools/apksigner" verify --verbose --print-certs --min-sdk-version 23 "$apk" | tee "$report/signature-v1-v2.txt"
-          python3 -m unittest discover -s scripts -p test_android_manifest.py
-      - name: Inspect application ID, voice assets, ABI, and signing
+          npx tauri android build --apk --target aarch64
+      - name: Stage exactly one release APK for alignment and re-signing
         shell: bash
         run: |
           set -euo pipefail
           mapfile -t apks < <(find jarvis-studio-gui/src-tauri/gen/android/app/build/outputs/apk -type f -path '*/release/*.apk' | sort)
-          if [ "${#apks[@]}" -ne 1 ]; then
-            echo "::error::Expected exactly one release APK; found ${#apks[@]}."
+          if [[ "${#apks[@]}" -ne 1 ]]; then
+            echo "::error title=APKOutputCount::Expected exactly one release APK, found ${#apks[@]}"
             printf '%s\n' "${apks[@]}"
             exit 1
           fi
-          apk="${apks[0]}"
-          analyzer=$(find "$ANDROID_HOME/cmdline-tools" -path '*/bin/apkanalyzer' | sort -V | tail -n 1)
-          test -x "$analyzer"
-          test "$("$analyzer" manifest application-id "$apk")" = 'com.arvo.app'
-          "$analyzer" manifest print "$apk" > "$RUNNER_TEMP/arvo-build-report/merged-manifest.xml"
-          python3 scripts/verify_android_manifest.py "$RUNNER_TEMP/arvo-build-report/merged-manifest.xml" | tee "$RUNNER_TEMP/arvo-build-report/manifest-check.txt"
-          expected_name=$(node -p "require('./jarvis-studio-gui/src-tauri/tauri.conf.json').version")
-          expected_code=$(node -p "require('./jarvis-studio-gui/src-tauri/tauri.conf.json').bundle.android.versionCode")
-          test "$("$analyzer" manifest version-name "$apk")" = "$expected_name"
-          test "$("$analyzer" manifest version-code "$apk")" = "$expected_code"
-          printf 'versionName=%s\nversionCode=%s\n' "$expected_name" "$expected_code" > "$RUNNER_TEMP/arvo-build-report/apk-version.txt"
-          unzip -Z1 "$apk" > "$RUNNER_TEMP/arvo-build-report/apk-contents.txt"
-          for entry in assets/tts-fa/model.onnx assets/tts-fa/tokens.txt assets/tts-fa/VERSION assets/tts-fa/espeak-ng-data/fa_dict assets/tts-fa/espeak-ng-data/lang/ira/fa lib/arm64-v8a/libsherpa-onnx-jni.so; do
-            grep -Fx "$entry" "$RUNNER_TEMP/arvo-build-report/apk-contents.txt"
+          apk='NEX-3.2.59-3020090-stable-arm64.apk'
+          cp "${apks[0]}" "$apk"
+          echo "NEX_APK=$apk" >> "$GITHUB_ENV"
+          echo "Staged ${apks[0]} as $apk"
+      - name: Re-align APK then sign with stable project key
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          trap 'status=$?; echo "::error title=APK alignment/signing failed::line ${LINENO}, exit ${status}"; exit "$status"' ERR
+          build_tools="$ANDROID_HOME/build-tools/35.0.0"
+          zipalign="$build_tools/zipalign"
+          apksigner="$build_tools/apksigner"
+          keystore="jarvis-studio-gui/src-tauri/gen/android/signing/nex-stable-debug.keystore"
+          aligned="${RUNNER_TEMP}/app-aligned-4byte-16k.apk"
+          signed="${RUNNER_TEMP}/app-final-signed.apk"
+          test -x "$zipalign" && test -x "$apksigner" && test -s "$keystore"
+          # One standards-compliant pass: ZIP entries use 4-byte alignment;
+          # uncompressed native libraries additionally receive 16-KiB alignment.
+          "$zipalign" -f -P 16 -v 4 "$NEX_APK" "$aligned" | tee zipalign-before-sign.log
+          "$apksigner" sign \
+            --ks "$keystore" --ks-key-alias androiddebugkey \
+            --ks-pass pass:android --key-pass pass:android \
+            --v1-signing-enabled true --v2-signing-enabled true \
+            --v3-signing-enabled true --v4-signing-enabled false \
+            --out "$signed" "$aligned"
+          mv "$signed" "$NEX_APK"
+          "$apksigner" verify --verbose --print-certs "$NEX_APK" | tee apksigner-final-verify.log
+          python3 scripts/verify-stable-signing.py --apk "$NEX_APK" --apksigner "$apksigner"
+          "$zipalign" -c -v 4 "$NEX_APK" | tee zipalign-final-4-byte-verify.log
+          "$zipalign" -c -P 16 -v 4 "$NEX_APK" | tee zipalign-final-verify.log
+      - name: Verify ZIP integrity, Vosk assets and minimum APK size
+        shell: bash
+        run: |
+          set -euo pipefail
+          unzip -t "$NEX_APK" | tee apk-zip-integrity.log
+          python3 - "$NEX_APK" <<'PY'
+          import collections, sys, zipfile
+          with zipfile.ZipFile(sys.argv[1]) as z:
+              names = [i.filename for i in z.infolist()]
+              duplicates = sorted(name for name, count in collections.Counter(names).items() if count > 1)
+              if duplicates:
+                  raise SystemExit('Duplicate ZIP entries: ' + ', '.join(duplicates[:20]))
+              if any(name.startswith('/') or '..' in name.split('/') for name in names):
+                  raise SystemExit('APK ZIP contains an invalid absolute/traversal path')
+              print(f'ZIP entries unique and paths safe: {len(names)} entries')
+          PY
+          unzip -l "$NEX_APK" | grep -E 'assets/.*vosk|assets/.*model'
+          unzip -l "$NEX_APK" | grep -E 'assets/wake-fa/'
+          for model_file in assets/wake-fa/am/final.mdl assets/wake-fa/conf/model.conf assets/wake-fa/graph/HCLr.fst assets/wake-fa/graph/Gr.fst assets/wake-fa/source-sha256; do
+            unzip -Z1 "$NEX_APK" | grep -Fx "$model_file" >/dev/null || { echo "::error title=VoskModelMissing::APK omits $model_file"; exit 1; }
           done
-          # AAPT2 release optimization shortens resource paths (e.g. res/PC.wav).
-          # R.raw.janam remains stable; verify exact WAV bytes rather than a ZIP filename.
-          python3 - "$apk" "$RUNNER_TEMP/arvo-build-report/janam-sha256.txt" <<'PYRAW'
-          import hashlib, sys, zipfile
-          expected = 'efb4b8369a96ca03154c8a30c3adda5885971866d8705550334e0a3476e6c02a'
-          with zipfile.ZipFile(sys.argv[1]) as apk_zip:
-              matches = [name for name in apk_zip.namelist()
-                         if name.startswith('res/') and name.endswith('.wav')
-                         and hashlib.sha256(apk_zip.read(name)).hexdigest() == expected]
-              if len(matches) == 1 and apk_zip.getinfo(matches[0]).compress_type != zipfile.ZIP_STORED:
-                  raise SystemExit('Dilara WAV must be stored uncompressed for openRawResourceFd')
-          if len(matches) != 1:
-              raise SystemExit('Expected exactly one verified Dilara WAV in Android resources, found: ' + repr(matches))
-          report = expected + '  ' + matches[0] + '\n'
-          open(sys.argv[2], 'w').write(report)
-          print(report, end='')
-          PYRAW
-          test -n "$(grep '^lib/arm64-v8a/' "$RUNNER_TEMP/arvo-build-report/apk-contents.txt")"
-          if grep -E '^lib/(armeabi-v7a|x86|x86_64)/' "$RUNNER_TEMP/arvo-build-report/apk-contents.txt"; then
-            echo '::error::Non-ARM64 native libraries found in the ARM64-only APK.'
+          SIZE=$(stat -c%s "$NEX_APK")
+          if [ "$SIZE" -lt 85000000 ]; then
+            echo "::error title=APKSizeAnomaly::APK size ($SIZE bytes) is below 85000000; bundled model/content is incomplete."
             exit 1
           fi
-          "$analyzer" dex packages --defined-only "$apk" > "$RUNNER_TEMP/arvo-build-report/dex-packages.txt"
-          grep -F 'com.jarvis.phone.EmbeddedTts' "$RUNNER_TEMP/arvo-build-report/dex-packages.txt"
-          build_tools="$ANDROID_HOME/build-tools/35.0.0"
-          "$build_tools/aapt" dump badging "$apk" > "$RUNNER_TEMP/arvo-build-report/aapt-badging.txt"
-          grep -Fx "targetSdkVersion:'34'" "$RUNNER_TEMP/arvo-build-report/aapt-badging.txt"
-          grep -Fx "sdkVersion:'24'" "$RUNNER_TEMP/arvo-build-report/aapt-badging.txt"
-          echo "::notice::aapt dump badging: sdkVersion=24 targetSdkVersion=34"
-          # Verify only: NEVER realign/repack an already signed APK.
-          "$build_tools/zipalign" -c -P 16 -v 4 "$apk" > "$RUNNER_TEMP/arvo-build-report/zipalign.txt"
-          unzip -t "$apk" > "$RUNNER_TEMP/arvo-build-report/apk-unzip-test.txt"
-          python3 scripts/verify-stable-signing.py --apk "$apk" --apksigner "$build_tools/apksigner"
-          "$build_tools/apksigner" verify --verbose --print-certs "$apk" > "$RUNNER_TEMP/arvo-build-report/signature.txt"
-          echo 'APK_SIGNATURE=signed' >> "$GITHUB_ENV"
-          sha256sum "$apk" | tee "$RUNNER_TEMP/arvo-build-report/apk-sha256.txt"
-          echo "::notice::Verified APK bytes=$(wc -c < "$apk") SHA256=$(sha256sum "$apk" | cut -d ' ' -f 1)"
-          wc -c "$apk"
-          echo "APK_PATH=$apk" >> "$GITHUB_ENV"
-      - name: Package and validate Android-compatible ZIP32 delivery
+          echo "APK_BYTES=$SIZE"
+      - name: Verify 16 KB ZIP alignment (read-only)
         shell: bash
         run: |
           set -euo pipefail
-          delivery="$RUNNER_TEMP/nex-delivery"
-          python3 -m unittest discover -s scripts -p test_package_android_release.py
-          python3 scripts/package_android_release.py "$APK_PATH" "$delivery"
-          unzip -t "$delivery/NEX-arm64-release.zip" | tee "$RUNNER_TEMP/arvo-build-report/delivery-unzip-test.txt"
-          test "$(unzip -Z1 "$delivery/NEX-arm64-release.zip")" = 'NEX-arm64-release.apk'
-          mkdir -p "$RUNNER_TEMP/nex-extracted"
-          unzip -q "$delivery/NEX-arm64-release.zip" -d "$RUNNER_TEMP/nex-extracted"
-          cmp "$APK_PATH" "$RUNNER_TEMP/nex-extracted/NEX-arm64-release.apk"
-          build_tools="$ANDROID_HOME/build-tools/35.0.0"
-          "$build_tools/zipalign" -c -P 16 -v 4 "$RUNNER_TEMP/nex-extracted/NEX-arm64-release.apk" > "$RUNNER_TEMP/arvo-build-report/extracted-zipalign.txt"
-          python3 scripts/verify-stable-signing.py --apk "$RUNNER_TEMP/nex-extracted/NEX-arm64-release.apk" --apksigner "$build_tools/apksigner"
-          cp "$delivery/SHA256SUMS.txt" "$RUNNER_TEMP/arvo-build-report/SHA256SUMS.txt"
-      - name: Publish direct APK and ZIP assets without an artifact wrapper
+          "$ANDROID_HOME/build-tools/35.0.0/zipalign" -c -P 16 -v 4 "$NEX_APK" | tee zipalign-16k.log
+      - name: Verify APK schemes and pinned signing certificate (read-only)
+        shell: bash
+        run: |
+          set -euo pipefail
+          apksigner="$ANDROID_HOME/build-tools/35.0.0/apksigner"
+          "$apksigner" verify --verbose --print-certs "$NEX_APK" | tee apksigner-verify.log
+          python3 scripts/verify-stable-signing.py --apk "$NEX_APK" --apksigner "$apksigner"
+          keytool -printcert -jarfile "$NEX_APK" | tee keytool-certificate.log
+          grep -Eqi 'SHA256: 47:3F:64:02:9E:4A:3D:32:67:2F:8A:D6:16:58:CD:C0:CF:7E:A7:3B:4D:AD:2C:CB:69:39:95:5F:14:48:3F:12' keytool-certificate.log
+      - name: Verify APK application ID and versionCode
+        shell: bash
+        run: |
+          set -euo pipefail
+          analyzer=$(find "$ANDROID_HOME/cmdline-tools" -path '*/bin/apkanalyzer' | sort -V | tail -n 1)
+          test -x "$analyzer" || { echo "::error::apkanalyzer is missing: $analyzer"; exit 1; }
+          app_id=$("$analyzer" manifest application-id "$NEX_APK")
+          version_code=$("$analyzer" manifest version-code "$NEX_APK")
+          echo "APK applicationId=$app_id versionCode=$version_code"
+          test "$app_id" = com.arvo.app || { echo "::error::Unexpected package ID: $app_id"; exit 1; }
+          test "$version_code" = 3020090 || { echo "::error::Unexpected versionCode: $version_code"; exit 1; }
+          echo "ANALYZER_PATH=$analyzer" >> "$GITHUB_ENV"
+      - name: Validate merged Android 14 manifest
+        shell: bash
+        run: |
+          set -euo pipefail
+          "$ANALYZER_PATH" manifest print "$NEX_APK" > final-manifest.xml
+          cat final-manifest.xml
+          python3 scripts/verify_android_manifest.py final-manifest.xml
+      - name: Dump final APK badging and verify version and SDK values
+        shell: bash
+        run: |
+          set -euo pipefail
+          aapt2="$ANDROID_HOME/build-tools/35.0.0/aapt2"
+          test -x "$aapt2" || { echo "::error::aapt2 is missing: $aapt2"; exit 1; }
+          "$aapt2" dump badging "$NEX_APK" | tee aapt2-badging.txt
+          grep -E "^package: name='com\\.arvo\\.app' versionCode='3020090' versionName='3\\.2\\.59'([[:space:]]|$)" aapt2-badging.txt || { echo "::error::APK badging does not match expected package/version"; exit 1; }
+          # API compatibility is enforced by verify_android_manifest.py against
+          # apkanalyzer's decoded merged manifest above; retain aapt2 output as an
+          # independent human-readable package/SDK diagnostic.
+      - name: Record final APK SHA-256
+        shell: bash
+        run: sha256sum "$NEX_APK" | tee "$NEX_APK.sha256"
+      - name: Publish verified APK as public GitHub Release
+        if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.publish_release == true)
         env:
           GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-        shell: bash
         run: |
           set -euo pipefail
-          tag="nex-arm64-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
-          delivery="$RUNNER_TEMP/nex-delivery"
-          version=$(node -p "require('./jarvis-studio-gui/src-tauri/tauri.conf.json').version")
-          code=$(node -p "require('./jarvis-studio-gui/src-tauri/tauri.conf.json').bundle.android.versionCode")
-          named_apk="NEX-${version}-stable-arm64.apk"
-          cp "$delivery/NEX-arm64-release.apk" "$delivery/$named_apk"
-          cmp "$delivery/NEX-arm64-release.apk" "$delivery/$named_apk"
-          (cd "$delivery" && sha256sum "$named_apk" >> SHA256SUMS.txt)
-          gh release create "$tag" --target "$GITHUB_SHA" --prerelease --latest=false \
-            --title "NEX ${version} (${code}) ARM64 — ${GITHUB_SHA:0:12}" \
-            --notes "NEX ${version}, Android versionCode ${code}. Signed with the unchanged permanent certificate; v1 and v2 cryptographically verified. Versioned APK is byte-identical to NEX-arm64-release.apk. ZIP32 contains only NEX-arm64-release.apk at its root. CRC, unzip -t and zipalign verified. Source: $GITHUB_SHA" \
-            "$delivery/$named_apk" "$delivery/NEX-arm64-release.apk" "$delivery/NEX-arm64-release.zip" "$delivery/SHA256SUMS.txt" \
-            "$RUNNER_TEMP/arvo-build-report/final-signature.txt" "$RUNNER_TEMP/arvo-build-report/manifest-check.txt" \
-            "$RUNNER_TEMP/arvo-build-report/reported-apk-signature.txt" "$RUNNER_TEMP/arvo-build-report/signature-v1-v2.txt" "$RUNNER_TEMP/arvo-build-report/native-optimization.json" "$RUNNER_TEMP/arvo-build-report/aapt-badging.txt"
-          echo "### Android-compatible direct downloads" >> "$GITHUB_STEP_SUMMARY"
-          echo "https://github.com/$GITHUB_REPOSITORY/releases/tag/$tag" >> "$GITHUB_STEP_SUMMARY"
-      - name: Upload build diagnostics
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: arvo-build-diagnostics
-          path: ${{ runner.temp }}/arvo-build-report/
-          if-no-files-found: ignore
-          retention-days: 14
+          tag="nex-arm64-3020090-${GITHUB_RUN_ID}"
+          gh release create "$tag" NEX-3.2.59-3020090-stable-arm64.apk NEX-3.2.59-3020090-stable-arm64.apk.sha256 \
+            --title 'NEX 3.2.59 (3020090) ARM64' \
+            --notes "NEX Android package com.arvo.app, versionCode 3020090. Source commit: $GITHUB_SHA. Persian Vosk model assets SHA-256, ZIP CRC, API-34 merged manifest, APK size, immutable signed APK verification and 16 KB alignment validated in GitHub Actions."

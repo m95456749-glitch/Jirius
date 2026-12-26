@@ -79,9 +79,15 @@ export async function setCloudAudioProvider(provider: CloudAudioProvider | null)
   await write(PROVIDER_NAME, provider);
 }
 
+/** Human-readable name for an audio consent provider in user-facing messages. */
+function providerLabel(provider: CloudAudioProvider): string {
+  return provider === "groq" ? "Groq" : provider === "android" ? "Android" : "Google";
+}
+
 export async function requireCloudAudioConsent(provider: CloudAudioProvider): Promise<void> {
   if (changing || unconfirmedWrites.size || await getCloudAudioProvider() !== provider || !(await hasCloudAudioConsent(provider)) || changing || unconfirmedWrites.size) {
-    throw new Error(`ارسال صوت به ${provider === "groq" ? "Groq" : "Google"} نیازمند انتخاب مقصد و اجازهٔ صریح در تنظیمات صدا است. Audio upload to ${provider === "groq" ? "Groq" : "Google"} requires your explicit permission in Settings → Voice.`);
+    const label = providerLabel(provider);
+    throw new Error(`ارسال صوت به ${label} نیازمند انتخاب مقصد و اجازهٔ صریح در تنظیمات صدا است. Audio upload to ${label} requires your explicit permission in Settings → Voice.`);
   }
 }
 

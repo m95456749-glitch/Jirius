@@ -2,46 +2,111 @@
 """Check the intentionally public NEX community-build identity; optionally verify an APK."""
 import argparse
 import hashlib
-import os
+import hmac
 from pathlib import Path
 import re
 import shutil
+import struct
 import subprocess
 
 ROOT = Path(__file__).resolve().parents[1]
 SIGNING = ROOT / 'jarvis-studio-gui/src-tauri/gen/android/signing'
+JKS_MAGIC = 0xFEEDFEED
+JKS_INTEGRITY_PHRASE = b'Mighty Aphrodite'
+
+
+def pinned_jks_certificate(keystore: Path, password: str, alias_wanted: str) -> bytes:
+    """Read and integrity-check a JKS certificate using only the Python stdlib.
+
+    JKS stores the X.509 chain in cleartext even though the private-key blob is
+    encrypted. Its trailing SHA-1 integrity digest is keyed with the store
+    password, as specified by the JKS format.
+    """
+    data = keystore.read_bytes()
+    offset = 0
+
+    def take(length):
+        nonlocal offset
+        if length < 0 or offset + length > len(data):
+            raise ValueError('Truncated or malformed JKS keystore')
+        result = data[offset:offset + length]
+        offset += length
+        return result
+
+    def u2():
+        return struct.unpack('>H', take(2))[0]
+
+    def u4():
+        return struct.unpack('>I', take(4))[0]
+
+    def read_utf():
+        try:
+            return take(u2()).decode('utf-8')
+        except UnicodeDecodeError as error:
+            raise ValueError('Unsupported alias/certificate encoding in JKS') from error
+
+    if u4() != JKS_MAGIC or u4() not in (1, 2):
+        raise ValueError('Signing keystore is not a supported JKS file')
+    entry_count = u4()
+    found = None
+    for _ in range(entry_count):
+        tag = u4()
+        alias = read_utf()
+        take(8)  # creation timestamp
+        if tag == 1:  # PrivateKeyEntry: skip encrypted key, read X.509 chain
+            take(u4())
+            chain_count = u4()
+            for chain_index in range(chain_count):
+                cert_type = read_utf()
+                cert = take(u4())
+                if alias == alias_wanted and chain_index == 0 and cert_type == 'X.509':
+                    found = cert
+        elif tag == 2:  # TrustedCertificateEntry
+            cert_type = read_utf()
+            cert = take(u4())
+            if alias == alias_wanted and cert_type == 'X.509':
+                found = cert
+        else:
+            raise ValueError(f'Unsupported JKS entry type: {tag}')
+
+    body_end = offset
+    stored_digest = take(20)
+    if offset != len(data):
+        raise ValueError('Trailing data in signing JKS keystore')
+    integrity_key = password.encode('utf-16-be') + JKS_INTEGRITY_PHRASE
+    calculated_digest = hashlib.sha1(integrity_key + data[:body_end]).digest()
+    if not hmac.compare_digest(stored_digest, calculated_digest):
+        raise ValueError('Signing JKS integrity check failed (wrong password or damaged file)')
+    if found is None:
+        raise ValueError(f'Alias {alias_wanted!r} has no X.509 signing certificate')
+    return found
 
 
 def verify(apk=None, apksigner=None):
     expected = (SIGNING / 'certificate.sha256').read_text().strip().lower()
     if not re.fullmatch(r'[a-f0-9]{64}', expected):
         raise ValueError('Invalid pinned signing certificate digest')
-    keytool = shutil.which('keytool')
-    if not keytool and os.environ.get('JAVA_HOME'):
-        keytool = str(Path(os.environ['JAVA_HOME']) / 'bin/keytool')
-    if not keytool:
-        raise ValueError('keytool is required to verify the persistent signing identity')
-    # Passwords are deliberately public, not repository secrets.
-    certificate = subprocess.run([
-        keytool, '-exportcert', '-keystore', str(SIGNING / 'nex-stable-debug.keystore'),
-        '-storetype', 'JKS', '-storepass', 'android', '-alias', 'androiddebugkey',
-    ], check=True, capture_output=True).stdout
+    # The JKS certificate and password are intentionally public community-build inputs.
+    certificate = pinned_jks_certificate(
+        SIGNING / 'nex-stable-debug.keystore', 'android', 'androiddebugkey')
     if hashlib.sha256(certificate).hexdigest() != expected:
         raise ValueError('Versioned keystore does not match the pinned NEX certificate')
     if apk:
         tool = str(apksigner) if apksigner else shutil.which('apksigner')
         if not tool:
             raise ValueError('Supply --apksigner or put Android apksigner on PATH')
-        result = subprocess.run([tool, 'verify', '--verbose', '--print-certs', '--min-sdk-version', '23', str(apk)],
+        legacy = subprocess.run([tool, 'verify', '--verbose', '--print-certs', '--min-sdk-version', '23', str(apk)],
                                 check=True, capture_output=True, text=True)
         digests = re.findall(r'^Signer #\d+ certificate SHA-256 digest:\s*([a-fA-F0-9:]+)\s*$',
-                             result.stdout, re.MULTILINE)
+                             legacy.stdout, re.MULTILINE)
         if len(digests) != 1 or digests[0].replace(':', '').lower() != expected:
-            raise ValueError(f'APK is not signed exclusively with the pinned NEX certificate: expected={expected}, found={digests}, output={result.stdout}')
-        # Include API 23 in verification solely to exercise JAR/v1 as well as v2;
-        # the application's actual supported minSdk remains 24.
-        for scheme in ('v1', 'v2'):
-            if not re.search(r'^Verified using ' + scheme + r' scheme[^\r\n]*:\s*true\s*$', result.stdout, re.MULTILINE):
+            raise ValueError(f'APK is not signed exclusively with the pinned NEX certificate: expected={expected}, found={digests}, output={legacy.stdout}')
+        # API 23 exercises v1 compatibility; API 24 is the APK's actual minimum and
+        # confirms v2/v3 verification on the supported platform range.
+        modern = subprocess.run([tool, 'verify', '--verbose', '--print-certs', '--min-sdk-version', '24', str(apk)],
+                                check=True, capture_output=True, text=True)
+        for scheme, output in (('v1', legacy.stdout), ('v2', legacy.stdout), ('v2', modern.stdout), ('v3', modern.stdout)):
+            if not re.search(r'^Verified using ' + scheme + r' scheme[^\r\n]*:\s*true\s*$', output, re.MULTILINE):
                 raise ValueError('APK signature scheme ' + scheme + ' is missing or not verified')
     print('PASS: persistent NEX certificate SHA-256 ' + expected)
 

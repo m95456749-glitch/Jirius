@@ -49,9 +49,49 @@ class PcmSpeechPlayerTest {
     fun `acknowledges chunks after write and completes only when audio drains`() {
         val sink = FakeSink()
         val completed = CountDownLatch(1)
-        val chunkAck = CountDownLatch(1)
+        val chunkAck = CountDownLatch(2)
         var completionError: String? = null
+        var chunkAccepted = true
+        val player = PcmSpeechPlayer(sink) { error ->
+            completionError = error
+            completed.countDown()
+        }
+
+        assertTrue(player.start())
+        assertTrue(player.enqueue(byteArrayOf(1, 0, 2, 0)) { ok, _ ->
+            chunkAccepted = chunkAccepted && ok
+            chunkAck.countDown()
+        })
+        assertTrue(sink.wrote.await(1, TimeUnit.SECONDS))
+        assertTrue(player.enqueue(byteArrayOf(3, 0, 4, 0)) { ok, _ ->
+            chunkAccepted = chunkAccepted && ok
+            chunkAck.countDown()
+        })
+        assertTrue(chunkAck.await(1, TimeUnit.SECONDS))
+        assertTrue(chunkAccepted)
+        assertTrue(player.finish())
+        assertFalse(completed.await(30, TimeUnit.MILLISECONDS))
+
+        assertEquals(260, PcmSpeechPlayer.DAC_PREROLL_MS)
+        val preRollFrames = PcmSpeechPlayer.SAMPLE_RATE * PcmSpeechPlayer.DAC_PREROLL_MS / 1_000
+        sink.framesPlayed.set((preRollFrames + 4).toLong())
+        assertTrue(completed.await(1, TimeUnit.SECONDS))
+        assertTrue(player.awaitStopped(1_000))
+        assertEquals(null, completionError)
+        assertTrue(sink.released)
+        synchronized(sink.written) {
+            val prerollBytes = PcmSpeechPlayer.SAMPLE_RATE * PcmSpeechPlayer.DAC_PREROLL_MS / 1_000 * 2
+            assertEquals(List(prerollBytes) { 0.toByte() } + listOf<Byte>(1, 0, 2, 0, 3, 0, 4, 0), sink.written)
+        }
+    }
+
+    @Test
+    fun `synthesis failure is reported only after already queued PCM drains`() {
+        val sink = FakeSink()
+        val completed = CountDownLatch(1)
+        val chunkAck = CountDownLatch(1)
         var chunkAccepted = false
+        var completionError: String? = null
         val player = PcmSpeechPlayer(sink) { error ->
             completionError = error
             completed.countDown()
@@ -65,15 +105,18 @@ class PcmSpeechPlayerTest {
         assertTrue(sink.wrote.await(1, TimeUnit.SECONDS))
         assertTrue(chunkAck.await(1, TimeUnit.SECONDS))
         assertTrue(chunkAccepted)
-        assertTrue(player.finish())
+        assertTrue(player.finish("Edge TTS failed after this audio."))
         assertFalse(completed.await(30, TimeUnit.MILLISECONDS))
+        synchronized(sink.written) {
+            val prerollBytes = PcmSpeechPlayer.SAMPLE_RATE * PcmSpeechPlayer.DAC_PREROLL_MS / 1_000 * 2
+            assertEquals(List(prerollBytes) { 0.toByte() } + listOf<Byte>(1, 0, 2, 0), sink.written)
+        }
 
-        sink.framesPlayed.set(2)
+        val prerollFrames = PcmSpeechPlayer.SAMPLE_RATE * PcmSpeechPlayer.DAC_PREROLL_MS / 1_000
+        sink.framesPlayed.set((prerollFrames + 2).toLong())
         assertTrue(completed.await(1, TimeUnit.SECONDS))
         assertTrue(player.awaitStopped(1_000))
-        assertEquals(null, completionError)
-        assertTrue(sink.released)
-        synchronized(sink.written) { assertEquals(listOf<Byte>(1, 0, 2, 0), sink.written) }
+        assertEquals("Edge TTS failed after this audio.", completionError)
     }
 
     @Test

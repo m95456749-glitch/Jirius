@@ -543,7 +543,11 @@
   transition: transform 140ms ease, background-color 140ms ease;
 }
 .live-call.is-active .live-call-orb { color: #ffb9bd; background: #492329; border-color: #fa7e8944; }
-.live-call--listening.is-active .live-call-orb { animation: nex-call-presence 2.8s ease-in-out infinite; }
+.live-call--listening.is-active .live-call-orb {
+  animation: nex-call-presence 2.8s ease-in-out infinite;
+  box-shadow: 0 0 0 var(--audio-ring, 2px) #7cedff24;
+}
+.live-call-transcript.is-interim { color: #9eb6bd; font-style: italic; }
 .live-call-orb:active:not(:disabled) { transform: scale(0.94); }
 .live-call-orb:focus-visible { outline: 3px solid #7cedff; outline-offset: 3px; }
 .live-call-orb:disabled { opacity: 0.5; cursor: wait; }

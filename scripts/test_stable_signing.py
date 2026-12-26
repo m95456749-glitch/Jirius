@@ -1,6 +1,7 @@
 import hashlib
 import importlib.util
 import json
+import struct
 from pathlib import Path
 import subprocess
 import tempfile
@@ -10,6 +11,21 @@ from unittest.mock import patch
 spec = importlib.util.spec_from_file_location('stable_signing', Path(__file__).with_name('verify-stable-signing.py'))
 module = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(module)
+
+
+def make_jks(certificate, alias='androiddebugkey', password='android'):
+    def utf(value):
+        raw = value.encode('utf-8')
+        return struct.pack('>H', len(raw)) + raw
+
+    body = b''.join((
+        struct.pack('>III', 0xFEEDFEED, 2, 1),
+        struct.pack('>I', 1), utf(alias), bytes(8),
+        struct.pack('>I', len(b'encrypted test key')), b'encrypted test key',
+        struct.pack('>I', 1), utf('X.509'), struct.pack('>I', len(certificate)), certificate,
+    ))
+    digest = hashlib.sha1(password.encode('utf-16-be') + b'Mighty Aphrodite' + body).digest()
+    return body + digest
 
 
 class StableSigningTest(unittest.TestCase):
@@ -26,12 +42,22 @@ class StableSigningTest(unittest.TestCase):
 
     def run_verifier(self, output):
         def command(args, **kwargs):
-            return subprocess.CompletedProcess(args, 0, self.certificate if '-exportcert' in args else output)
-        with patch.object(module.shutil, 'which', return_value='/tool'), patch.object(module.subprocess, 'run', side_effect=command):
+            return subprocess.CompletedProcess(args, 0, output)
+        with patch.object(module, 'pinned_jks_certificate', return_value=self.certificate), \
+             patch.object(module.subprocess, 'run', side_effect=command):
             module.verify(Path('synthetic.apk'), '/apksigner')
 
+    def test_python_jks_parser_checks_integrity_and_extracts_alias_certificate(self):
+        path = self.signing / 'test.keystore'
+        path.write_bytes(make_jks(self.certificate))
+        self.assertEqual(module.pinned_jks_certificate(path, 'android', 'androiddebugkey'), self.certificate)
+        with self.assertRaisesRegex(ValueError, 'integrity check failed'):
+            module.pinned_jks_certificate(path, 'wrong', 'androiddebugkey')
+        with self.assertRaisesRegex(ValueError, 'no X.509'):
+            module.pinned_jks_certificate(path, 'android', 'other-alias')
+
     def test_accepts_matching_apk_certificate(self):
-        self.run_verifier('Signer #1 certificate SHA-256 digest: ' + self.digest.upper() + '\nVerified using v1 scheme (JAR signing): true\nVerified using v2 scheme (APK Signature Scheme v2): true\n')
+        self.run_verifier('Signer #1 certificate SHA-256 digest: ' + self.digest.upper() + '\nVerified using v1 scheme (JAR signing): true\nVerified using v2 scheme (APK Signature Scheme v2): true\nVerified using v3 scheme (APK Signature Scheme v3): true\n')
 
     def test_rejects_unrelated_debug_certificate(self):
         with self.assertRaisesRegex(ValueError, 'not signed exclusively'):
@@ -55,24 +81,25 @@ class StableSigningTest(unittest.TestCase):
         self.assertIn('create("release")', gradle)
         self.assertEqual(gradle.count('enableV1Signing = true'), 2)
         self.assertEqual(gradle.count('enableV2Signing = true'), 2)
+        self.assertEqual(gradle.count('enableV3Signing = true'), 2)
         self.assertNotIn('releaseKeystoreProperties', gradle)
         self.assertTrue((module.ROOT / 'jarvis-studio-gui/src-tauri/gen/android/signing/nex-stable-debug.keystore').is_file())
 
     def test_rejects_missing_or_disabled_signature_schemes(self):
         cert = 'Signer #1 certificate SHA-256 digest: ' + self.digest + '\n'
-        for missing in ['v1', 'v2']:
+        for missing in ['v1', 'v2', 'v3']:
             for value in ['', 'false']:
                 lines = ''.join('Verified using ' + scheme + ' scheme (test): ' +
                                 (value if scheme == missing else 'true') + '\n'
-                                for scheme in ['v1', 'v2'])
+                                for scheme in ['v1', 'v2', 'v3'])
                 with self.subTest(missing=missing, value=value), self.assertRaisesRegex(ValueError, missing):
                     self.run_verifier(cert + lines)
 
     def test_android_version_bump_and_gradle_fallback_are_consistent(self):
         config = json.loads((module.ROOT / 'jarvis-studio-gui/src-tauri/tauri.conf.json').read_text())
-        self.assertEqual(config['version'], '3.2.0')
-        self.assertEqual(config['bundle']['android']['versionCode'], 3020003)
+        self.assertEqual(config['version'], '3.2.59')
+        self.assertEqual(config['bundle']['android']['versionCode'], 3020090)
         gradle = (module.ROOT / 'jarvis-studio-gui/src-tauri/gen/android/app/build.gradle.kts').read_text()
-        self.assertIn('getProperty("tauri.android.versionCode", "3020003")', gradle)
-        self.assertIn('getProperty("tauri.android.versionName", "3.2.0")', gradle)
-        self.assertIn('require(versionCode == 3020003 && versionName == "3.2.0")', gradle)
+        self.assertIn('getProperty("tauri.android.versionCode", "3020090")', gradle)
+        self.assertIn('getProperty("tauri.android.versionName", "3.2.59")', gradle)
+        self.assertIn('require(versionCode == 3020090 && versionName == "3.2.59")', gradle)

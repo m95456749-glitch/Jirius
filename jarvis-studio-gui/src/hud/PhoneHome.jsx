@@ -60,12 +60,13 @@ function useThread(messages) {
   return { thread, clear };
 }
 
-export function LiveCallOrb({ active, status, onStart, onStop, transcript, paused }) {
+export function LiveCallOrb({ active, status, onStart, onStop, transcript, transcriptInterim, audioLevel = 0, paused }) {
   if (!onStart) return null;
   const label = active ? "پایان تماس صوتی" : "شروع تماس صوتی زنده";
   return (
     <div
       className={`live-call live-call--${status}${active ? " is-active" : ""}${paused ? " is-paused" : ""}`}
+      style={{ "--audio-level": Math.max(0, Math.min(1, Number(audioLevel) || 0)), "--audio-ring": `${2 + 8 * Math.max(0, Math.min(1, Number(audioLevel) || 0))}px` }}
     >
       <button
         type="button"
@@ -87,7 +88,7 @@ export function LiveCallOrb({ active, status, onStart, onStop, transcript, pause
             }[status] || "تماس برقرار است"
           : label}
       </p>
-      <p className="live-call-transcript" dir="auto" aria-live="polite" title={active ? transcript : undefined}>
+      <p className={`live-call-transcript${transcriptInterim ? " is-interim" : ""}`} dir="auto" aria-live="polite" title={active ? transcript : undefined}>
         {active ? transcript : ""}
       </p>
     </div>
