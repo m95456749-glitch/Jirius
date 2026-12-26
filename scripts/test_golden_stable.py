@@ -87,6 +87,7 @@ class GoldenStableTests(unittest.TestCase):
         self.assertIn('--v3-signing-enabled true', workflow)
         self.assertIn('keytool -printcert -jarfile "$NEX_APK"', workflow)
         self.assertIn('NEX-3.2.60-3020091-stable-arm64.apk', workflow)
+        self.assertIn("versionCode='3020091' versionName='3\\\\.2\\\\.60'", workflow)
         self.assertNotIn('uses: actions/upload-artifact@v4', workflow)
         self.assertIn('npm --prefix jarvis-studio-gui run test:audio', workflow)
         self.assertIn('npm --prefix jarvis-studio-gui run test:voice-dryrun', workflow)
