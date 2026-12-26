@@ -99,6 +99,70 @@ describe("native speech command ordering", () => {
     expect(sentences.map(([, args]) => args.text)).toEqual(["سلام؟", "آماده‌ام!"]);
   });
 
+  it.each([
+    ["fa", [
+      "پاراگراف اول، جمله یک. جمله دو.",
+      "پاراگراف دوم، جمله سه. جمله چهار.",
+      "پاراگراف سوم، جمله پنج. جمله شش.",
+      "پاراگراف چهارم، جمله هفت. جمله هشت.",
+      "پاراگراف پنجم، جمله نه. جمله ده.",
+    ]],
+    ["en", [
+      "Paragraph one, sentence one. Sentence two.",
+      "Paragraph two, sentence three. Sentence four.",
+      "Paragraph three, sentence five. Sentence six.",
+      "Paragraph four, sentence seven. Sentence eight.",
+      "Paragraph five, sentence nine. Sentence ten.",
+    ]],
+  ] as const)("does not complete delayed five-paragraph %s playback or reopen capture early", async (language, paragraphs) => {
+    const delayedNetwork = deferred();
+    const delayedNativeStart = deferred();
+    let playbackDrained = false;
+    let finishDispatched = false;
+    let finished = false;
+    native.invoke.mockImplementation(async (name: string, args?: { action?: string }) => {
+      if (name === "plugin:phone|edge_speech_stream") {
+        if (args?.action === "start") await delayedNativeStart.promise;
+        if (args?.action === "finish") finishDispatched = true;
+        return { ok: true };
+      }
+      if (name === "plugin:phone|poll_speaking") return { speaking: !playbackDrained };
+      return { ok: true };
+    });
+    const stream = await webSpeechTTS.beginStream({ engine: "edge", language, liveDeltas: true });
+    expect(stream).not.toBeNull();
+    native.invoke.mockClear();
+    const fullReply = paragraphs.join("\n\n");
+    const pending = (async () => {
+      stream!.push(`${paragraphs[0]}\n\n`);
+      await delayedNetwork.promise;
+      for (const paragraph of paragraphs.slice(1)) stream!.push(`${paragraph}\n\n`);
+      await stream!.finish(fullReply);
+      finished = true;
+    })();
+    await flush();
+    expect(finished).toBe(false);
+    expect(finishDispatched).toBe(false);
+    delayedNetwork.resolve();
+    await flush();
+    delayedNativeStart.resolve();
+    for (let i = 0; i < 10; i++) await flush();
+    expect(finishDispatched).toBe(true);
+    expect(finished).toBe(false);
+    const spoken = native.invoke.mock.calls
+      .filter(([name, args]) => name === "plugin:phone|edge_speech_stream" && args.action !== "finish")
+      .map(([, args]) => args.text as string)
+      .join(" ");
+    for (const paragraph of paragraphs) {
+      const marker = paragraph.split(/[,.،]/u)[0]!.trim();
+      expect(spoken).toContain(marker);
+    }
+    playbackDrained = true;
+    await vi.runAllTimersAsync();
+    await pending;
+    expect(finished).toBe(true);
+  });
+
   it("does not flush a word-count fragment before actual sentence punctuation", async () => {
     native.invoke.mockResolvedValue({ ok: true, speaking: false });
     const stream = await webSpeechTTS.beginStream({
