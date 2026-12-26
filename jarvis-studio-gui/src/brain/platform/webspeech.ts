@@ -462,7 +462,9 @@ async function beginEdgeSpeechStream(
   if (mine !== generation || parentSignal?.aborted) return null;
 
   const language: AppLanguage = options.language === "en" ? "en" : "fa";
-  const voice = options.voice ?? (language === "en" ? "en-US-EmmaMultilingualNeural" : "fa-IR-DilaraNeural");
+  // Match speak(): live streams use the pinned voice for their language rather than
+  // forwarding a stale/user-selected Persian voice that the non-streaming path ignores.
+  const voice = language === "en" ? "en-US-EmmaMultilingualNeural" : "fa-IR-DilaraNeural";
   const controller = new AbortController();
   const abortParent = () => controller.abort();
   parentSignal?.addEventListener("abort", abortParent, { once: true });

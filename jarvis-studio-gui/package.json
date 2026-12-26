@@ -1,7 +1,7 @@
 {
   "name": "jirius-studio-gui",
   "private": true,
-  "version": "3.2.52",
+  "version": "3.2.54",
   "type": "module",
   "scripts": {
     "dev": "vite",
