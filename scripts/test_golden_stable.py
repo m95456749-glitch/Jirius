@@ -90,6 +90,9 @@ class GoldenStableTests(unittest.TestCase):
         self.assertIn('uses: actions/upload-artifact@v4', workflow)
         self.assertIn('name: NEX-3.2.56-3020087-stable-arm64', workflow)
         self.assertIn('gh release create "$tag"', workflow)
+        self.assertIn("github.event_name == 'push' ||", workflow)
+        self.assertIn("status code 429|too many requests", workflow)
+        self.assertIn('NEX-3.2.56-3020087-stable-arm64.apk NEX-3.2.56-3020087-stable-arm64.apk.sha256', workflow)
 
     def test_strict_api34_build_and_native_extraction(self):
         import xml.etree.ElementTree as ET
