@@ -31,7 +31,15 @@ export class SpeechSentenceBuffer {
       while (end >= 0 && hasUnclosedMarkdown(this.pending.slice(0, end))) {
         end = nextBoundary(this.pending, final, end);
       }
-      if (end < 0) break;
+      if (end < 0) {
+        // Long streamed clauses without sentence punctuation must not monopolize
+        // the playback queue. Split only at whitespace; commas are deliberately
+        // not boundaries (Phase 4.10). Keep ordinary short fragments buffered.
+        if (!final && this.pending.length > LONG_UNPUNCTUATED_LIMIT && !hasSentencePunctuation(this.pending)) {
+          end = longWhitespaceBoundary(this.pending);
+        }
+        if (end < 0) break;
+      }
       const raw = this.pending.slice(0, end);
       const clean = prepareTtsText(raw, this.language);
       if (clean) chunks.push(clean);
@@ -44,6 +52,22 @@ export class SpeechSentenceBuffer {
     }
     return chunks;
   }
+}
+
+const LONG_UNPUNCTUATED_LIMIT = 160;
+
+function hasSentencePunctuation(text: string): boolean {
+  return /[.!?؟۔。;؛\r\n]/u.test(text);
+}
+
+/** Split long unpunctuated prose at a nearby whitespace, never in the middle of a word. */
+function longWhitespaceBoundary(text: string): number {
+  const limit = Math.min(LONG_UNPUNCTUATED_LIMIT, text.length - 1);
+  const boundary = text.lastIndexOf(" ", limit);
+  const tab = text.lastIndexOf("\t", limit);
+  const newline = text.lastIndexOf("\n", limit);
+  const end = Math.max(boundary, tab, newline);
+  return end > 0 ? end : -1;
 }
 
 /** Decimal-safe sentence punctuation; Unicode numbers include Persian and Arabic-Indic digits. */

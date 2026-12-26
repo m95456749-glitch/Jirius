@@ -34,6 +34,24 @@ describe("speech sentence buffer", () => {
     expect(buffer.finish()).toEqual(["این یک مثال است، خب،"]);
   });
 
+  it("keeps comma clauses together until long unpunctuated prose needs a whitespace flush", () => {
+    const buffer = new SpeechSentenceBuffer("en");
+    const text = `${"word ".repeat(33)}tail`;
+    expect(text.length).toBeGreaterThan(160);
+    const chunks = buffer.push(text);
+    expect(chunks.length).toBe(1);
+    expect(chunks[0]).toMatch(/^word/);
+    expect(chunks[0]).not.toMatch(/,$/);
+    const rest = buffer.finish();
+    expect([...chunks, ...rest].join(" ").replace(/\\s+/g, " ").trim()).toBe(text.trim());
+  });
+
+  it("does not split short comma-only clauses", () => {
+    const buffer = new SpeechSentenceBuffer("en");
+    expect(buffer.push("One, two, three ")).toEqual([]);
+    expect(buffer.finish()).toEqual(["One، two، three"]);
+  });
+
   it("holds unfinished prose and drains the last sentence", () => {
     const buffer = new SpeechSentenceBuffer("en");
     expect(buffer.push("Hello")).toEqual([]);

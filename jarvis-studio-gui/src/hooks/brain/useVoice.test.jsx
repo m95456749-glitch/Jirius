@@ -373,6 +373,19 @@ describe("explicit foreground voice conversation (mocked engines)", () => {
     expect(props.sendMessage).toHaveBeenCalledTimes(1);
     expect(sent.map((item) => item.text)).toEqual(["سلام"]);
   });
+  it("debounces Android's final endpoint for one second before closing the mic", async () => {
+    vi.useFakeTimers();
+    heard = "سلام";
+    await act(async () => voice.startContinuousVoice(true));
+    await act(async () => mic.done({ heard: true, silenceMs: 900 }));
+    expect(props.sendMessage).not.toHaveBeenCalled();
+    await act(async () => { await vi.advanceTimersByTimeAsync(999); });
+    expect(props.sendMessage).not.toHaveBeenCalled();
+    await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+    expect(transcribe).not.toHaveBeenCalled();
+    expect(props.sendMessage).toHaveBeenCalledTimes(1);
+    expect(sent[0].text).toBe("سلام");
+  });
   it("waits for playback stop acknowledgement before opening the mic", async () => {
     let release;
     vi.mocked(stopTtsForCapture).mockImplementationOnce(() => new Promise((resolve) => { release = resolve; }));
@@ -636,6 +649,7 @@ it("unlocks capture after a Groq 403 without replacing the Persian banner or sen
 });
 
 it("uses the native recognizer without API credentials and never uploads its final text", async () => {
+  vi.useFakeTimers();
   const { requireCloudAudioReady } = await import("../../brain/platform/cloudAudioConsent");
   vi.mocked(requireCloudAudioReady).mockResolvedValue("android");
   try {
@@ -644,7 +658,8 @@ it("uses the native recognizer without API credentials and never uploads its fin
     await act(async () => voice.startListen({ autoSend: true }));
     expect(mic.native).toBe(true);
     heard = "چراغ را روشن کن";
-    await speakerStops();
+    await act(async () => mic.done({ heard: true, silenceMs: 1000 }));
+    await act(async () => { await vi.advanceTimersByTimeAsync(1_000); });
     expect(props.sendMessage).toHaveBeenCalledWith("چراغ را روشن کن");
     expect(transcribe).not.toHaveBeenCalled();
   } finally { vi.mocked(requireCloudAudioReady).mockResolvedValue("groq"); }

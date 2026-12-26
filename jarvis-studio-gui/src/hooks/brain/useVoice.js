@@ -34,6 +34,7 @@ import { watchNativeBarge } from "../../brain/platform/nativeBarge";
 // so "Hey Nex" goes quietly dead for the rest of the session.
 const MAX_LISTEN_MS = 30_000;
 const FOLLOW_UP_IDLE_MS = 5_000;
+const ENDPOINTING_DEBOUNCE_MS = 1_000;
 const FOLLOW_UP_BOUNDARY_GRACE_MS = 200;
 // Listening for the rest of a chain (see sendHeard): the speaker stopped mid-sentence, so
 // the rest comes at once or not at all. The wake capture's own no-speech limit, not
@@ -118,6 +119,7 @@ export function useVoice({
   const listenGenerationRef = useRef(0);
   // Hard ceiling on one push-to-talk recording (see startListen).
   const listenTimerRef = useRef(undefined);
+  const endpointDebounceRef = useRef(undefined);
   const followUpIdleTimerRef = useRef(undefined);
   const followUpSpeechSeenRef = useRef(false);
   const finishListenRef = useRef(null);
@@ -145,6 +147,8 @@ export function useVoice({
       // normal tap/wake/cloud paths remain unchanged, and local failures never upload audio.
       const localConversation = import.meta.env.VITE_VOSK_OFFLINE === "1" && continuousRef.current;
       const generation = ++listenGenerationRef.current;
+      clearTimeout(endpointDebounceRef.current);
+      endpointDebounceRef.current = undefined;
       if (followUp) {
         clearTimeout(followUpIdleTimerRef.current);
         followUpSpeechSeenRef.current = false;
@@ -211,7 +215,23 @@ export function useVoice({
         warmUp?.();
         if (autoSend)
           micRef.current.onSpeechEnd(
-            (end) => void finishListenRef.current?.({ auto: true, end }),
+            (end) => {
+              // Android's isFinal is occasionally premature around a natural pause.
+              // Debounce that explicit final only; keep the established WebView VAD
+              // endpointing latency unchanged.
+              clearTimeout(endpointDebounceRef.current);
+              const debounceMs = nativeWake || micRef.current instanceof NativeMicRecorder
+                ? ENDPOINTING_DEBOUNCE_MS : 0;
+              if (!debounceMs) {
+                endpointDebounceRef.current = undefined;
+                void finishListenRef.current?.({ auto: true, end });
+                return;
+              }
+              endpointDebounceRef.current = setTimeout(() => {
+                endpointDebounceRef.current = undefined;
+                void finishListenRef.current?.({ auto: true, end });
+              }, debounceMs);
+            },
             continuousRef.current ? 6_000 : chain ? CHAIN_NO_SPEECH_MS : undefined,
           );
         // Tap-to-talk needs a second tap to send. If it never comes, listeningRef
@@ -376,6 +396,8 @@ export function useVoice({
       if (!providedBlob && (!listeningRef.current || !micRef.current)) return;
       if (providedBlob && !continuousRef.current) return;
       const generation = listenGenerationRef.current;
+      clearTimeout(endpointDebounceRef.current);
+      endpointDebounceRef.current = undefined;
       clearTimeout(followUpIdleTimerRef.current);
       followUpIdleTimerRef.current = undefined;
       if (liveTranscript.trim()) followUpSpeechSeenRef.current = true;
