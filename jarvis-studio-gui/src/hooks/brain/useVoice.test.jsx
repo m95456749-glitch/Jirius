@@ -407,13 +407,13 @@ describe("explicit foreground voice conversation (mocked engines)", () => {
     expect(props.sendMessage).toHaveBeenCalledTimes(1);
     expect(sent.map((item) => item.text)).toEqual(["سلام"]);
   });
-  it("debounces Android's final endpoint for 350 ms before closing the mic", async () => {
+  it("debounces Android's final endpoint for 750 ms before closing the mic", async () => {
     vi.useFakeTimers();
     heard = "سلام";
     await act(async () => voice.startContinuousVoice(true));
     await act(async () => mic.done({ heard: true, silenceMs: 900 }));
     expect(props.sendMessage).not.toHaveBeenCalled();
-    await act(async () => { await vi.advanceTimersByTimeAsync(349); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(749); });
     expect(props.sendMessage).not.toHaveBeenCalled();
     await act(async () => { await vi.advanceTimersByTimeAsync(1); });
     expect(transcribe).not.toHaveBeenCalled();

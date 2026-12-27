@@ -206,9 +206,9 @@ test('janam handoff starts on the main loop immediately after driver release', (
 });
 test('voice endpointing and HyperOS recognizer retry thresholds are explicit', () => {
   const policy = readFileSync(java + 'NativeSpeechPolicy.kt', 'utf8');
-  assert.match(policy, /COMPLETE_SILENCE_MS = 1800L/);
-  assert.match(policy, /POSSIBLY_COMPLETE_SILENCE_MS = 1200L/);
-  assert.match(policy, /MINIMUM_INPUT_MS = 7500L/);
+  assert.match(policy, /COMPLETE_SILENCE_MS = 2800L/);
+  assert.match(policy, /POSSIBLY_COMPLETE_SILENCE_MS = 2200L/);
+  assert.match(policy, /MINIMUM_INPUT_MS = 30000L/);
   assert.match(policy, /RECOGNIZER_BUSY_RETRY_DELAY_MS = 250L/);
   assert.match(policy, /ERROR_AUDIO = 3/);
   assert.match(policy, /ERROR_RECOGNIZER_BUSY = 8/);
