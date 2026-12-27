@@ -4,7 +4,7 @@ import { hasCloudAudioConsent, getCloudAudioProvider, withCloudAudioRequest } fr
 import { loadSttSelection } from "./sttProviderSelector";
 import { markLatency } from "./latencyTrace";
 
-type State = { ok: boolean; done: boolean; text?: string; partial?: string; error?: string };
+type State = { ok: boolean; done: boolean; listening?: boolean; text?: string; partial?: string; error?: string };
 const call = (action: string, id: string, language = "fa", audio = "", followUp = false) =>
   invoke<State>("plugin:phone|native_speech", { action, id, language, audio, followUp });
 const cancelled = () => new DOMException("Cancelled", "AbortError");
@@ -21,7 +21,8 @@ export async function authorizeNativeSpeech() {
 /** Native callbacks are exposed as both an event and this request-scoped poll state.
  * Polling works even on WebViews where plugin events are not delivered reliably. */
 async function recognize(action: "start" | "audio", language: string, audio: string,
-  signal: AbortSignal, onPartial?: (text: string) => void, onStarted?: (id: string) => void, followUp = false): Promise<string> {
+  signal: AbortSignal, onPartial?: (text: string) => void, onStarted?: (id: string) => void, followUp = false,
+  onReady?: () => void): Promise<string> {
   await authorizeNativeSpeech();
   markLatency("stt_req");
   if (signal.aborted) throw cancelled();
@@ -32,11 +33,19 @@ async function recognize(action: "start" | "audio", language: string, audio: str
     let state = await call(action, id, language, audio, followUp);
     if (!state.ok || state.error) throw new Error(state.error || "Android STT unavailable");
     onStarted?.(id);
+    let readyNotified = false;
+    const notifyReady = () => {
+      if (readyNotified || state.listening !== true) return;
+      readyNotified = true;
+      onReady?.();
+    };
+    notifyReady();
     const deadline = Date.now() + 37_000;
     while (true) {
       if (signal.aborted) throw cancelled();
       if (!state.ok) throw new Error(state.error || "Android STT unavailable");
       if (state.error) throw new Error(state.error);
+      notifyReady();
       if (state.partial) markLatency("vad_first_voice");
       onPartial?.(state.partial || "");
       if (state.done) { markLatency("stt_resp"); return state.text || ""; }
@@ -92,7 +101,7 @@ export class NativeMicRecorder {
   private heard = false;
   private onEnd?: (end: { heard: boolean; silenceMs: number }) => void;
   constructor(private language = "fa", private partial?: (text: string) => void) {}
-  async start({ followUp = false }: { followUp?: boolean } = {}) {
+  async start({ followUp = false, onReady }: { followUp?: boolean; onReady?: () => void } = {}) {
     this.abort = new AbortController(); this.final = false; this.heard = false; this.stopRequested = false;
     let readyResolve!: () => void;
     let readyReject!: (error: unknown) => void;
@@ -100,7 +109,7 @@ export class NativeMicRecorder {
     // Do not consume a pending wake until the native start command is acknowledged.
     markLatency("stt_req");
     this.result = withCloudAudioRequest(this.abort.signal, signal => recognize("start", this.language, "", signal,
-      text => this.partial?.(text), id => { this.id = id; readyResolve(); if (this.stopRequested) void call("stop", id).catch(() => {}); }, followUp));
+      text => this.partial?.(text), id => { this.id = id; readyResolve(); if (this.stopRequested) void call("stop", id).catch(() => {}); }, followUp, onReady));
     // Attach rejection handler immediately; stop() remains the owner of the error.
     void this.result.then(text => {
       markLatency("stt_resp");

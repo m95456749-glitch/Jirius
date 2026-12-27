@@ -29,6 +29,25 @@ it("displays native partials but returns only the final result without a cloud u
   expect(engine.invoke.mock.calls.every(([name]) => name === "plugin:phone|native_speech")).toBe(true);
 });
 
+it("signals readiness once only after native speech reports the microphone listening", async () => {
+  let polls = 0;
+  engine.invoke.mockImplementation(async (_name, args) => args.action === "start"
+    ? { ok: true, done: false, listening: false }
+    : ++polls === 1
+      ? { ok: true, done: false, listening: true }
+      : { ok: true, done: true, listening: true, text: "سلام" });
+  const onReady = vi.fn();
+  const mic = new NativeMicRecorder();
+  await mic.start({ onReady });
+  await flush();
+  await vi.advanceTimersByTimeAsync(100);
+  await flush();
+  await vi.advanceTimersByTimeAsync(100);
+  await flush();
+  expect(onReady).toHaveBeenCalledTimes(1);
+  mic.cancel();
+});
+
 it("cancels the recognizer and discards late results", async () => {
   engine.invoke.mockResolvedValue({ ok: true, done: false });
   const mic = new NativeMicRecorder();

@@ -52,7 +52,7 @@ class GoldenStableTests(unittest.TestCase):
 
     def test_exact_release_designation_and_order(self):
         config = json.loads((ROOT / 'jarvis-studio-gui/src-tauri/tauri.conf.json').read_text())
-        self.assertEqual((config['version'], config['bundle']['android']['versionCode']), ('3.2.62', 3020093))
+        self.assertEqual((config['version'], config['bundle']['android']['versionCode']), ('3.2.63', 3020094))
         workflow = (ROOT / '.github/workflows/build-apk.yml').read_text()
         self.assertIn("bash ./gradlew :tauri-plugin-phone:testDebugUnitTest", workflow)
         self.assertIn("Tauri invokes Gradle assembleRelease", workflow)
@@ -86,17 +86,17 @@ class GoldenStableTests(unittest.TestCase):
         self.assertIn('--v1-signing-enabled true --v2-signing-enabled true', workflow)
         self.assertIn('--v3-signing-enabled true', workflow)
         self.assertIn('keytool -printcert -jarfile "$NEX_APK"', workflow)
-        self.assertIn('Compare 3.2.61 and 3.2.62 APK signing certificate fingerprints', workflow)
-        self.assertIn('gh release download nex-arm64-3020092-52020791497', workflow)
+        self.assertIn('Compare 3.2.62 and 3.2.63 APK signing certificate fingerprints', workflow)
+        self.assertIn('gh release download nex-arm64-3020093-52029033678', workflow)
         self.assertIn('old_cert" = "$new_cert', workflow)
-        self.assertIn('NEX-3.2.62-3020093-stable-arm64.apk', workflow)
-        self.assertIn("versionCode='3020093' versionName='3\\\\.2\\\\.62'", workflow)
+        self.assertIn('NEX-3.2.63-3020094-stable-arm64.apk', workflow)
+        self.assertIn("versionCode='3020094' versionName='3\\\\.2\\\\.63'", workflow)
         self.assertNotIn('uses: actions/upload-artifact@v4', workflow)
         self.assertIn('npm --prefix jarvis-studio-gui run test:audio', workflow)
         self.assertIn('npm --prefix jarvis-studio-gui run test:voice-dryrun', workflow)
         self.assertIn("default: false", workflow)
         self.assertIn("if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.publish_release == true)", workflow)
-        self.assertIn('gh release create "$tag" NEX-3.2.62-3020093-stable-arm64.apk NEX-3.2.62-3020093-stable-arm64.apk.sha256', workflow)
+        self.assertIn('gh release create "$tag" NEX-3.2.63-3020094-stable-arm64.apk NEX-3.2.63-3020094-stable-arm64.apk.sha256', workflow)
         self.assertIn("status code 429|too many requests", workflow)
 
     def test_strict_api34_build_and_native_extraction(self):

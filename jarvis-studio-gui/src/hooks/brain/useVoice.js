@@ -36,7 +36,7 @@ import { watchNativeBarge } from "../../brain/platform/nativeBarge";
 // so "Hey Nex" goes quietly dead for the rest of the session.
 const MAX_LISTEN_MS = 30_000;
 const FOLLOW_UP_IDLE_MS = 5_000;
-const ENDPOINTING_DEBOUNCE_MS = 1_000;
+const ENDPOINTING_DEBOUNCE_MS = 350;
 const FOLLOW_UP_BOUNDARY_GRACE_MS = 200;
 // Listening for the rest of a chain (see sendHeard): the speaker stopped mid-sentence, so
 // the rest comes at once or not at all. The wake capture's own no-speech limit, not
@@ -201,8 +201,13 @@ export function useVoice({
           : new MicRecorder();
         setLiveTranscript("");
         setLiveTranscriptInterim(false);
+        const onMicReady = () => {
+          try { if (typeof navigator !== "undefined" && typeof navigator.vibrate === "function") navigator.vibrate(35); }
+          catch { /* haptics are an optional cue; mic readiness must not depend on them */ }
+        };
         await micRef.current.start({
           followUp: continuousRef.current,
+          ...(provider === "android" ? { onReady: onMicReady } : {}),
           onFirstVoice: () => markLatency("vad_first_voice"),
           // Never send provisional audio for remote preview transcription. Native
           // recognizer interim callbacks can update the UI locally; only the final
