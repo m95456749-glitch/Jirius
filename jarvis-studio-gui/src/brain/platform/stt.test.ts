@@ -387,7 +387,7 @@ describe("bounded Groq audio upload", () => {
     });
     vi.stubGlobal("fetch", request);
     const pending = transcribeWithGroq(new Blob(["voice"]), "key", "", "fa");
-    const outcome = expect(pending).rejects.toThrow("۴ ثانیه");
+    const outcome = expect(pending).rejects.toThrow("۱۵ ثانیه");
     await vi.advanceTimersByTimeAsync(3999);
     expect(request).toHaveBeenCalledTimes(1);
     expect(signal?.aborted).toBe(false);
@@ -400,8 +400,8 @@ describe("bounded Groq audio upload", () => {
   it("includes slow response-body decoding in the same deadline", async () => {
     vi.useFakeTimers();
     vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, json: () => new Promise(() => {}) })));
-    const outcome = expect(transcribeWithGroq(new Blob(["voice"]), "key", "", "fa")).rejects.toThrow("۴ ثانیه");
-    await vi.advanceTimersByTimeAsync(4000);
+    const outcome = expect(transcribeWithGroq(new Blob(["voice"]), "key", "", "fa")).rejects.toThrow("۱۵ ثانیه");
+    await vi.advanceTimersByTimeAsync(15_000);
     await outcome;
   });
   it("reports a network rejection once and drops the upload file reference", async () => {

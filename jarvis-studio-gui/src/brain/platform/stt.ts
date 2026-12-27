@@ -322,9 +322,9 @@ export async function transcribeWithGroq(
   const deadline = new Promise<never>((_, reject) => {
     timer = setTimeout(() => {
       // Reject the deadline first so transports reporting AbortError do not hide it.
-      reject(new GroqSttTransportError("مهلت ۴ ثانیه‌ای ارسال صوت به Groq تمام شد؛ اتصال فیلترشکن را بررسی کنید.", true));
+      reject(new GroqSttTransportError("مهلت ۱۵ ثانیه‌ای ارسال صوت به Groq تمام شد؛ اتصال فیلترشکن را بررسی کنید.", true));
       controller.abort();
-    }, 4_000);
+    }, 15_000);
   });
   const work = withCloudAudioAuthorization("groq", controller.signal, async (uploadSignal) => {
     if (settled || uploadSignal.aborted) throw new DOMException("Cancelled", "AbortError");
