@@ -90,7 +90,7 @@ class GoldenStableTests(unittest.TestCase):
         self.assertIn('gh release download nex-arm64-3020095-52043027580', workflow)
         self.assertIn('old_cert" = "$new_cert', workflow)
         self.assertIn('NEX-3.2.67-3020098-stable-arm64.apk', workflow)
-        self.assertIn("versionCode='3020098' versionName='3\\\\.2\\\\.66'", workflow)
+        self.assertIn("versionCode='3020098' versionName='3\\\\.2\\\\.67'", workflow)
         self.assertNotIn('uses: actions/upload-artifact@v4', workflow)
         self.assertIn('npm --prefix jarvis-studio-gui run test:audio', workflow)
         self.assertIn('npm --prefix jarvis-studio-gui run test:voice-dryrun', workflow)
