@@ -401,8 +401,6 @@ export class WakeWordListener {
     }
   }
 
-  private nativeWakeInFlight = false;
-
   private async pollOnce(): Promise<void> {
     // Skip while onWake() is handling a command — it polls for the clip itself. But never trust
     // that flag indefinitely: if it has been set longer than a whole cycle could
@@ -445,28 +443,16 @@ export class WakeWordListener {
       return;
     }
     if (st.nativeHandoff && st.pending && seq > 0 && this.pendingHandledSeq !== seq) {
-      // A native wake handoff is delivered even while the WebView is hidden (screen off
-      // or locked): the microphone foreground service already owns the wake. The live JS
-      // path requests Activity-backed PhonePlugin.nativeSpeech; do not assume the service
-      // started recognition. The older clip path (onWake below) keeps its own foreground policy.
-      if (this.nativeWakeInFlight) return;
+      // Kotlin has already captured the command on its app-owned AudioRecord. Wait for
+      // the durable PCM clip, then use the configured cloud/offline STT path; never start
+      // the platform SpeechRecognizer from this wake handoff.
+      // Capture may still be finalizing; retain the sequence as pending and poll again.
+      // Do not mark it handled until its PCM is available.
+      if (!st.preRoll) return;
       this.notListeningStreak = 0;
-      if (!this.opts.onNativeWake) return;
-      this.nativeWakeInFlight = true;
-      try {
-        // The service publishes only the durable pending/sequence state; the callback
-        // must run the ordinary Activity-backed mic path and start recognition itself.
-        const nativeSpeech =
-          st.nativeSpeech && typeof st.nativeSpeech === "object" ? st.nativeSpeech : undefined;
-        const accepted = await this.opts.onNativeWake(nativeSpeech);
-        if (accepted !== false && this.on) {
-          this.lastSeq = Math.max(this.lastSeq, seq);
-          this.pendingHandledSeq = seq;
-        }
-      } catch (error) {
-        this.pendingHandledSeq = seq; // a terminal consent/engine error is not a hot retry
-        this.opts.onError?.(String((error as Error)?.message || error));
-      } finally { this.nativeWakeInFlight = false; }
+      this.lastSeq = Math.max(this.lastSeq, seq);
+      this.pendingHandledSeq = seq;
+      void this.onWake({ wav: st.preRoll, speech: st.speech !== false });
       return;
     }
     if (st.pausedForSpeech) {

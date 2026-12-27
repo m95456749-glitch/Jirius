@@ -73,6 +73,11 @@ internal class NativeSpeechArgs {
 }
 
 @InvokeArg
+internal class AudioCaptureArgs {
+    var id: String = ""
+}
+
+@InvokeArg
 internal class CompanionArgs {
     /** "observe" (read the user's text/emotion), "remember", "context", "state", "policy",
      *  "barge", "turn". Unknown actions are rejected. */
@@ -1829,6 +1834,10 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
         WakeWordService.takePreRoll(seq)?.let {
             res.put("preRoll", it.wavBase64)
             res.put("speech", it.speech)
+            // The capture is complete and its PCM is now transferred to JS. Clear the
+            // wake handoff, but keep the foreground capture lease until reply/TTS flow releases it.
+            WakeWordService.consumeHandoff()
+            WakeWordService.resumeAfterSpeech()
         }
         invoke.resolve(res)
     }
@@ -2012,6 +2021,7 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
             if (currentActivity === activity) currentActivity = null
         }
         WakeWordService.onDetected = null
+        audioCapture.destroy()
         val releaseDetachedCapture = WakeWordService.detachedClientCleanup()
         activity.runOnUiThread { pendingNativeSpeechId = null; nativeSpeech.destroy() }
         AppUpdates.listener = null
@@ -2068,6 +2078,12 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
      * the panel still updates.
      */
     private var pendingNativeSpeechId: String? = null
+    private val audioCapture by lazy {
+        NativeAudioCapture { id, error, hasSpeech, _ ->
+            android.util.Log.i("NexAudioCapture", "capture finished id=$id speech=$hasSpeech error=${error.isNotEmpty()}")
+            android.os.Handler(android.os.Looper.getMainLooper()).post { WakeWordService.resumeAfterSpeech() }
+        }
+    }
     @Volatile private var nativeSpeechWebView: WebView? = null
     private fun safeNativeSpeechResult(text: String, seq: Int, sessionId: String) {
         try {
@@ -2276,6 +2292,55 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
             WakeWordService.nativeSpeechFinished()
             try { trigger("native-speech-finished", failedState) } catch (_: RuntimeException) { }
             android.util.Log.e("PhonePlugin", "DIRECT_WAKE_STT_START_FAILED: $message", error)
+        }
+    }
+
+    private fun captureResponse(values: Map<String, Any>): JSObject = JSObject().apply {
+        values.forEach { (key, value) -> put(key, value) }
+    }
+
+    /** Starts the independent PCM path only after the wake AudioRecord has fully released. */
+    @Command
+    fun startCapture(invoke: Invoke) {
+        val args = invoke.parseArgs(AudioCaptureArgs::class.java)
+        activity.runOnUiThread {
+            try {
+                NativeSpeechPolicy.validateId(args.id)
+                check(ContextCompat.checkSelfPermission(activity, android.Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                    "مجوز میکروفون لازم است."
+                }
+                WakeWordService.pauseForSpeech {
+                    autonomyScope.launch {
+                        try { invoke.resolve(captureResponse(audioCapture.start(args.id))) }
+                        catch (error: Exception) { invoke.reject(error.message ?: "AudioRecord capture could not start.") }
+                    }
+                }
+            } catch (error: Exception) { invoke.reject(error.message ?: "AudioRecord capture could not start.") }
+        }
+    }
+
+    @Command
+    fun pollCapture(invoke: Invoke) {
+        val args = invoke.parseArgs(AudioCaptureArgs::class.java)
+        try { invoke.resolve(captureResponse(audioCapture.poll(args.id))) }
+        catch (error: Exception) { invoke.reject(error.message ?: "AudioRecord capture status unavailable.") }
+    }
+
+    @Command
+    fun stopCapture(invoke: Invoke) {
+        val args = invoke.parseArgs(AudioCaptureArgs::class.java)
+        autonomyScope.launch {
+            try { invoke.resolve(captureResponse(audioCapture.stop(args.id))) }
+            catch (error: Exception) { invoke.reject(error.message ?: "AudioRecord capture could not stop.") }
+        }
+    }
+
+    @Command
+    fun cancelCapture(invoke: Invoke) {
+        val args = invoke.parseArgs(AudioCaptureArgs::class.java)
+        autonomyScope.launch {
+            try { invoke.resolve(captureResponse(audioCapture.cancel(args.id))) }
+            catch (error: Exception) { invoke.reject(error.message ?: "AudioRecord capture could not cancel.") }
         }
     }
 

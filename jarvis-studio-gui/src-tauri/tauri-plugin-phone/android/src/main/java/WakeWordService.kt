@@ -372,6 +372,8 @@ class WakeWordService : Service() {
     private var rearmJob: Job? = null
     @Volatile private var rearmGeneration = 0
     @Volatile private var manager: WakeWordManager? = null
+    @Volatile private var wakeCommandCapture: NativeAudioCapture? = null
+    @Volatile private var activeWakeCaptureId: String? = null
     private val recycleRunnable = Runnable { recycleEngine() }
     private val rearmRunnable = Runnable { resumeAfterSpeechInternal() }
     private val rearmReadinessWatchdog = Runnable {
@@ -588,7 +590,10 @@ class WakeWordService : Service() {
             },
             acknowledging = { acknowledgement?.playing == true },
             verifyStartupAudio = verifyStartupAudio,
-            onDetected = { _ ->
+            onDetected = { _, preRoll ->
+                // The wake manager has released its reader. Transfer the recent real PCM
+                // into a request-scoped command recorder before playing the local cue.
+                // The new owner is the only AudioRecord; no recognizer service is started.
                 // Manager has already released AudioRecord. Latch DORMANT before any
                 // acknowledgement, UI callback, notification or TTS can race a restart.
                 MicrophoneOwnership.beginConversation()
@@ -599,27 +604,50 @@ class WakeWordService : Service() {
                 // Keep the CPU up briefly across janam and direct native STT startup. The
                 // recognizer opens in PhonePlugin on the main looper without a JS round trip.
                 acquireNativeSpeechPower()
-                val announce: (Boolean) -> Unit = { janamPlayed ->
+                val seq = wakeSeq.incrementAndGet()
+                handoffPending = true
+                pendingWakeSeq.set(seq)
+                val captureId = "wake-audio-$seq"
+                activeWakeCaptureId = captureId
+                val commandCapture = NativeAudioCapture(
+                    onFinished = { id, error, hasSpeech, wav ->
+                        android.os.Handler(android.os.Looper.getMainLooper()).post {
+                            if (activeWakeCaptureId == id) {
+                                if (wav != null) {
+                                    offerPreRoll(PreRoll(seq, android.util.Base64.encodeToString(wav, android.util.Base64.NO_WRAP), hasSpeech))
+                                } else {
+                                    offerPreRoll(PreRoll(seq, "", false))
+                                }
+                                activeWakeCaptureId = null
+                                wakeCommandCapture = null
+                                releaseNativeSpeechPower()
+                                if (error.isNotEmpty()) android.util.Log.w(TAG, "wake PCM capture failed: $error")
+                            }
+                        }
+                    },
+                    isMasked = { acknowledgement?.playing == true },
+                )
+                wakeCommandCapture = commandCapture
+                try {
+                    commandCapture.start(captureId, preRoll)
+                } catch (error: Exception) {
+                    android.util.Log.e(TAG, "Could not start independent wake AudioRecord", error)
+                    activeWakeCaptureId = null
+                    wakeCommandCapture = null
+                    offerPreRoll(PreRoll(seq, "", false))
+                    releaseNativeSpeechPower()
+                }
+                val announce: (Boolean) -> Unit = { _ ->
                     if (instance === this && captureActive && !isStoppedByUser) {
-                        handoffPending = true
-                        val seq = wakeSeq.incrementAndGet()
-                        pendingWakeSeq.set(seq)
-                        publishWakeEntry()
-                        AssistInbox.surfaceForWake(applicationContext)
-                        // The completion callback can be delivered on vendor-specific threads.
-                        // Always enqueue the direct recognizer handoff on Android's main looper;
-                        // JS/Tauri events below are observers only and are never prerequisites.
+                        // The callback only publishes the durable wake sequence. AudioRecord
+                        // is already capturing; JavaScript transcribes that PCM with the selected
+                        // cloud/offline engine. No RecognitionService or SpeechRecognizer call.
                         android.os.Handler(android.os.Looper.getMainLooper()).post {
                             if (instance === this && captureActive && !isStoppedByUser) {
-                                // Defensive barrier even for watchdog/error completion: silence
-                                // and reset the MediaPlayer before SpeechRecognizer is created.
                                 acknowledgement?.silence()
-                                // TEMPORARY FIELD DIAGNOSTICS — remove after Redmi 13X verification.
-                                val currentActivity = PhonePlugin.currentActivity
-                                if (currentActivity != null && !currentActivity.isFinishing && !currentActivity.isDestroyed) {
-                                    prewarmEdgeTtsForWake()
-                                    PhonePlugin.startNativeSpeechDirect(currentActivity)
-                                }
+                                prewarmEdgeTtsForWake()
+                                publishWakeEntry()
+                                AssistInbox.surfaceForWake(applicationContext)
                                 onDetected?.invoke()
                                 releaseDetectionPower()
                             }

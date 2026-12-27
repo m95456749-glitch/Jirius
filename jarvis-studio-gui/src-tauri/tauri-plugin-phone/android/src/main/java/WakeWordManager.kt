@@ -29,7 +29,7 @@ import kotlinx.coroutines.withTimeoutOrNull
  * No English/Jarvis acoustic detector, cloud polling or second audio recorder. */
 class WakeWordManager(
     private val context: Context,
-    private val onDetected: (score: Float) -> Unit,
+    private val onDetected: (score: Float, preRoll: ShortArray) -> Unit,
     /** The latest detection's clip: up to 3 s before it plus the command that followed,
      *  until [CommandCapture] heard it end or [stop]. `speech` is false when nothing past
      *  the wake word sounded like speech. */
@@ -252,7 +252,7 @@ class WakeWordManager(
                         // Never announce the wake while the read coroutine owns AudioRecord.
                         val exitedQuickly = withTimeoutOrNull(200L) { completedWakeJob?.join(); true } == true
                         if (!exitedQuickly) completedWakeJob?.join()
-                        withContext(Dispatchers.Main) { onDetected(1f) }
+                        withContext(Dispatchers.Main) { onDetected(1f, ring.snapshot()) }
                     }
                 }
             }

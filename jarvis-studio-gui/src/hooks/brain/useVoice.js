@@ -18,7 +18,7 @@ import {
   normalizePersianTranscript,
   transcribe,
 } from "../../brain/platform/stt";
-import { NativeMicRecorder, transcribeNativeAudio } from "../../brain/platform/nativeSpeech";
+import { NativeAudioMicRecorder, NativeMicRecorder, transcribeNativeAudio } from "../../brain/platform/nativeSpeech";
 import { requireCloudAudioReady, CLOUD_AUDIO_SETTINGS_CHANGED } from "../../brain/platform/cloudAudioConsent";
 import { loadSttSelection, selectSttProvider } from "../../brain/platform/sttProviderSelector";
 import { beginLatencyTrace, markLatency, finishLatencyTrace } from "../../brain/platform/latencyTrace";
@@ -46,6 +46,8 @@ const CHAIN_NO_SPEECH_MS = 4_000;
 // uploading silence. Still cap inactivity and stop on background/explicit STOP.
 
 const BUSY_WARNING = "Still working on your last request — STOP cancels it.";
+const usesAndroidAudioRecord = () => typeof window !== "undefined" && "__TAURI_INTERNALS__" in window &&
+  /Android/i.test(typeof navigator !== "undefined" ? navigator.userAgent : "");
 
 export function useSpeech({ setStatus, busyRef, listeningRef, listenStartingRef, pushWarning, storedRef }) {
   const [muted, setMutedState] = useState(false);
@@ -156,23 +158,26 @@ export function useVoice({
       }
       listenStartingRef.current = true;
       try {
-        // Native remains fail-closed default. Cloud is used only after explicit
-        // provider selection + experimental opt-in; wake handoff always stays native.
+        // Android input is always the app-owned AudioRecord path. STT remains subject
+        // to the user's explicit destination/consent; Google RecognitionService is never
+        // an implicit fallback from this capture path.
         const selection = await loadSttSelection();
+        const isTauriAndroid = usesAndroidAudioRecord();
         let provider = selectSttProvider(selection, {
           nativeWake: nativeWake || (continuousRef.current && !bargeAvailableRef.current),
           voskAvailable: import.meta.env.VITE_VOSK_OFFLINE === "1",
         });
         if (provider === "vosk" && !continuousRef.current) provider = "android";
+        if (isTauriAndroid && provider === "android") {
+          const authorizedProvider = await requireCloudAudioReady(stored);
+          if (authorizedProvider === "android")
+            throw new Error("برای مسیر مستقل ضبط، در تنظیمات صدا Groq/Google Cloud یا STT آفلاین Vosk را انتخاب و مجاز کنید؛ SpeechRecognizer سیستمی در این مسیر استفاده نمی‌شود.");
+          provider = authorizedProvider;
+        }
         const localConversation = provider === "vosk" && continuousRef.current;
         if (provider === "groq" || provider === "google") {
-          try {
-            const authorizedProvider = await requireCloudAudioReady(stored);
-            if (authorizedProvider !== provider) provider = "android";
-          } catch {
-            // Invalid/missing cloud consent, destination or credentials fails closed to Native.
-            provider = "android";
-          }
+          const authorizedProvider = await requireCloudAudioReady(stored);
+          if (authorizedProvider !== provider) throw new Error("مقصد STT با تنظیمات تأییدشده هماهنگ نیست.");
         }
         activeSttProviderRef.current = provider;
         if (generation !== listenGenerationRef.current) return false;
@@ -187,7 +192,9 @@ export function useVoice({
         if (generation !== listenGenerationRef.current) return false;
         await micRef.current?.release?.();
         if (generation !== listenGenerationRef.current) return false;
-        micRef.current = provider === "android"
+        micRef.current = usesAndroidAudioRecord()
+          ? new NativeAudioMicRecorder()
+          : provider === "android"
           ? new NativeMicRecorder(stored.language, (partial) => {
               if (partial) {
                 markLatency("vad_first_voice");
@@ -207,7 +214,7 @@ export function useVoice({
         };
         await micRef.current.start({
           followUp: continuousRef.current,
-          ...(provider === "android" ? { onReady: onMicReady } : {}),
+          ...((provider === "android" || usesAndroidAudioRecord()) ? { onReady: onMicReady } : {}),
           onFirstVoice: () => markLatency("vad_first_voice"),
           // Never send provisional audio for remote preview transcription. Native
           // recognizer interim callbacks can update the UI locally; only the final
@@ -297,7 +304,7 @@ export function useVoice({
               setLiveTranscriptInterim(false);
               setStatus("idle");
               try {
-                if (micRef.current instanceof NativeMicRecorder) micRef.current.cancel();
+                if (micRef.current instanceof NativeAudioMicRecorder || micRef.current instanceof NativeMicRecorder) await micRef.current.cancel();
                 else await micRef.current?.stop();
               } catch { /* close is best-effort; release the lease below regardless */ }
               await setVoiceCaptureLease(false).catch(() => {});
@@ -349,7 +356,7 @@ export function useVoice({
     chainRef.current = null; // cancelled: the first part goes too
     if (wasListening && micRef.current) {
       try {
-        if (micRef.current instanceof NativeMicRecorder) micRef.current.cancel();
+        if (micRef.current instanceof NativeAudioMicRecorder || micRef.current instanceof NativeMicRecorder) await micRef.current.cancel();
         else await micRef.current.stop();
       } catch {
         /* Discard, never transcribe. */
@@ -457,6 +464,7 @@ export function useVoice({
       const silent = Boolean(end && !end.heard && (chain || continuousRef.current));
       const localConversation = activeProvider === "vosk" && continuousRef.current;
       if (blob && !silent) {
+        const independentCapture = "audioRecordCapture" in blob;
         const abort = new AbortController();
         transcriptionAbortRef.current = abort;
         let nativeFallbackAttempted = false;
@@ -479,17 +487,28 @@ export function useVoice({
               vertexSaJson: stored.vertexSaJson,
               language: stored.language,
               signal: abort.signal,
+              allowNativeFallback: !independentCapture,
             });
             markLatency("stt_resp");
           }
-          if (!text.trim() && activeProvider !== "android" && !abort.signal.aborted) {
+          if (!text.trim() && activeProvider !== "android" && !independentCapture && !abort.signal.aborted) {
             // Reuse the already captured blob; never open a second microphone.
             nativeFallbackAttempted = true;
             text = await transcribeNativeAudio(blob, stored.language || "fa", abort.signal);
           }
           if (!text.trim()) throw new Error("Speech recognition returned no transcript.");
         } catch (e) {
-          if (activeProvider !== "android" && blob && !nativeFallbackAttempted && !abort.signal.aborted && generation === listenGenerationRef.current) {
+          if (independentCapture && !localConversation && import.meta.env.VITE_VOSK_OFFLINE === "1" && blob && !abort.signal.aborted && generation === listenGenerationRef.current) {
+            try {
+              const { transcribeVoskOffline, releaseVoskOffline } = await import("../../brain/platform/voskOffline");
+              voskReleaseRef.current = releaseVoskOffline;
+              text = await transcribeVoskOffline(blob, abort.signal);
+              if (!text.trim()) throw new Error("Offline Vosk returned no transcript.");
+            } catch (fallbackError) {
+              failed = true;
+              if (!abort.signal.aborted) pushWarning(fallbackError?.message || e?.message || "Cloud and offline speech recognition failed.");
+            }
+          } else if (activeProvider !== "android" && !independentCapture && blob && !nativeFallbackAttempted && !abort.signal.aborted && generation === listenGenerationRef.current) {
             nativeFallbackAttempted = true;
             try {
               text = await transcribeNativeAudio(blob, stored.language || "fa", abort.signal);
@@ -1142,9 +1161,8 @@ export function useVoice({
       alwaysOn
         ? {
             groqKey,
-            // Kotlin starts the Activity-backed SpeechRecognizer directly after janam.
-            // This JS callback only observes polled native state and forwards final text;
-            // its delivery/event loop cannot delay or prevent microphone startup.
+            // Retained observer for legacy already-running sessions only. New wake
+            // commands arrive as AudioRecord PCM clips and use the transcribe callback below.
             onNativeWake: async (native) => {
               const nativeText = typeof native?.text === "string" ? native.text.trim() : "";
               const completedWithText = native?.done === true && nativeText.length > 0;
@@ -1195,8 +1213,24 @@ export function useVoice({
               return true;
             },
             vertexSaJson: saJson,
-            transcribe: (blob, o) =>
-              transcribe(blob, { groqKey, vertexSaJson: saJson, language: stored.language, ...o }),
+            transcribe: async (blob, o) => {
+              const selection = await loadSttSelection();
+              const offlineEnabled = import.meta.env.VITE_VOSK_OFFLINE === "1";
+              if (selection.experimentalEnabled && selection.provider === "vosk" && offlineEnabled) {
+                const { transcribeVoskOffline } = await import("../../brain/platform/voskOffline");
+                return transcribeVoskOffline(blob, o?.signal);
+              }
+              try {
+                return await transcribe(blob, {
+                  groqKey, vertexSaJson: saJson, language: stored.language,
+                  allowNativeFallback: false, ...o,
+                });
+              } catch (error) {
+                if (!offlineEnabled || o?.signal?.aborted) throw error;
+                const { transcribeVoskOffline } = await import("../../brain/platform/voskOffline");
+                return transcribeVoskOffline(blob, o?.signal);
+              }
+            },
             isBusy: () => busyRef.current || listeningRef.current,
             // While the tap-to-talk mic is open it is already recording what's said.
             onBusy: async () =>
@@ -1224,9 +1258,12 @@ export function useVoice({
     }
     else void (async () => {
       try {
-        const provider = await requireCloudAudioReady({ groqKey, vertexSaJson: saJson });
+        const selection = await loadSttSelection();
+        const offlineReady = selection.experimentalEnabled && selection.provider === "vosk" && import.meta.env.VITE_VOSK_OFFLINE === "1";
+        const provider = offlineReady ? "vosk" : await requireCloudAudioReady({ groqKey, vertexSaJson: saJson });
         if (!current) return;
-        if (provider !== "android" && !groqKey && !saJson) {
+        if (provider === "android") throw new Error("System recognition is disabled in the independent wake path.");
+        if (provider !== "vosk" && !groqKey && !saJson) {
           syncWakeWord(null);
           pushWarning("بیدارباش غیرفعال است: کلید Groq یا حساب Vertex برای تبدیل گفتار تنظیم نشده است. تنظیمات صدا را بررسی کنید.");
           return;

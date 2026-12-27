@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import { bytesToBase64 } from "../tools/base64";
+import { base64ToBytes, bytesToBase64 } from "../tools/base64";
 import { hasCloudAudioConsent, getCloudAudioProvider, withCloudAudioRequest } from "./cloudAudioConsent";
 import { loadSttSelection } from "./sttProviderSelector";
 import { markLatency } from "./latencyTrace";
@@ -8,6 +8,70 @@ type State = { ok: boolean; done: boolean; listening?: boolean; text?: string; p
 const call = (action: string, id: string, language = "fa", audio = "", followUp = false) =>
   invoke<State>("plugin:phone|native_speech", { action, id, language, audio, followUp });
 const cancelled = () => new DOMException("Cancelled", "AbortError");
+
+type CaptureState = { ok: boolean; id: string; done: boolean; listening?: boolean; speech?: boolean; audio?: string; error?: string };
+const captureCall = (action: string, id: string) => invoke<CaptureState>(`plugin:phone|${action}_capture`, { id });
+
+/** Independent AudioRecord capture. Its bytes go only to the explicitly selected STT provider. */
+export class NativeAudioMicRecorder {
+  private id = "";
+  private timer?: ReturnType<typeof setTimeout>;
+  private cancelled = false;
+  private completed = false;
+  private finalAudio?: string;
+  private finalError = "";
+  private onEnd?: (end: { heard: boolean; silenceMs: number }) => void;
+  private pollInFlight = false;
+  async start({ onReady }: { onReady?: () => void } = {}) {
+    this.cancelled = false; this.completed = false; this.finalAudio = undefined; this.finalError = "";
+    this.id = crypto.randomUUID();
+    const state = await captureCall("start", this.id);
+    if (!state.ok || state.error) throw new Error(state.error || "AudioRecord capture could not start.");
+    onReady?.();
+    this.schedulePoll();
+  }
+  private schedulePoll() {
+    if (this.cancelled || this.completed || this.pollInFlight) return;
+    this.timer = setTimeout(async () => {
+      this.pollInFlight = true;
+      try {
+        const state = await captureCall("poll", this.id);
+        if (!state.ok || state.error) throw new Error(state.error || "AudioRecord capture failed.");
+        if (state.done) {
+          this.completed = true;
+          this.finalError = state.error || "";
+          this.onEnd?.({ heard: state.speech === true, silenceMs: 2_000 });
+          return;
+        }
+      } catch (error: unknown) {
+        this.completed = true; this.finalError = String((error as Error)?.message || error);
+        this.onEnd?.({ heard: false, silenceMs: 0 });
+        return;
+      } finally { this.pollInFlight = false; }
+      this.schedulePoll();
+    }, 100);
+  }
+  onSpeechEnd(callback: (end: { heard: boolean; silenceMs: number }) => void) {
+    this.onEnd = callback;
+    if (this.completed) callback({ heard: !this.finalError, silenceMs: this.finalError ? 0 : 2_000 });
+  }
+  async stop(): Promise<Blob> {
+    if (this.cancelled) throw cancelled();
+    if (this.timer) clearTimeout(this.timer);
+    const state = await captureCall("stop", this.id);
+    this.completed = true; this.finalAudio = state.audio || ""; this.finalError = state.error || "";
+    if (!state.ok || this.finalError) throw new Error(this.finalError || "AudioRecord capture could not stop.");
+    if (!state.speech || !this.finalAudio) return Object.assign(new Blob([], { type: "audio/wav" }), { audioRecordCapture: true });
+    return Object.assign(new Blob([base64ToBytes(this.finalAudio)], { type: "audio/wav" }), { audioRecordCapture: true });
+  }
+  async cancel() {
+    this.cancelled = true;
+    if (this.timer) clearTimeout(this.timer);
+    if (this.id) await captureCall("cancel", this.id).catch(() => {});
+    this.onEnd = undefined;
+  }
+  async release() { await this.cancel(); }
+}
 
 export async function authorizeNativeSpeech() {
   const [provider, selection, consent] = await Promise.all([

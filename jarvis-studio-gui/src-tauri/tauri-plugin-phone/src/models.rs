@@ -982,6 +982,11 @@ pub struct NativeSpeechRequest {
     pub audio: String,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AudioCaptureRequest {
+    pub id: String,
+}
+
 /// Pillar 1 + 2 conversational bridge request. Matches the Kotlin `CompanionArgs`
 /// (`@InvokeArg`): `action` selects the operation ("observe" | "remember" | "context" |
 /// "state" | "turn" | "barge"), `text` carries the utterance / fact / turn event, and

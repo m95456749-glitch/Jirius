@@ -78,6 +78,14 @@ vi.mock("../../brain/platform/stt", async (actual) => ({
 
 vi.mock("../../brain/platform/nativeSpeech", () => ({
   authorizeNativeSpeech: vi.fn(async () => {}),
+  NativeAudioMicRecorder: class {
+    async start(options) { mic.starts++; mic.nativeAudio = true; mic.recorder = this; mic.onInterrupted = options?.onInterrupted; options?.onReady?.(); }
+    onSpeechEnd(done, noSpeechMs) { mic.done = done; mic.noSpeechMs = noSpeechMs; }
+    async stop() { mic.stops = (mic.stops || 0) + 1; return Object.assign(new Blob(["audio/wav"]), { audioRecordCapture: true }); }
+    async cancel() { mic.cancelled = true; }
+    async release() { mic.released = true; }
+  },
+
   transcribeNativeAudio: vi.fn(async () => heard),
   NativeMicRecorder: class {
     constructor(_language, partial) { mic.nativePartial = partial; }
@@ -113,7 +121,8 @@ function App(input) {
 beforeEach(async () => {
   Object.assign(sttSelection, { provider: "groq", experimentalEnabled: true });
   vi.mocked(setVoiceCaptureLease).mockReset().mockResolvedValue(undefined);
-  vi.stubGlobal("window", new EventTarget());
+  vi.stubGlobal("window", Object.assign(new EventTarget(), { __TAURI_INTERNALS__: {} }));
+  vi.stubGlobal("navigator", { userAgent: "Android", vibrate: vi.fn() });
   vi.stubGlobal("document", new EventTarget()); // never "visible": no assistant polling
   Object.assign(mic, { done: null, noSpeechMs: undefined, starts: 0, stops: 0, native: false, cancelled: false, recorder: null, onInterrupted: null });
   heard = "";
@@ -291,7 +300,7 @@ describe("explicit foreground voice conversation (mocked engines)", () => {
   it("discards an active recording when cloud consent changes", async () => {
     await act(async () => voice.startContinuousVoice());
     await act(async () => window.dispatchEvent(new Event("arvo-cloud-audio-settings-changed")));
-    expect(mic.stops).toBe(1);
+    expect(mic.cancelled).toBe(true);
     expect(props.sendMessage).not.toHaveBeenCalled();
     expect(transcribe).not.toHaveBeenCalled();
     expect(voice.continuousVoice).toBe(false);
@@ -308,7 +317,7 @@ describe("explicit foreground voice conversation (mocked engines)", () => {
     await act(async () => voice.triggerListen());
     Object.defineProperty(document, "visibilityState", { value: "hidden", configurable: true });
     await act(async () => document.dispatchEvent(new Event("visibilitychange")));
-    expect(mic.stops).toBe(1);
+    expect(mic.cancelled).toBe(true);
     expect(transcribe).not.toHaveBeenCalled();
     expect(props.sendMessage).not.toHaveBeenCalled();
   });
@@ -316,18 +325,19 @@ describe("explicit foreground voice conversation (mocked engines)", () => {
     Object.assign(sttSelection, { provider: "android", experimentalEnabled: false });
     vi.mocked(requireCloudAudioReady).mockClear();
     await act(async () => voice.startContinuousVoice());
-    expect(mic.native).toBe(true);
+    expect(mic.nativeAudio).toBe(true);
     expect(mic.starts).toBe(1);
-    expect(vi.mocked(requireCloudAudioReady)).not.toHaveBeenCalled();
+    expect(vi.mocked(requireCloudAudioReady)).toHaveBeenCalledWith(props.stored);
   });
-  it("falls back to Native STT after an experimental provider throws, reusing the captured audio", async () => {
+  it("does not fall back to Google Native STT after cloud transcription fails for AudioRecord PCM", async () => {
     Object.assign(sttSelection, { provider: "groq", experimentalEnabled: true });
     heard = "سلام";
     vi.mocked(transcribe).mockRejectedValueOnce(new Error("network unavailable"));
     await act(async () => voice.startContinuousVoice());
     await speakerStops();
-    expect(transcribeNativeAudio).toHaveBeenCalledTimes(1);
-    expect(props.sendMessage).toHaveBeenCalledWith("سلام");
+    expect(transcribeNativeAudio).not.toHaveBeenCalled();
+    expect(props.sendMessage).not.toHaveBeenCalled();
+    expect(props.pushWarning).toHaveBeenCalledWith("network unavailable");
   });
   it("uses local Vosk for successive trial turns without a cloud STT key", async () => {
     vi.stubEnv("VITE_VOSK_OFFLINE", "1");
@@ -407,16 +417,12 @@ describe("explicit foreground voice conversation (mocked engines)", () => {
     expect(props.sendMessage).toHaveBeenCalledTimes(1);
     expect(sent.map((item) => item.text)).toEqual(["سلام"]);
   });
-  it("debounces Android's final endpoint for 800 ms before closing the mic", async () => {
+  it("uses AudioRecord VAD endpoint without the Google recognizer debounce", async () => {
     vi.useFakeTimers();
     heard = "سلام";
-    await act(async () => voice.startContinuousVoice(true));
+    await act(async () => voice.startContinuousVoice());
     await act(async () => mic.done({ heard: true, silenceMs: 900 }));
-    expect(props.sendMessage).not.toHaveBeenCalled();
-    await act(async () => { await vi.advanceTimersByTimeAsync(799); });
-    expect(props.sendMessage).not.toHaveBeenCalled();
-    await act(async () => { await vi.advanceTimersByTimeAsync(1); });
-    expect(transcribe).not.toHaveBeenCalled();
+    expect(transcribe).toHaveBeenCalledTimes(1);
     expect(props.sendMessage).toHaveBeenCalledTimes(1);
     expect(sent[0].text).toBe("سلام");
   });
@@ -672,8 +678,7 @@ describe("local barge-in handoff", () => {
 it("unlocks capture after a Groq 403 without replacing the Persian banner or sending an empty turn", async () => {
   await act(async () => voice.startContinuousVoice());
   const message = "ارور ۴۰۳: لطفاً اتصال فیلترشکن به سرور Groq را بررسی کنید";
-  vi.mocked(transcribeNativeAudio).mockRejectedValueOnce(new Error(message));
-  vi.mocked(transcribe).mockRejectedValueOnce(new Error("cloud STT unavailable"));
+  vi.mocked(transcribe).mockRejectedValueOnce(new Error(message));
   await speakerStops();
   expect(props.pushWarning).toHaveBeenLastCalledWith(message);
   expect(props.setStatus).toHaveBeenLastCalledWith("idle");
@@ -683,21 +688,19 @@ it("unlocks capture after a Groq 403 without replacing the Persian banner or sen
   expect(mic.starts).toBe(2);
 });
 
-it("uses the native recognizer without API credentials and never uploads its final text", async () => {
-  vi.useFakeTimers();
+it("fails closed without a selected cloud/offline provider and never invokes system recognition", async () => {
   const { requireCloudAudioReady } = await import("../../brain/platform/cloudAudioConsent");
   vi.mocked(requireCloudAudioReady).mockResolvedValue("android");
-  try {
-    props.stored = { language: "fa" };
-    await act(async () => renderer.update(createElement(App, props)));
-    await act(async () => voice.startListen({ autoSend: true }));
-    expect(mic.native).toBe(true);
-    heard = "چراغ را روشن کن";
-    await act(async () => mic.done({ heard: true, silenceMs: 1000 }));
-    await act(async () => { await vi.advanceTimersByTimeAsync(1_000); });
-    expect(props.sendMessage).toHaveBeenCalledWith("چراغ را روشن کن");
-    expect(transcribe).not.toHaveBeenCalled();
-  } finally { vi.mocked(requireCloudAudioReady).mockResolvedValue("groq"); }
+  Object.assign(sttSelection, { provider: "android", experimentalEnabled: false });
+  props.stored = { language: "fa" };
+  await act(async () => renderer.update(createElement(App, props)));
+  await act(async () => voice.startListen({ autoSend: true }));
+  expect(mic.starts).toBe(0);
+  expect(transcribe).not.toHaveBeenCalled();
+  expect(transcribeNativeAudio).not.toHaveBeenCalled();
+  expect(props.sendMessage).not.toHaveBeenCalled();
+  expect(props.pushWarning).toHaveBeenCalledWith(expect.stringContaining("SpeechRecognizer سیستمی"));
+  vi.mocked(requireCloudAudioReady).mockResolvedValue("groq");
 });
 
 it("observes direct native wake partials and forwards the final transcript without JS recording", async () => {
@@ -786,7 +789,7 @@ it("disarms a silent follow-up after five seconds and releases mic ownership", a
   expect(voice.continuousVoice).toBe(true);
 
   await act(async () => { await vi.advanceTimersByTimeAsync(5200); });
-  expect(mic.stops).toBeGreaterThanOrEqual(2);
+  expect(mic.cancelled).toBe(true);
   expect(voice.continuousVoice).toBe(false);
   expect(props.listeningRef.current).toBe(false);
   expect(setVoiceCaptureLease).toHaveBeenLastCalledWith(false);
