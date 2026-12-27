@@ -16,6 +16,7 @@ on:
       - "jarvis-studio-gui/src/**"
       - "scripts/test_golden_stable.py"
       - "scripts/test_stable_signing.py"
+      - "scripts/wake-service-contract.test.mjs"
 
 permissions:
   contents: write
