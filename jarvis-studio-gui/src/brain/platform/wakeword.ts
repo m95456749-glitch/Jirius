@@ -84,6 +84,14 @@ export function commandAfterWake(text: string): string | null {
   return end < 0 ? null : stripWake(text.slice(end)).replace(/^جانم[؟?!،,.\s]*/u, "");
 }
 
+/** Native acoustic detection gates this clip; allow ASR to omit the wake phrase only then. */
+export function commandFromWakeTranscript(text: string, allowMissingWakePhrase = false): string | null {
+  const extracted = commandAfterWake(text);
+  if (extracted !== null) return extracted.trim() || null;
+  if (!allowMissingWakePhrase) return null;
+  return text.trim() || null;
+}
+
 /** The service-owned Android recognizer started natively right after «جانم».
  *  `seq` is the wake it belongs to; absent when native STT was not eligible. */
 export interface NativeSpeechState {
@@ -155,6 +163,8 @@ function withTimeout<T>(p: Promise<T>, ms: number, label: string): Promise<T> {
 interface Clip {
   wav: string;
   speech: boolean;
+  /** True only when the native AudioRecord handoff supplied the clip. */
+  nativeHandoff?: boolean;
 }
 
 export class WakeWordListener {
@@ -452,7 +462,7 @@ export class WakeWordListener {
       this.notListeningStreak = 0;
       this.lastSeq = Math.max(this.lastSeq, seq);
       this.pendingHandledSeq = seq;
-      void this.onWake({ wav: st.preRoll, speech: st.speech !== false });
+      void this.onWake({ wav: st.preRoll, speech: st.speech !== false, nativeHandoff: true });
       return;
     }
     if (st.pausedForSpeech) {
@@ -541,7 +551,7 @@ export class WakeWordListener {
       // 2026-09-26), and its scores can't tell them apart: genuine wakes on this phone
       // scored as low as 0.37. So a command counts only if "Hey Nex" is in the clip.
       if (!this.on || abort.signal.aborted) return;
-      const clean = commandAfterWake(text);
+      const clean = commandFromWakeTranscript(text, c.nativeHandoff === true);
       if (clean === null) {
         console.info(`[wake] ignored — no "Hey Nex" in the clip: "${text.slice(0, 60)}"`);
         return;
@@ -597,8 +607,8 @@ export class WakeWordListener {
           invoke("plugin:phone|poll_wake_word"),
           POLL_STUCK_MS,
           "wake poll",
-        )) as { preRoll?: string; speech?: boolean } | null;
-        if (st?.preRoll) return { wav: st.preRoll, speech: st.speech !== false };
+        )) as { preRoll?: string; speech?: boolean; nativeHandoff?: boolean } | null;
+        if (st?.preRoll) return { wav: st.preRoll, speech: st.speech !== false, nativeHandoff: st.nativeHandoff === true };
       } catch {
         // try again
       }

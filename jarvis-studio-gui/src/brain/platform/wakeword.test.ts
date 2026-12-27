@@ -29,6 +29,7 @@ vi.mock("./stt", () => ({
 
 import {
   commandAfterWake,
+  commandFromWakeTranscript,
   heardWakePhrase,
   normalizeWakeSensitivity,
   setWakeSensitivity,
@@ -206,6 +207,18 @@ describe("native wake recovery", () => {
     await expect(request(true)).resolves.toBe(false);
     expect(startCalls()).toHaveLength(3);
     expect(startCalls()[2]).toEqual(["plugin:phone|start_wake_word", { resetUserStop: true }]);
+  });
+});
+
+describe("commandFromWakeTranscript", () => {
+  it("accepts non-empty ASR text without wake words only for a native handoff", () => {
+    expect(commandFromWakeTranscript("امروز هوا در تهران چطوره؟", true)).toBe("امروز هوا در تهران چطوره؟");
+    expect(commandFromWakeTranscript("you know how it got one task down to 8 seconds")).toBeNull();
+  });
+
+  it("still strips the wake phrase and rejects blank text", () => {
+    expect(commandFromWakeTranscript("نکس امروز هوا چطوره؟", true)).toBe("امروز هوا چطوره؟");
+    expect(commandFromWakeTranscript("   ", true)).toBeNull();
   });
 });
 
