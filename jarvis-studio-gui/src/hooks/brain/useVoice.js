@@ -174,7 +174,6 @@ export function useVoice({
             throw new Error("برای مسیر مستقل ضبط، در تنظیمات صدا Groq/Google Cloud یا STT آفلاین Vosk را انتخاب و مجاز کنید؛ SpeechRecognizer سیستمی در این مسیر استفاده نمی‌شود.");
           provider = authorizedProvider;
         }
-        const localConversation = provider === "vosk" && continuousRef.current;
         if (provider === "groq" || provider === "google") {
           const authorizedProvider = await requireCloudAudioReady(stored);
           if (authorizedProvider !== provider) throw new Error("مقصد STT با تنظیمات تأییدشده هماهنگ نیست.");
@@ -503,16 +502,15 @@ export function useVoice({
               const { transcribeVoskOffline, releaseVoskOffline } = await import("../../brain/platform/voskOffline");
               voskReleaseRef.current = releaseVoskOffline;
               text = await transcribeVoskOffline(blob, abort.signal);
-              if (!text.trim()) throw new Error("Offline Vosk returned no transcript.");
+              if (!text.trim()) throw new Error("Offline Vosk returned no transcript.", { cause: e });
             } catch (fallbackError) {
               failed = true;
               if (!abort.signal.aborted) pushWarning(fallbackError?.message || e?.message || "Cloud and offline speech recognition failed.");
             }
           } else if (activeProvider !== "android" && !independentCapture && blob && !nativeFallbackAttempted && !abort.signal.aborted && generation === listenGenerationRef.current) {
-            nativeFallbackAttempted = true;
             try {
               text = await transcribeNativeAudio(blob, stored.language || "fa", abort.signal);
-              if (!text.trim()) throw new Error("Native fallback returned no transcript.");
+              if (!text.trim()) throw new Error("Native fallback returned no transcript.", { cause: e });
             } catch (fallbackError) {
               failed = true;
               if (!abort.signal.aborted) pushWarning(fallbackError?.message || e?.message || "Speech recognition failed; retry the request.");
