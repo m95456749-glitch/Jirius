@@ -377,7 +377,7 @@ describe("bounded Groq audio upload", () => {
     expect(json).not.toHaveBeenCalled();
     expect(cancel).toHaveBeenCalled();
   });
-  it("aborts and settles by four seconds even if fetch ignores AbortSignal", async () => {
+  it("aborts and settles by fifteen seconds even if fetch ignores AbortSignal", async () => {
     vi.useFakeTimers();
     let signal: AbortSignal | undefined;
     let form: FormData | undefined;
@@ -388,7 +388,7 @@ describe("bounded Groq audio upload", () => {
     vi.stubGlobal("fetch", request);
     const pending = transcribeWithGroq(new Blob(["voice"]), "key", "", "fa");
     const outcome = expect(pending).rejects.toThrow("۱۵ ثانیه");
-    await vi.advanceTimersByTimeAsync(3999);
+    await vi.advanceTimersByTimeAsync(14_999);
     expect(request).toHaveBeenCalledTimes(1);
     expect(signal?.aborted).toBe(false);
     await vi.advanceTimersByTimeAsync(1);
