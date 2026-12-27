@@ -2079,10 +2079,10 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
      */
     private var pendingNativeSpeechId: String? = null
     private val audioCapture by lazy {
-        NativeAudioCapture { id, error, hasSpeech, _ ->
+        NativeAudioCapture(onFinished = { id: String, error: String, hasSpeech: Boolean, audio: ByteArray? ->
             android.util.Log.i("NexAudioCapture", "capture finished id=$id speech=$hasSpeech error=${error.isNotEmpty()}")
             android.os.Handler(android.os.Looper.getMainLooper()).post { WakeWordService.resumeAfterSpeech() }
-        }
+        })
     }
     @Volatile private var nativeSpeechWebView: WebView? = null
     private fun safeNativeSpeechResult(text: String, seq: Int, sessionId: String) {
