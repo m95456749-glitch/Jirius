@@ -36,7 +36,7 @@ import { watchNativeBarge } from "../../brain/platform/nativeBarge";
 // so "Hey Nex" goes quietly dead for the rest of the session.
 const MAX_LISTEN_MS = 30_000;
 const FOLLOW_UP_IDLE_MS = 5_000;
-const ENDPOINTING_DEBOUNCE_MS = 750;
+const ENDPOINTING_DEBOUNCE_MS = 800;
 const FOLLOW_UP_BOUNDARY_GRACE_MS = 200;
 // Listening for the rest of a chain (see sendHeard): the speaker stopped mid-sentence, so
 // the rest comes at once or not at all. The wake capture's own no-speech limit, not
