@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { inTauri } from "../tools/httpClient";
+import { saveSttSelection } from "./sttProviderSelector";
 
 /** Consent is separate from API credentials and defaults to denied on every error. */
 export type CloudAudioProvider = "groq" | "google" | "android";
@@ -38,7 +39,7 @@ export async function loadCloudAudioPrivacy(): Promise<{ provider: CloudAudioPro
   const [provider, groq, google, android] = await Promise.all([
     readStrict(PROVIDER_NAME), readStrict(NAMES.groq), readStrict(NAMES.google), readStrict(NAMES.android),
   ]);
-  return { provider: provider === "groq" || provider === "google" || provider === "android" ? provider : null,
+  return { provider: provider === "groq" || provider === "google" || provider === "android" ? provider : "android",
     groq: groq === CONSENT_VERSION, android: android === CONSENT_VERSION, google: google === CONSENT_VERSION };
 }
 
@@ -76,7 +77,11 @@ export async function getCloudAudioProvider(): Promise<CloudAudioProvider | null
 
 /** Provider selection and permission are distinct; selecting does not grant consent. */
 export async function setCloudAudioProvider(provider: CloudAudioProvider | null): Promise<void> {
-  await write(PROVIDER_NAME, provider);
+  const selected = provider ?? "android";
+  // Save the local fail-closed selection first; if secure setting persistence fails,
+  // the process remains on Native. Consent remains separate and is never granted here.
+  await saveSttSelection(selected);
+  await write(PROVIDER_NAME, selected);
 }
 
 /** Human-readable name for an audio consent provider in user-facing messages. */

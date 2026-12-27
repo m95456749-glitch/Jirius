@@ -1,6 +1,8 @@
 import { invoke } from "@tauri-apps/api/core";
 import { bytesToBase64 } from "../tools/base64";
 import { hasCloudAudioConsent, getCloudAudioProvider, withCloudAudioRequest } from "./cloudAudioConsent";
+import { loadSttSelection } from "./sttProviderSelector";
+import { markLatency } from "./latencyTrace";
 
 type State = { ok: boolean; done: boolean; text?: string; partial?: string; error?: string };
 const call = (action: string, id: string, language = "fa", audio = "", followUp = false) =>
@@ -8,8 +10,11 @@ const call = (action: string, id: string, language = "fa", audio = "", followUp 
 const cancelled = () => new DOMException("Cancelled", "AbortError");
 
 export async function authorizeNativeSpeech() {
-  const provider = await getCloudAudioProvider();
-  if ((provider !== "android" && provider !== "groq" && provider !== "google") || !(await hasCloudAudioConsent("android")))
+  const [provider, selection, consent] = await Promise.all([
+    getCloudAudioProvider(), loadSttSelection(), hasCloudAudioConsent("android"),
+  ]);
+  const validExplicitDestination = provider === "android" || provider === "groq" || provider === "google";
+  if ((!validExplicitDestination && selection.provider !== "android") || !consent)
     throw new Error("اجازهٔ جداگانهٔ Android Native (Google) را در تنظیمات صدا فعال کنید؛ این موتور ممکن است صوت را آنلاین پردازش کند.");
 }
 
@@ -18,6 +23,7 @@ export async function authorizeNativeSpeech() {
 async function recognize(action: "start" | "audio", language: string, audio: string,
   signal: AbortSignal, onPartial?: (text: string) => void, onStarted?: (id: string) => void, followUp = false): Promise<string> {
   await authorizeNativeSpeech();
+  markLatency("stt_req");
   if (signal.aborted) throw cancelled();
   const id = crypto.randomUUID();
   const abort = () => { void call("cancel", id).catch(() => {}); };
@@ -31,8 +37,9 @@ async function recognize(action: "start" | "audio", language: string, audio: str
       if (signal.aborted) throw cancelled();
       if (!state.ok) throw new Error(state.error || "Android STT unavailable");
       if (state.error) throw new Error(state.error);
+      if (state.partial) markLatency("vad_first_voice");
       onPartial?.(state.partial || "");
-      if (state.done) return state.text || "";
+      if (state.done) { markLatency("stt_resp"); return state.text || ""; }
       if (Date.now() > deadline) throw new Error("مهلت تشخیص گفتار Android تمام شد.");
       await new Promise<void>((resolve, reject) => {
         const done = () => { clearTimeout(timer); signal.removeEventListener("abort", stop); resolve(); };
@@ -91,11 +98,19 @@ export class NativeMicRecorder {
     let readyReject!: (error: unknown) => void;
     const ready = new Promise<void>((resolve, reject) => { readyResolve = resolve; readyReject = reject; });
     // Do not consume a pending wake until the native start command is acknowledged.
+    markLatency("stt_req");
     this.result = withCloudAudioRequest(this.abort.signal, signal => recognize("start", this.language, "", signal,
       text => this.partial?.(text), id => { this.id = id; readyResolve(); if (this.stopRequested) void call("stop", id).catch(() => {}); }, followUp));
     // Attach rejection handler immediately; stop() remains the owner of the error.
-    void this.result.then(text => { this.heard = !!text; this.final = true; this.onEnd?.({ heard: !!text, silenceMs: 1000 }); },
-      error => { readyReject(error); this.final = true; this.heard = true; this.onEnd?.({ heard: true, silenceMs: 0 }); });
+    void this.result.then(text => {
+      markLatency("stt_resp");
+      markLatency("vad_endpoint");
+      this.heard = !!text; this.final = true; this.onEnd?.({ heard: !!text, silenceMs: 1000 });
+    }, error => {
+      markLatency("stt_resp");
+      markLatency("vad_endpoint");
+      readyReject(error); this.final = true; this.heard = true; this.onEnd?.({ heard: true, silenceMs: 0 });
+    });
     await ready;
   }
   onSpeechEnd(callback: (end: { heard: boolean; silenceMs: number }) => void) {
@@ -111,4 +126,10 @@ export class NativeMicRecorder {
     catch (error) { return Object.assign(new Blob(["native"]), { nativeError: error }); }
   }
   cancel() { this.onEnd = undefined; this.abort?.abort(); }
+  async release() {
+    const id = this.id;
+    this.cancel();
+    await this.result?.catch(() => {});
+    if (id) await call("cancel", id).catch(() => {});
+  }
 }

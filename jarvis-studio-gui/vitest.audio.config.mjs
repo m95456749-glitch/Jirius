@@ -6,6 +6,8 @@ export default defineConfig({ test: { include: [
   'src/brain/tools/handlers/voiceTask.test.ts',
   'src/brain/platform/webspeech.test.ts',
   'src/brain/platform/stt.test.ts',
+  'src/brain/platform/sttProviderSelector.test.ts',
+  'src/brain/platform/latencyTrace.test.ts',
   'src/brain/platform/nativeSpeech.test.ts',
   'src/brain/platform/whisperAudioQuality.test.ts',
   'src/brain/tools/freeInfo.test.ts',

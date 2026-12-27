@@ -7,6 +7,7 @@
 
 import { platformFetch, singleAttemptFetch, withRetry } from "../tools/httpClient";
 import { transcribeNativeAudio } from "./nativeSpeech";
+import { markLatency } from "./latencyTrace";
 import { hasCloudAudioConsent } from "./cloudAudioConsent";
 import { requireUsableWhisperAudio } from "./whisperAudioQuality";
 import { bytesToBase64 } from "../tools/base64";
@@ -123,6 +124,7 @@ export class MicRecorder {
     options: {
       voiceProcessing?: boolean;
       onPreview?: (blob: Blob) => void;
+      onFirstVoice?: () => void;
       onInterrupted?: () => void;
       shouldContinue?: () => boolean;
     } = {},
@@ -138,6 +140,7 @@ export class MicRecorder {
         }
       : true;
     this.stream = await navigator.mediaDevices.getUserMedia({ audio });
+    markLatency("mic_open");
     try {
       // getUserMedia cannot be cancelled while its prompt is pending. Do not start
       // MediaRecorder if consent or the user's request changed while awaiting it.
@@ -215,14 +218,19 @@ export class MicRecorder {
         // Two consecutive speech-energy ticks gate previews: never upload idle audio.
         const tail = levels.slice(-2);
         const floor = [...levels].sort((a, b) => a - b)[Math.floor(levels.length / 10)] || 0;
-        if (tail.length === 2 && tail.every((v) => v > Math.max(0.005, floor * 2)))
+        if (!this.heardSpeech && tail.length === 2 && tail.every((v) => v > Math.max(0.005, floor * 2))) {
           this.heardSpeech = true;
+          markLatency("vad_first_voice");
+        }
         end = speechEnd(levels, noSpeechTicks);
         if (!end) return;
       }
       clearInterval(timer);
       void ctx.close().catch(() => {});
-      if (end) done(end);
+      if (end) {
+        markLatency("vad_endpoint");
+        done(end);
+      }
     }, TICK_MS);
   }
 
@@ -233,6 +241,7 @@ export class MicRecorder {
       const mr = this.recorder;
       if (!mr || mr.state === "inactive") {
         this.cleanup();
+        markLatency("stop_complete");
         resolve(null);
         return;
       }
@@ -243,6 +252,7 @@ export class MicRecorder {
         clearTimeout(timer);
         this.pendingStop = null;
         if (this.recorder === mr) this.cleanup();
+        markLatency("stop_complete");
         resolve(blob);
       };
       // Normally onstop arrives immediately with the final dataavailable chunk.
@@ -257,6 +267,8 @@ export class MicRecorder {
       try { mr.stop(); } catch { finish(null); }
     });
   }
+
+  release(): void { this.cancel(); }
 
   cancel(): void {
     this.pendingStop?.(null);

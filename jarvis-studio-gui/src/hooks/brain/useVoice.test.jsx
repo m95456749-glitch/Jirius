@@ -6,6 +6,7 @@ import { createElement, useEffect } from "react";
 import { act, create } from "react-test-renderer";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+const sttSelection = vi.hoisted(() => ({ provider: "groq", experimentalEnabled: true }));
 const mic = { done: null, noSpeechMs: undefined, starts: 0 };
 let wake = null; // the options useVoice hands the wake singleton
 let barge;
@@ -14,6 +15,11 @@ let heard = ""; // what the recogniser writes for the next recording
 vi.mock("../../brain/platform/cloudAudioConsent", () => ({
   requireCloudAudioReady: vi.fn(async () => "groq"),
   CLOUD_AUDIO_SETTINGS_CHANGED: "arvo-cloud-audio-settings-changed",
+}));
+vi.mock("../../brain/platform/sttProviderSelector", () => ({
+  loadSttSelection: vi.fn(async () => ({ ...sttSelection })),
+  selectSttProvider: (selection, options = {}) => options.nativeWake ? "android" :
+    selection.experimentalEnabled ? selection.provider : "android",
 }));
 vi.mock("../../brain/platform", () => ({
   ensureMicrophonePermission: vi.fn(async () => ({ ok: true })),
@@ -66,22 +72,27 @@ vi.mock("../../brain/platform/stt", async (actual) => ({
       return new Blob(["audio"]);
     }
     cancel() { mic.cancelled = true; }
+    async release() { mic.released = true; }
   },
 }));
 
 vi.mock("../../brain/platform/nativeSpeech", () => ({
   authorizeNativeSpeech: vi.fn(async () => {}),
+  transcribeNativeAudio: vi.fn(async () => heard),
   NativeMicRecorder: class {
     constructor(_language, partial) { mic.nativePartial = partial; }
     async start() { mic.starts++; mic.native = true; }
     onSpeechEnd(done) { mic.done = done; }
     async stop() { return Object.assign(new Blob(["native"]), { nativeTranscript: heard }); }
     cancel() { mic.cancelled = true; }
+    async release() { mic.released = true; }
   },
 }));
 
 const { ensureMicrophonePermission } = await import("../../brain/platform");
+const { requireCloudAudioReady } = await import("../../brain/platform/cloudAudioConsent");
 const { transcribe } = await import("../../brain/platform/stt");
+const { transcribeNativeAudio } = await import("../../brain/platform/nativeSpeech");
 const { setVoiceCaptureLease } = await import("../../brain/platform/voiceCaptureLease");
 const { transcribeVoskOffline, releaseVoskOffline } = await import("../../brain/platform/voskOffline");
 const { webSpeechTTS, speakNativeLocal, stopTtsForCapture, prewarmEdgeSpeech } = await import("../../brain/platform/webspeech");
@@ -100,6 +111,7 @@ function App(input) {
 }
 
 beforeEach(async () => {
+  Object.assign(sttSelection, { provider: "groq", experimentalEnabled: true });
   vi.mocked(setVoiceCaptureLease).mockReset().mockResolvedValue(undefined);
   vi.stubGlobal("window", new EventTarget());
   vi.stubGlobal("document", new EventTarget()); // never "visible": no assistant polling
@@ -138,6 +150,7 @@ afterEach(async () => {
   vi.unstubAllEnvs();
   vi.mocked(transcribe).mockClear();
   vi.mocked(prewarmEdgeSpeech).mockClear();
+  vi.mocked(transcribeNativeAudio).mockClear();
   vi.mocked(transcribeVoskOffline).mockClear();
   vi.mocked(releaseVoskOffline).mockClear();
   vi.mocked(ensureMicrophonePermission).mockClear();
@@ -246,6 +259,7 @@ describe("Hey Jarvis", () => {
 describe("explicit foreground voice conversation (mocked engines)", () => {
   it("does not open the microphone while Android permission is pending or denied", async () => {
     vi.stubEnv("VITE_VOSK_OFFLINE", "1");
+    Object.assign(sttSelection, { provider: "vosk", experimentalEnabled: true });
     vi.mocked(ensureMicrophonePermission).mockResolvedValueOnce({ ok: false, summary: "Grant permission and retry." });
     await act(async () => voice.startContinuousVoice());
     expect(mic.starts).toBe(0);
@@ -298,8 +312,26 @@ describe("explicit foreground voice conversation (mocked engines)", () => {
     expect(transcribe).not.toHaveBeenCalled();
     expect(props.sendMessage).not.toHaveBeenCalled();
   });
+  it("selects Native STT by default without setting the legacy cloud consent provider", async () => {
+    Object.assign(sttSelection, { provider: "android", experimentalEnabled: false });
+    vi.mocked(requireCloudAudioReady).mockClear();
+    await act(async () => voice.startContinuousVoice());
+    expect(mic.native).toBe(true);
+    expect(mic.starts).toBe(1);
+    expect(vi.mocked(requireCloudAudioReady)).not.toHaveBeenCalled();
+  });
+  it("falls back to Native STT after an experimental provider throws, reusing the captured audio", async () => {
+    Object.assign(sttSelection, { provider: "groq", experimentalEnabled: true });
+    heard = "سلام";
+    vi.mocked(transcribe).mockRejectedValueOnce(new Error("network unavailable"));
+    await act(async () => voice.startContinuousVoice());
+    await speakerStops();
+    expect(transcribeNativeAudio).toHaveBeenCalledTimes(1);
+    expect(props.sendMessage).toHaveBeenCalledWith("سلام");
+  });
   it("uses local Vosk for successive trial turns without a cloud STT key", async () => {
     vi.stubEnv("VITE_VOSK_OFFLINE", "1");
+    Object.assign(sttSelection, { provider: "vosk", experimentalEnabled: true });
     props.stored = { geminiKey: "chat-key", language: "fa" };
     await act(async () => renderer.update(createElement(App, props)));
     await act(async () => voice.startContinuousVoice());
@@ -312,6 +344,7 @@ describe("explicit foreground voice conversation (mocked engines)", () => {
   });
   it("aborts an in-flight local transcription and drops a late result", async () => {
     vi.stubEnv("VITE_VOSK_OFFLINE", "1");
+    Object.assign(sttSelection, { provider: "vosk", experimentalEnabled: true });
     let captured;
     let complete;
     vi.mocked(transcribeVoskOffline).mockImplementationOnce((_blob, signal) => {
@@ -329,6 +362,7 @@ describe("explicit foreground voice conversation (mocked engines)", () => {
   });
   it("never falls back to cloud STT when the trial model fails", async () => {
     vi.stubEnv("VITE_VOSK_OFFLINE", "1");
+    Object.assign(sttSelection, { provider: "vosk", experimentalEnabled: true });
     vi.mocked(transcribeVoskOffline).mockRejectedValueOnce(new Error("model unavailable"));
     await act(async () => voice.startContinuousVoice());
     await speakerStops();
@@ -638,7 +672,8 @@ describe("local barge-in handoff", () => {
 it("unlocks capture after a Groq 403 without replacing the Persian banner or sending an empty turn", async () => {
   await act(async () => voice.startContinuousVoice());
   const message = "ارور ۴۰۳: لطفاً اتصال فیلترشکن به سرور Groq را بررسی کنید";
-  vi.mocked(transcribe).mockRejectedValueOnce(new Error(message));
+  vi.mocked(transcribeNativeAudio).mockRejectedValueOnce(new Error(message));
+  vi.mocked(transcribe).mockRejectedValueOnce(new Error("cloud STT unavailable"));
   await speakerStops();
   expect(props.pushWarning).toHaveBeenLastCalledWith(message);
   expect(props.setStatus).toHaveBeenLastCalledWith("idle");

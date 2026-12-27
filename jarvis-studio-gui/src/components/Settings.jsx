@@ -18,6 +18,7 @@ import {
   MAX_SKILL_FILE_CHARS,
 } from "../brain/skillStore";
 import { loadCloudAudioPrivacy, setCloudAudioConsent, setCloudAudioProvider } from "../brain/platform/cloudAudioConsent";
+import { loadSttSelection, saveSttSelection } from "../brain/platform/sttProviderSelector";
 import { loadGeminiTtsConsent, setGeminiTtsConsent } from "../brain/platform/geminiTtsConsent";
 import { loadEdgeTtsConsent, setEdgeTtsConsent } from "../brain/platform/edgeTtsConsent";
 import { inTauri } from "../brain/tools/httpClient";
@@ -448,6 +449,7 @@ function EdgeTtsPrivacy({ language, selected }) {
 function CloudAudioPrivacy({ language }) {
   const fa = language === "fa";
   const [provider, setProvider] = useState("");
+  const [sttSelection, setSttSelection] = useState({ provider: "android", experimentalEnabled: false });
   const [consents, setConsents] = useState({ groq: false, google: false, android: false });
   const [busy, setBusy] = useState(true);
   const [available, setAvailable] = useState(false);
@@ -455,6 +457,7 @@ function CloudAudioPrivacy({ language }) {
   const refresh = async () => {
     const result = await loadCloudAudioPrivacy();
     setProvider(result.provider || "");
+    setSttSelection(await loadSttSelection());
     setConsents({ groq: result.groq, google: result.google, android: result.android });
     setAvailable(true);
   };
@@ -465,6 +468,7 @@ function CloudAudioPrivacy({ language }) {
         const result = await loadCloudAudioPrivacy();
         if (!active) return;
         setProvider(result.provider || "");
+        setSttSelection(await loadSttSelection());
         setConsents({ groq: result.groq, google: result.google, android: result.android });
         setAvailable(true);
       } catch {
@@ -495,6 +499,19 @@ function CloudAudioPrivacy({ language }) {
     <p className="sp-desc">{fa
       ? "برای تبدیل گفتار، فایل صوتی به شرکت انتخاب‌شده فرستاده و مطابق سیاست آن شرکت پردازش می‌شود. انتخاب مقصد و اجازهٔ هر شرکت جداست. تغییر یا لغو اجازه ضبط و درخواست جاری را متوقف می‌کند؛ داده‌ای که قبلاً ارسال شده قابل بازپس‌گیری نیست."
       : "Speech audio is sent to the selected company and processed under its policies. Selection and each company's consent are separate. Changing or revoking permission stops the current recording and request; audio already sent cannot be recalled."}</p>
+    <Field label={fa ? "موتور تشخیص گفتار (آزمایشی)" : "Speech recognition engine (experimental)"}>
+      <select aria-label={fa ? "موتور تشخیص گفتار" : "Speech recognition engine"} value={sttSelection.provider}
+        disabled={busy || !available} onChange={(e) => {
+          const value = e.target.value;
+          void update(async () => { await saveSttSelection(value); setSttSelection(await loadSttSelection()); });
+        }}>
+        <option value="android">Android Native (default)</option>
+        <option value="groq">Groq Whisper (opt-in)</option>
+        <option value="google">Google Cloud Speech (opt-in)</option>
+        <option value="vosk" disabled={import.meta.env.VITE_VOSK_OFFLINE !== "1"}>Vosk offline (experimental build only)</option>
+      </select>
+    </Field>
+    <p className="sp-desc">{fa ? "Android Native پیش‌فرض است. Groq، Google و Vosk فقط پس از انتخاب صریح فعال می‌شوند؛ رضایت صوت/اعتبارنامه جداگانه لازم است. در خطا یا نتیجهٔ خالی، مسیر آزمایشی آزاد و به Android Native برمی‌گردد. Vosk در این build فعال نیست مگر نسخهٔ آزمایشی معتبر ساخته شود." : "Android Native is the default. Groq, Google and Vosk require explicit selection; cloud consent/credentials are separate. On experimental errors or empty output, the experimental path is released and Android Native is attempted with the captured audio. Vosk is disabled unless a validated experimental build is used."}</p>
     <Field label={fa ? "مقصد تبدیل گفتار" : "Speech transcription destination"}>
       <select aria-label={fa ? "مقصد تبدیل گفتار" : "Speech transcription destination"} value={provider} disabled={busy || !available}
         onChange={(e) => { const v = e.target.value; void update(() => setCloudAudioProvider(v || null)); }}>

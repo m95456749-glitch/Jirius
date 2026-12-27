@@ -7,6 +7,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { WorkflowJournal } from "../../brain/workflow";
 import { webSpeechTTS } from "../../brain/platform/webspeech";
+import { markLatency, finishLatencyTrace } from "../../brain/platform/latencyTrace";
 import { timingLine } from "../../brain/turnTiming";
 import { fileKind, PDF_CAP, textFile } from "../../brain/attachments";
 import { publicChatError } from "../useChatActivity";
@@ -132,6 +133,10 @@ export function useChatTurns({
       const onFirstAudio = (at) => {
         if (!voice || firstAudioBreadcrumbLogged) return;
         firstAudioBreadcrumbLogged = true;
+        // Native status-poll observation is a lower-precision proxy for DAC start;
+        // protected Kotlin internals do not expose the actual AudioTrack write edge.
+        markLatency("dac_first_write");
+        finishLatencyTrace();
         const sttMs = Number.isFinite(voice.transcribedAt) && Number.isFinite(voice.heardAt)
           ? Math.max(0, voice.transcribedAt - voice.heardAt) : null;
         // The streaming route overlaps model generation and Edge synthesis. Report the
@@ -155,6 +160,7 @@ export function useChatTurns({
       let deltaWrites = Promise.resolve();
       const pushDelta = (delta) => {
         if (!voice || stop.signal.aborted || mutedRef.current) return;
+        markLatency("llm_first_delta");
         deltaWrites = deltaWrites.then(async () => {
           const stream = await preparedEdge;
           if (!stream || stop.signal.aborted || mutedRef.current) return;
@@ -184,6 +190,7 @@ export function useChatTurns({
       try {
         // The user may stop while beginChat persists the user message. Do not
         // start an action/model request after that asynchronous boundary.
+        markLatency("llm_req");
         const work = stop.signal.aborted ? Promise.resolve("Stopped.") : spec
           ? brainRef.current
               .executeAction(spec, request)

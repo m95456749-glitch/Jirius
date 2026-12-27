@@ -22,6 +22,7 @@ import {
   normalizeForTts,
 } from "../pronunciationNormalizer";
 import { SpeechSentenceBuffer } from "../tts/sentenceBuffer";
+import { markLatency } from "./latencyTrace";
 import { getLanguage } from "../../i18n";
 import { speechLanguageTag, type AppLanguage } from "../language";
 
@@ -226,6 +227,7 @@ async function waitForNativeSpeech(
       clearInterval(poller);
       signal?.removeEventListener("abort", onAbort);
       if (stopCurrent === stop) stopCurrent = null;
+      markLatency("tts_turn_end");
       if (error) reject(error);
       else resolve();
     };
@@ -253,6 +255,7 @@ async function waitForNativeSpeech(
         else if (state.speaking) {
           if (!firstAudioReported) {
             firstAudioReported = true;
+            markLatency("tts_first_frame");
             try {
               onFirstAudio?.(Date.now());
             } catch {
@@ -500,6 +503,7 @@ async function beginEdgeSpeechStream(
     signal.addEventListener("abort", revoke, { once: true });
     if (signal.aborted) revoke();
     readyResolve();
+    markLatency("tts_connect");
     try {
       await done;
     } finally {
@@ -567,6 +571,7 @@ async function beginEdgeSpeechStream(
         );
         checkedResponse(response, "Edge TTS stream rejected a sentence.");
         started = true;
+        markLatency("decode_enqueue");
       })
       .catch((error: unknown) => {
         streamError = error;
@@ -609,7 +614,9 @@ async function beginEdgeSpeechStream(
       if (finished || cancelled || !delta) return false;
       if (!options.liveDeltas) return false;
       liveText += delta;
-      for (const chunk of buffer.push(delta)) enqueue(chunk);
+      const chunks = buffer.push(delta);
+      if (chunks.length) markLatency("buffer_first_emit");
+      for (const chunk of chunks) enqueue(chunk);
       return true;
     },
     reset() {

@@ -18,8 +18,10 @@ import {
   normalizePersianTranscript,
   transcribe,
 } from "../../brain/platform/stt";
-import { NativeMicRecorder } from "../../brain/platform/nativeSpeech";
+import { NativeMicRecorder, transcribeNativeAudio } from "../../brain/platform/nativeSpeech";
 import { requireCloudAudioReady, CLOUD_AUDIO_SETTINGS_CHANGED } from "../../brain/platform/cloudAudioConsent";
+import { loadSttSelection, selectSttProvider } from "../../brain/platform/sttProviderSelector";
+import { beginLatencyTrace, markLatency, finishLatencyTrace } from "../../brain/platform/latencyTrace";
 import { setVoiceCaptureLease } from "../../brain/platform/voiceCaptureLease";
 import { syncWakeWord } from "../../brain/platform/wakeword";
 import { saveStored } from "./storage";
@@ -131,6 +133,7 @@ export function useVoice({
   const voiceTurnRef = useRef(false);
   const transcriptionAbortRef = useRef(null);
   const voskReleaseRef = useRef(null);
+  const activeSttProviderRef = useRef("android");
 
   // ── Voice input (push-to-talk → mic → Groq Whisper → brain) ────────────────
   // `autoSend`: send when the speaker stops (tap-to-talk, assistant button). Hold-to-talk
@@ -143,10 +146,8 @@ export function useVoice({
         pushWarning("کلیدهای امن هنوز در حال بارگذاری هستند؛ چند لحظه صبر کنید.");
         return false;
       }
-      // Build-time opt-in affects only the foreground conversation session. The
-      // normal tap/wake/cloud paths remain unchanged, and local failures never upload audio.
-      const localConversation = import.meta.env.VITE_VOSK_OFFLINE === "1" && continuousRef.current;
       const generation = ++listenGenerationRef.current;
+      beginLatencyTrace();
       clearTimeout(endpointDebounceRef.current);
       endpointDebounceRef.current = undefined;
       if (followUp) {
@@ -155,11 +156,25 @@ export function useVoice({
       }
       listenStartingRef.current = true;
       try {
-        // Wake and the device-proven live-call control use identical provider,
-        // consent, recorder, partial-result and send/TTS code paths.
-        const provider = (nativeWake || (continuousRef.current && !bargeAvailableRef.current)) ? "android" : localConversation ? null : await requireCloudAudioReady(stored);
-        if (!localConversation && provider !== "android" && !stored.groqKey && !stored.vertexSaJson)
-          throw new Error("Voice input needs either a Vertex AI Service Account or Groq API key. Add one in Settings.");
+        // Native remains fail-closed default. Cloud is used only after explicit
+        // provider selection + experimental opt-in; wake handoff always stays native.
+        const selection = await loadSttSelection();
+        let provider = selectSttProvider(selection, {
+          nativeWake: nativeWake || (continuousRef.current && !bargeAvailableRef.current),
+          voskAvailable: import.meta.env.VITE_VOSK_OFFLINE === "1",
+        });
+        if (provider === "vosk" && !continuousRef.current) provider = "android";
+        const localConversation = provider === "vosk" && continuousRef.current;
+        if (provider === "groq" || provider === "google") {
+          try {
+            const authorizedProvider = await requireCloudAudioReady(stored);
+            if (authorizedProvider !== provider) provider = "android";
+          } catch {
+            // Invalid/missing cloud consent, destination or credentials fails closed to Native.
+            provider = "android";
+          }
+        }
+        activeSttProviderRef.current = provider;
         if (generation !== listenGenerationRef.current) return false;
         const permission = await ensureMicrophonePermission();
         if (generation !== listenGenerationRef.current) return false;
@@ -170,10 +185,12 @@ export function useVoice({
         // Await actual native AudioRecord release for EVERY foreground capture.
         await setVoiceCaptureLease(true);
         if (generation !== listenGenerationRef.current) return false;
-        micRef.current?.cancel();
+        await micRef.current?.release?.();
+        if (generation !== listenGenerationRef.current) return false;
         micRef.current = provider === "android"
           ? new NativeMicRecorder(stored.language, (partial) => {
               if (partial) {
+                markLatency("vad_first_voice");
                 followUpSpeechSeenRef.current = true;
                 clearTimeout(followUpIdleTimerRef.current);
                 followUpIdleTimerRef.current = undefined;
@@ -186,6 +203,7 @@ export function useVoice({
         setLiveTranscriptInterim(false);
         await micRef.current.start({
           followUp: continuousRef.current,
+          onFirstVoice: () => markLatency("vad_first_voice"),
           // Never send provisional audio for remote preview transcription. Native
           // recognizer interim callbacks can update the UI locally; only the final
           // transcript enters the model pipeline.
@@ -208,6 +226,7 @@ export function useVoice({
           await micRef.current.stop();
           return false;
         }
+        markLatency("mic_open");
         listeningRef.current = true;
         chainRef.current = chain || null;
         setStatus("listening");
@@ -216,6 +235,7 @@ export function useVoice({
         if (autoSend)
           micRef.current.onSpeechEnd(
             (end) => {
+              markLatency("vad_endpoint");
               // Android's isFinal is occasionally premature around a natural pause.
               // Debounce that explicit final only; keep the established WebView VAD
               // endpointing latency unchanged.
@@ -283,9 +303,10 @@ export function useVoice({
         return true;
       } catch (e) {
         if (generation !== listenGenerationRef.current) return false;
+        finishLatencyTrace();
         pushWarning("Couldn't access the microphone: " + (e?.message || e));
         listeningRef.current = false;
-        micRef.current?.cancel();
+        try { await micRef.current?.release?.(); } catch { micRef.current?.cancel?.(); }
         if (!continuousRef.current) void setVoiceCaptureLease(false).catch(() => {});
         setStatus("idle");
         return false;
@@ -396,6 +417,7 @@ export function useVoice({
       if (!providedBlob && (!listeningRef.current || !micRef.current)) return;
       if (providedBlob && !continuousRef.current) return;
       const generation = listenGenerationRef.current;
+      const activeProvider = activeSttProviderRef.current;
       clearTimeout(endpointDebounceRef.current);
       endpointDebounceRef.current = undefined;
       clearTimeout(followUpIdleTimerRef.current);
@@ -422,34 +444,59 @@ export function useVoice({
       } catch {
         /* ignore */
       }
+      markLatency("stop_complete");
       if (generation !== listenGenerationRef.current) return;
       let text = "";
       let failed = false;
       // A session with no detected speech must not upload silence or loop forever.
       const silent = Boolean(end && !end.heard && (chain || continuousRef.current));
-      const localConversation = import.meta.env.VITE_VOSK_OFFLINE === "1" && continuousRef.current;
+      const localConversation = activeProvider === "vosk" && continuousRef.current;
       if (blob && !silent) {
         const abort = new AbortController();
         transcriptionAbortRef.current = abort;
+        let nativeFallbackAttempted = false;
         try {
           if ("nativeError" in blob) throw blob.nativeError;
-          if ("nativeTranscript" in blob) text = blob.nativeTranscript;
-          else if (localConversation) {
+          if ("nativeTranscript" in blob) {
+            text = blob.nativeTranscript;
+            markLatency("stt_resp");
+          } else if (localConversation) {
             const { transcribeVoskOffline, releaseVoskOffline } = await import("../../brain/platform/voskOffline");
             if (abort.signal.aborted || generation !== listenGenerationRef.current) return;
             voskReleaseRef.current = releaseVoskOffline;
+            markLatency("stt_req");
             text = await transcribeVoskOffline(blob, abort.signal);
+            markLatency("stt_resp");
           } else {
+            markLatency("stt_req");
             text = await transcribe(blob, {
               groqKey: stored.groqKey,
               vertexSaJson: stored.vertexSaJson,
               language: stored.language,
               signal: abort.signal,
             });
+            markLatency("stt_resp");
           }
+          if (!text.trim() && activeProvider !== "android" && !abort.signal.aborted) {
+            // Reuse the already captured blob; never open a second microphone.
+            nativeFallbackAttempted = true;
+            text = await transcribeNativeAudio(blob, stored.language || "fa", abort.signal);
+          }
+          if (!text.trim()) throw new Error("Speech recognition returned no transcript.");
         } catch (e) {
-          failed = true;
-          if (!abort.signal.aborted) pushWarning(e?.message || "تبدیل صوت ناموفق بود؛ اتصال شبکه را بررسی کنید.");
+          if (activeProvider !== "android" && blob && !nativeFallbackAttempted && !abort.signal.aborted && generation === listenGenerationRef.current) {
+            nativeFallbackAttempted = true;
+            try {
+              text = await transcribeNativeAudio(blob, stored.language || "fa", abort.signal);
+              if (!text.trim()) throw new Error("Native fallback returned no transcript.");
+            } catch (fallbackError) {
+              failed = true;
+              if (!abort.signal.aborted) pushWarning(fallbackError?.message || e?.message || "Speech recognition failed; retry the request.");
+            }
+          } else {
+            failed = true;
+            if (!abort.signal.aborted) pushWarning(e?.message || "تبدیل صوت ناموفق بود؛ اتصال شبکه را بررسی کنید.");
+          }
         } finally {
           if (transcriptionAbortRef.current === abort) transcriptionAbortRef.current = null;
           // Explicitly drop the large recording while the async turn may await TTS.
@@ -458,6 +505,7 @@ export function useVoice({
         }
       }
       if (failed && generation === listenGenerationRef.current) {
+        finishLatencyTrace();
         continuousRef.current = false;
         setContinuousVoice(false);
         setStatus("idle");
@@ -465,12 +513,13 @@ export function useVoice({
         return; // Keep the actionable Persian error; do not overwrite it or send an empty turn.
       }
       // A stop/background event during upload invalidates the result before it reaches the brain.
-      if (generation !== listenGenerationRef.current) return;
+      if (generation !== listenGenerationRef.current) { finishLatencyTrace(); return; }
       if (text.trim()) setLiveTranscript(text);
       setLiveTranscriptInterim(false);
       // Six seconds without speech ends the call quietly, without upload or retry.
       // A chained partial phrase must still be sent exactly once below.
       if (continuousRef.current && silent && !chain) {
+        finishLatencyTrace();
         continuousRef.current = false;
         setContinuousVoice(false);
         // Release the foreground capture lease so the native wake service can re-arm.

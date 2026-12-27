@@ -15,6 +15,11 @@ vi.mock("@tauri-apps/api/core", () => ({
 vi.mock("../tools/httpClient", async (original) => ({ ...(await original<typeof import("../tools/httpClient")>()), inTauri: () => true }));
 const { setCloudAudioProvider, setCloudAudioConsent, hasCloudAudioConsent } = await import("./cloudAudioConsent");
 beforeEach(() => {
+  const localValues = new Map<string, string>();
+  vi.stubGlobal("localStorage", {
+    getItem: (key: string) => localValues.get(key) ?? null,
+    setItem: (key: string, value: string) => { localValues.set(key, value); },
+  });
   secure.clear();
   secure.set("cloudAudioProvider", "groq");
   secure.set("cloudAudioConsentGroq", "audio-transcription-v1");
