@@ -26,7 +26,10 @@ test('screen-off detection has only a ten-second event CPU lease with cleanup', 
   assert.match(service, /private fun pauseForSpeechInternal\(released:[\s\S]*?releaseDetectionPower\(\)/);
   assert.match(service, /override fun onDestroy\(\)[\s\S]*?releaseDetectionPower\(\)/);
   assert.match(service, /onClip = \{ audio, speech ->\s*releaseDetectionPower\(\)/);
-  const detected = service.slice(service.indexOf('onDetected = { _ ->'), service.indexOf('// Arrives once the command'));
+  const detectionStart = service.indexOf('onDetected = { _, preRoll ->');
+  assert.notEqual(detectionStart, -1, 'wake callback must accept the detection score and PCM pre-roll');
+  const detected = service.slice(detectionStart, service.indexOf('// Arrives once the command', detectionStart));
+  assert.ok(detected.indexOf('acquireDetectionPower()') >= 0);
   assert.ok(detected.indexOf('acquireDetectionPower()') < detected.indexOf('chime.play(announce)'));
 });
 test('wake handoff waits for AudioRecord release before notifying recognizer readiness', () => {
@@ -80,7 +83,9 @@ test('post-rearm AudioRecord rejects all-zero PCM and consumes bounded retry bud
 });
 
 test('cue happens locally before UI callback and never dismisses secure keyguard', () => {
-  const detected = service.slice(service.indexOf('onDetected = { _ ->'), service.indexOf('// Arrives once the command'));
+  const detectionStart = service.indexOf('onDetected = { _, preRoll ->');
+  assert.notEqual(detectionStart, -1, 'wake callback must accept the detection score and PCM pre-roll');
+  const detected = service.slice(detectionStart, service.indexOf('// Arrives once the command', detectionStart));
   assert.match(detected, /val announce: \(Boolean\) -> Unit/);
   assert.match(detected, /chime\.play\(announce\)/);
   assert.match(detected, /setCaptureLease\(true\)/);
@@ -105,7 +110,12 @@ test('Persian acoustic detection feeds the same local cue/capture path, without 
   const spotter = readFileSync(java + 'PersianWakeSpotter.kt', 'utf8');
   assert.match(manager, /persian\.accept\(chunk\)/);
   assert.doesNotMatch(manager, /predictWakeWord|hey_jarvis/);
-  assert.match(manager, /throw WakeHandoff\(\)[\s\S]*?catch \(_: WakeHandoff\)[\s\S]*?onDetected\(1f\)/);
+  assert.match(manager, /throw WakeHandoff\(\)/);
+  assert.match(manager, /catch \(_: WakeHandoff\)[\s\S]*?wakeDetected = true[\s\S]*?break/);
+  const micReader = manager.slice(manager.indexOf('private fun mic()'), manager.indexOf('fun stop()'));
+  assert.match(micReader, /rec\.release\(\)[\s\S]*MicrophoneOwnership\.release\(ownership\)/);
+  const handoff = manager.slice(manager.indexOf('if (wakeDetected && isActive)'), manager.indexOf('android.util.Log.i(TAG, "listening")'));
+  assert.match(handoff, /completedWakeJob\?\.join\(\)[\s\S]*withContext\(Dispatchers\.Main\) \{ onDetected\(1f, ring\.snapshot\(\)\) \}/);
   assert.match(spotter, /Recognizer\(model, 16000f, grammar\)/);
   assert.match(spotter, /partialResult/);
   assert.doesNotMatch(spotter, /AudioRecord\(|SpeechRecognizer\.|https?:\/\//);
@@ -198,7 +208,7 @@ test('janam handoff starts on the main loop immediately after driver release', (
   const manager = readFileSync(java + 'WakeWordManager.kt', 'utf8');
   const handoff = manager.slice(manager.indexOf('var wakeDetected = false'), manager.indexOf('private class WakeHandoff'));
   assert.match(handoff, /completedWakeJob\?\.join\(\)/);
-  assert.ok(handoff.indexOf('onDetected(1f)') > handoff.indexOf('completedWakeJob?.join()'));
+  assert.ok(handoff.indexOf('onDetected(1f, ring.snapshot())') > handoff.indexOf('completedWakeJob?.join()'));
   assert.match(manager, /rec\.release\(\)/);
   assert.match(phone, /WakeWordService\.pauseForSpeech \{[\s\S]*?start\.run\(\)/);
   assert.doesNotMatch(phone, /main\.postDelayed\(start,\s*(?:1[0-9]{2,}|[2-9][0-9]{2,})L\)/);
