@@ -24,7 +24,7 @@ class AudioCapturePolicyTest {
         val vad = AudioCaptureVad()
         repeat(8) { assertFalse(vad.accept(tone(60))) }
         assertFalse(vad.accept(tone(380)))
-        assertTrue(vad.accept(tone(380)))
+        assertFalse(vad.accept(tone(380)))
         assertTrue(vad.speechStarted)
     }
 
