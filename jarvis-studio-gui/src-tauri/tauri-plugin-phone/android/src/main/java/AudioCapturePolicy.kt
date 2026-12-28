@@ -6,8 +6,8 @@ import kotlin.math.sqrt
 internal class AudioCaptureVad(
     private val sampleRate: Int = 16_000,
     private val trailingSilenceMs: Long = 2_000L,
-    private val minimumRms: Float = 0.006f,
-    private val noiseMultiplier: Float = 2.2f,
+    private val minimumRms: Float = 0.0025f,
+    private val noiseMultiplier: Float = 1.5f,
     private val calibrationFrames: Int = 8,
     private val minimumSpeechFrames: Int = 2,
     private val maxDurationMs: Long = 25_000L,

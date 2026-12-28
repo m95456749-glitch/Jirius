@@ -32,9 +32,8 @@ const WHISPER_MODEL = "whisper-large-v3";
 // Biases spelling/vocabulary toward assistant commands. Whisper can echo its prompt
 // on near-silence, so isNoiseTranscript() screens an exact echo.
 const WHISPER_PROMPT = "Hey Jarvis, a voice command for a phone assistant.";
-// Persian is explicitly selected in the multipart request. Do not bias free /
-// colloquial speech toward an invented assistant-command template on weak audio.
-const WHISPER_PROMPT_FA = "";
+// Persian vocabulary hint for improved spelling without constraining command wording.
+const WHISPER_PROMPT_FA = "سلام نکس، گفتگوی فارسی با املای دقیق.";
 
 /** The first recording container the WebView supports (Whisper accepts all). */
 function pickRecordMime(): string {
@@ -567,7 +566,7 @@ const HALLUCINATION_PHRASES = new Set([
 ]);
 
 // The Persian vocabulary nudge must be screened exactly like the English one.
-const PROMPT_ECHO_FA = /^(یک دستور به فارسی برای دستیار صوتی|دستور صوتی)[.؟!]?$/;
+const PROMPT_ECHO_FA = /^(یک دستور به فارسی برای دستیار صوتی|دستور صوتی|سلام نکس گفتگوی فارسی با املای دقیق)$/;
 
 // The wake word may already be stripped, so match the prompt's tail.
 const PROMPT_ECHO = /^(hey jarvis )?a voice command for a phone assistant$/;

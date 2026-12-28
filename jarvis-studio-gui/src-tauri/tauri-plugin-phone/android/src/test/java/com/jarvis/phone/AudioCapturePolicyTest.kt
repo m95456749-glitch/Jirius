@@ -23,8 +23,8 @@ class AudioCapturePolicyTest {
     @Test fun adaptiveVADRejectsQuietRoomButAcceptsSoftSpeechAfterCalibration() {
         val vad = AudioCaptureVad()
         repeat(8) { assertFalse(vad.accept(tone(60))) }
-        assertFalse(vad.accept(tone(380)))
-        assertFalse(vad.accept(tone(380)))
+        assertFalse(vad.accept(tone(150)))
+        assertFalse(vad.accept(tone(150)))
         assertTrue(vad.speechStarted)
     }
 

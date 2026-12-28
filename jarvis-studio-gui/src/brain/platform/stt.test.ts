@@ -100,6 +100,7 @@ describe("isNoiseTranscript", () => {
     expect(isNoiseTranscript("متشکرم")).toBe(true);
     expect(isNoiseTranscript("مرسی.")).toBe(true);
     expect(isNoiseTranscript("یک دستور به فارسی برای دستیار صوتی")).toBe(true);
+    expect(isNoiseTranscript("سلام نکس، گفتگوی فارسی با املای دقیق.")).toBe(true);
     expect(isNoiseTranscript("چراغ را روشن کن")).toBe(false);
   });
 });
@@ -513,7 +514,7 @@ describe("WebView recorder endpoint cleanup", () => {
   });
 });
 
-it("uploads colloquial Persian with fa, deterministic decoding and no command-template prompt", async () => {
+it("uploads Persian with fa, deterministic decoding and the Persian spelling prompt", async () => {
   const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) => new Response(JSON.stringify({ text: "چراغو روشن کن" })));
   vi.stubGlobal("fetch", fetchMock);
   expect(await transcribe(new Blob(["voice"]), { groqKey: "test-key", language: "fa" })).toBe("چراغو روشن کن");
@@ -521,7 +522,7 @@ it("uploads colloquial Persian with fa, deterministic decoding and no command-te
   expect(form.get("model")).toBe("whisper-large-v3");
   expect(form.get("language")).toBe("fa");
   expect(form.get("temperature")).toBe("0");
-  expect(form.has("prompt")).toBe(false);
+  expect(form.get("prompt")).toBe("سلام نکس، گفتگوی فارسی با املای دقیق.");
 });
 
 it("does not send an empty recording to Groq", async () => {

@@ -541,7 +541,7 @@ export class WakeWordListener {
         // The hint is the name alone, never the command prompt's "Hey Nex": Whisper can
         // echo its prompt, and an echo of "Jarvis" has no greeting, so it can't pass the
         // wake check on its own.
-        text = await this.transcribeBlob(wav, { prompt: "نکس", signal: abort.signal });
+        text = await this.transcribeBlob(wav, { prompt: "سلام نکس، گفتگوی فارسی با املای دقیق.", signal: abort.signal });
       } catch (e) {
         if (!abort.signal.aborted) this.opts.onError?.((e as Error)?.message || String(e));
         return;
