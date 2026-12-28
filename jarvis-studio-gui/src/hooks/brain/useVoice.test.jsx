@@ -14,6 +14,7 @@ let heard = ""; // what the recogniser writes for the next recording
 
 vi.mock("../../brain/platform/cloudAudioConsent", () => ({
   requireCloudAudioReady: vi.fn(async () => "groq"),
+  getCloudAudioProvider: vi.fn(async () => "groq"),
   CLOUD_AUDIO_SETTINGS_CHANGED: "arvo-cloud-audio-settings-changed",
 }));
 vi.mock("../../brain/platform/sttProviderSelector", () => ({
@@ -40,6 +41,7 @@ vi.mock("../../brain/platform/bargeIn", () => ({
   },
 }));
 vi.mock("../../brain/platform/wakeword", () => ({
+  emitWakeDiagnosticToast: vi.fn(),
   syncWakeWord: (opts) => {
     wake = opts;
   },
@@ -102,6 +104,7 @@ const { requireCloudAudioReady } = await import("../../brain/platform/cloudAudio
 const { transcribe } = await import("../../brain/platform/stt");
 const { transcribeNativeAudio } = await import("../../brain/platform/nativeSpeech");
 const { setVoiceCaptureLease } = await import("../../brain/platform/voiceCaptureLease");
+const { emitWakeDiagnosticToast } = await import("../../brain/platform/wakeword");
 const { transcribeVoskOffline, releaseVoskOffline } = await import("../../brain/platform/voskOffline");
 const { webSpeechTTS, speakNativeLocal, stopTtsForCapture, prewarmEdgeSpeech } = await import("../../brain/platform/webspeech");
 const { useVoice } = await import("./useVoice");
@@ -121,6 +124,7 @@ function App(input) {
 beforeEach(async () => {
   Object.assign(sttSelection, { provider: "groq", experimentalEnabled: true });
   vi.mocked(setVoiceCaptureLease).mockReset().mockResolvedValue(undefined);
+  vi.mocked(emitWakeDiagnosticToast).mockClear();
   vi.stubGlobal("window", Object.assign(new EventTarget(), { __TAURI_INTERNALS__: {} }));
   vi.stubGlobal("navigator", { userAgent: "Android", vibrate: vi.fn() });
   vi.stubGlobal("document", new EventTarget()); // never "visible": no assistant polling
@@ -218,8 +222,12 @@ describe("a spoken chain cut by a pause", () => {
 });
 
 describe("Hey Jarvis", () => {
-  it("sends a whole command at once, as a spoken request", async () => {
+  it("shows the selected provider and confirms wake delivery to chat", async () => {
+    heard = "Hey Nex, open YouTube.";
+    await act(async () => wake.transcribe(new Blob(["wav"], { type: "audio/wav" }), { signal: new AbortController().signal }));
+    expect(emitWakeDiagnosticToast).toHaveBeenCalledWith("[WAKE 2] STT started: groq");
     await wakeSays("open YouTube.");
+    expect(emitWakeDiagnosticToast).toHaveBeenCalledWith("[WAKE 4] Command delivered to chat");
     expect(sent).toEqual([{ text: "open YouTube.", marks: { heardAt: 1, transcribedAt: 2 } }]);
   });
 

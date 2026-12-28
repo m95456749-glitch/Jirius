@@ -12,7 +12,7 @@ vi.mock("../../brain/platform/sttProviderSelector", () => ({
   selectSttProvider: (selection, options = {}) => options.nativeWake ? "android" : selection.provider,
 }));
 vi.mock("../../brain/platform/cloudAudioConsent", () => ({
-  CLOUD_AUDIO_SETTINGS_CHANGED: "consent-changed", requireCloudAudioReady: async () => "groq", requireCloudAudioConsent: async () => {},
+  CLOUD_AUDIO_SETTINGS_CHANGED: "consent-changed", requireCloudAudioReady: async () => "groq", getCloudAudioProvider: async () => "groq", requireCloudAudioConsent: async () => {},
   withCloudAudioRequest: (signal, work) => work(signal || new AbortController().signal),
   withCloudAudioAuthorization: (_provider, signal, work) => work(signal || new AbortController().signal),
 }));
@@ -28,7 +28,7 @@ vi.mock("../../brain/platform/stt", async original => ({ ...(await original()), 
   async stop() { return new Blob([new Uint8Array(44)], { type: "audio/wav" }); }
   cancel() {}
 } }));
-vi.mock("../../brain/platform/wakeword", () => ({ syncWakeWord: opts => { io.wake = opts; } }));
+vi.mock("../../brain/platform/wakeword", () => ({ emitWakeDiagnosticToast: vi.fn(), syncWakeWord: opts => { io.wake = opts; } }));
 vi.mock("./storage", () => ({ saveStored: vi.fn() }));
 vi.mock("../../brain/workflow", () => ({ WorkflowJournal: class { list() { return []; } } }));
 vi.mock("../../brain/turnTiming", () => ({ timingLine: () => "simulated" }));

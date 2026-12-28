@@ -323,7 +323,7 @@ describe("commandAfterWake (Persian)", () => {
 
 describe("the one-clip command", () => {
   const WAV = btoa("RIFF....WAVEfmt "); // any bytes: the recogniser is mocked
-  type OnWake = (clip?: { wav: string; speech: boolean }) => Promise<void>;
+  type OnWake = (clip?: { wav: string; speech: boolean; nativeHandoff?: boolean; seq?: number }) => Promise<void>;
 
   function listen(heard: string | Error, busy?: { onBusy: () => Promise<boolean> }) {
     const onCommand = vi.fn();
@@ -345,7 +345,7 @@ describe("the one-clip command", () => {
   }
   const whenHeard = { heardAt: expect.any(Number), transcribedAt: expect.any(Number) };
 
-  async function run(onWake: OnWake, clip?: { wav: string; speech: boolean }) {
+  async function run(onWake: OnWake, clip?: { wav: string; speech: boolean; nativeHandoff?: boolean; seq?: number }) {
     vi.useFakeTimers();
     const done = onWake(clip);
     await vi.advanceTimersByTimeAsync(5_000);
@@ -389,6 +389,76 @@ describe("the one-clip command", () => {
     await run(onWake, { wav: WAV, speech: true });
     expect(onCommand).not.toHaveBeenCalled();
     expect(onError).toHaveBeenCalledWith(expect.stringMatching(/503/));
+  });
+
+  it("emits only concise diagnostic stages for a successful clip and keeps full text out of the toast", async () => {
+    const messages: string[] = [];
+    const wakeWindow = new EventTarget();
+    vi.stubGlobal("window", wakeWindow);
+    const capture = (event: Event) => messages.push((event as CustomEvent<{ text: string }>).detail.text);
+    wakeWindow.addEventListener("nex:wake-diagnostic-toast", capture);
+    try {
+      const { onWake, onCommand } = listen("Hey Nex, open YouTube.");
+      await run(onWake, { wav: WAV, speech: true, nativeHandoff: true, seq: 44 });
+      expect(onCommand).toHaveBeenCalledWith("open YouTube.", whenHeard);
+      expect(messages[0]).toMatch(/^\\[WAKE 1\\] Clip received: .*handoff=true \\| seq=44$/);
+      expect(messages[1]).toBe("[WAKE 3] STT success | textLength=22");
+      expect(messages.join(" ")).not.toContain("open YouTube");
+    } finally {
+      wakeWindow.removeEventListener("nex:wake-diagnostic-toast", capture);
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("reports empty and rejected STT results using a single result toast", async () => {
+    const messages: string[] = [];
+    const wakeWindow = new EventTarget();
+    vi.stubGlobal("window", wakeWindow);
+    const capture = (event: Event) => messages.push((event as CustomEvent<{ text: string }>).detail.text);
+    wakeWindow.addEventListener("nex:wake-diagnostic-toast", capture);
+    try {
+      const empty = listen("");
+      await run(empty.onWake, { wav: WAV, speech: true });
+      expect(messages.filter((text) => text.startsWith("[WAKE 3]"))).toEqual(["[WAKE 3] STT empty transcript"]);
+      messages.length = 0;
+      const rejected = listen(new Error("provider unavailable"));
+      await run(rejected.onWake, { wav: WAV, speech: true });
+      expect(messages.filter((text) => text.startsWith("[WAKE 3]"))).toEqual(["[WAKE 3] STT error: provider unavailable"]);
+    } finally {
+      wakeWindow.removeEventListener("nex:wake-diagnostic-toast", capture);
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("reports an unmatched transcript without displaying transcript content", async () => {
+    const messages: string[] = [];
+    const wakeWindow = new EventTarget();
+    vi.stubGlobal("window", wakeWindow);
+    const capture = (event: Event) => messages.push((event as CustomEvent<{ text: string }>).detail.text);
+    wakeWindow.addEventListener("nex:wake-diagnostic-toast", capture);
+    try {
+      const { onWake } = listen("private spoken words without wake phrase");
+      await run(onWake, { wav: WAV, speech: true });
+      expect(messages).toContain("[WAKE 3F] Transcript filtered: wake phrase mismatch");
+      expect(messages.join(" ")).not.toContain("private spoken words");
+    } finally {
+      wakeWindow.removeEventListener("nex:wake-diagnostic-toast", capture);
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("keeps the command flowing if diagnostic toast dispatch throws", async () => {
+    const wakeWindow = new EventTarget();
+    vi.stubGlobal("window", wakeWindow);
+    const dispatch = vi.spyOn(wakeWindow, "dispatchEvent").mockImplementation(() => { throw new Error("HUD unavailable"); });
+    try {
+      const { onWake, onCommand } = listen("Hey Nex, open YouTube.");
+      await run(onWake, { wav: WAV, speech: true });
+      expect(onCommand).toHaveBeenCalledWith("open YouTube.", whenHeard);
+    } finally {
+      dispatch.mockRestore();
+      vi.unstubAllGlobals();
+    }
   });
 
   it("polls for the clip when the detection's reply didn't carry it", async () => {
@@ -469,7 +539,7 @@ describe("polling", () => {
     (l as unknown as { lastSeq: number }).lastSeq = 4;
     answer({ seq: 5, listening: true, preRoll: "UklGRg==" });
     await first;
-    expect(onWake).toHaveBeenCalledWith({ wav: "UklGRg==", speech: true });
+    expect(onWake).toHaveBeenCalledWith({ wav: "UklGRg==", speech: true, seq: 5 });
   });
 
   it("gives up on a poll the bridge never answered", async () => {

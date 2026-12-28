@@ -19,11 +19,11 @@ import {
   transcribe,
 } from "../../brain/platform/stt";
 import { NativeAudioMicRecorder, NativeMicRecorder, transcribeNativeAudio } from "../../brain/platform/nativeSpeech";
-import { requireCloudAudioReady, CLOUD_AUDIO_SETTINGS_CHANGED } from "../../brain/platform/cloudAudioConsent";
+import { requireCloudAudioReady, getCloudAudioProvider, CLOUD_AUDIO_SETTINGS_CHANGED } from "../../brain/platform/cloudAudioConsent";
 import { loadSttSelection, selectSttProvider } from "../../brain/platform/sttProviderSelector";
 import { beginLatencyTrace, markLatency, finishLatencyTrace } from "../../brain/platform/latencyTrace";
 import { setVoiceCaptureLease } from "../../brain/platform/voiceCaptureLease";
-import { syncWakeWord } from "../../brain/platform/wakeword";
+import { emitWakeDiagnosticToast, syncWakeWord } from "../../brain/platform/wakeword";
 import { saveStored } from "./storage";
 import { companionPromptNote, detectEmotion } from "../../brain/conversation/companion";
 import { CompanionMemoryStore, extractDurableFacts } from "../../brain/conversation/longTermMemory";
@@ -1120,12 +1120,19 @@ export function useVoice({
         : Promise.resolve(false);
       try {
         if (generation !== listenGenerationRef.current) {
+          emitWakeDiagnosticToast("[WAKE 4] Dropped: listen generation changed");
           if (foreground) void captureLease.then((ready) => ready && setVoiceCaptureLease(false)).catch(() => {});
           return;
         }
+        const sendHeard = wakeHandlersRef.current?.sendHeard;
+        if (typeof sendHeard !== "function") {
+          emitWakeDiagnosticToast("[WAKE 4] Dropped: chat handler unavailable");
+        }
         try {
-          await wakeHandlersRef.current?.sendHeard(text, heard, true);
+          await sendHeard?.(text, heard, true);
+          if (typeof sendHeard === "function") emitWakeDiagnosticToast("[WAKE 4] Command delivered to chat");
         } catch (error) {
+          emitWakeDiagnosticToast("[WAKE 4] Dropped: chat handler rejected command");
           if (!bargePendingRef.current) throw error;
         }
         const captureReady = await captureLease;
@@ -1228,10 +1235,13 @@ export function useVoice({
               const selection = await loadSttSelection();
               const offlineEnabled = import.meta.env.VITE_VOSK_OFFLINE === "1";
               if (selection.experimentalEnabled && selection.provider === "vosk" && offlineEnabled) {
+                emitWakeDiagnosticToast("[WAKE 2] STT started: Vosk offline");
                 const { transcribeVoskOffline } = await import("../../brain/platform/voskOffline");
                 return transcribeVoskOffline(blob, o?.signal);
               }
               try {
+                const provider = await getCloudAudioProvider();
+                emitWakeDiagnosticToast(`[WAKE 2] STT started: ${provider || "unselected provider"}`);
                 return await transcribe(blob, {
                   groqKey, vertexSaJson: saJson, language: stored.language,
                   allowNativeFallback: false, ...o,

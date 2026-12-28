@@ -50,6 +50,19 @@ const START_RETRY_MAX_MS = 8000;
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+/** Diagnostic-only HUD toast bridge. Never throws into audio handling. */
+export const DEBUG_WAKE_TOASTS = true;
+export function emitWakeDiagnosticToast(text: string): void {
+  if (!DEBUG_WAKE_TOASTS) return;
+  try {
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(new CustomEvent("nex:wake-diagnostic-toast", { detail: { text } }));
+    }
+  } catch {
+    // Diagnostics must never affect wake/audio processing.
+  }
+}
+
 export const DEFAULT_WAKE_SENSITIVITY = 60;
 
 export function normalizeWakeSensitivity(level: unknown): number {
@@ -165,6 +178,8 @@ interface Clip {
   speech: boolean;
   /** True only when the native AudioRecord handoff supplied the clip. */
   nativeHandoff?: boolean;
+  /** Native wake sequence, used for diagnostics only. */
+  seq?: number;
 }
 
 export class WakeWordListener {
@@ -195,6 +210,7 @@ export class WakeWordListener {
   private wakeEntryAttaching = false;
   /** A wake-entry signal arrived mid-poll: poll once more as soon as the reply lands. */
   private wakeEntryQueued = false;
+  private readonly clipWaitDiagnostics = new Map<number, ReturnType<typeof setTimeout>>();
 
   constructor(private opts: WakeWordOpts) {}
 
@@ -231,6 +247,8 @@ export class WakeWordListener {
       this.pollTimer = undefined;
     }
     this.wakeEntryQueued = false;
+    for (const timer of this.clipWaitDiagnostics.values()) clearTimeout(timer);
+    this.clipWaitDiagnostics.clear();
     if (this.wakeEntryUnlisten) {
       void this.wakeEntryUnlisten.unregister().catch(() => {});
       this.wakeEntryUnlisten = null;
@@ -411,6 +429,21 @@ export class WakeWordListener {
     }
   }
 
+  private watchClipWait(seq: number): void {
+    if (this.clipWaitDiagnostics.has(seq)) return;
+    const timer = setTimeout(() => {
+      this.clipWaitDiagnostics.delete(seq);
+      if (this.on) emitWakeDiagnosticToast("[WAKE 1] Clip missing/timeout");
+    }, CLIP_WAIT_MS);
+    this.clipWaitDiagnostics.set(seq, timer);
+  }
+
+  private clearClipWait(seq: number): void {
+    const timer = this.clipWaitDiagnostics.get(seq);
+    if (timer) clearTimeout(timer);
+    this.clipWaitDiagnostics.delete(seq);
+  }
+
   private async pollOnce(): Promise<void> {
     // Skip while onWake() is handling a command — it polls for the clip itself. But never trust
     // that flag indefinitely: if it has been set longer than a whole cycle could
@@ -458,11 +491,15 @@ export class WakeWordListener {
       // the platform SpeechRecognizer from this wake handoff.
       // Capture may still be finalizing; retain the sequence as pending and poll again.
       // Do not mark it handled until its PCM is available.
-      if (!st.preRoll) return;
+      if (!st.preRoll) {
+        this.watchClipWait(seq);
+        return;
+      }
+      this.clearClipWait(seq);
       this.notListeningStreak = 0;
       this.lastSeq = Math.max(this.lastSeq, seq);
       this.pendingHandledSeq = seq;
-      void this.onWake({ wav: st.preRoll, speech: st.speech !== false, nativeHandoff: true });
+      void this.onWake({ wav: st.preRoll, speech: st.speech !== false, nativeHandoff: true, seq });
       return;
     }
     if (st.pausedForSpeech) {
@@ -479,17 +516,19 @@ export class WakeWordListener {
     // tells us there is still a clip waiting. Mark it before dispatch so repeated polls
     // cannot deliver the same detection twice.
     if (st.pending && seq > 0 && this.pendingHandledSeq !== seq) {
+      this.clearClipWait(seq);
       this.lastSeq = Math.max(this.lastSeq, seq);
       this.pendingHandledSeq = seq;
-      void this.onWake(st.preRoll ? { wav: st.preRoll, speech: st.speech !== false } : undefined);
+      void this.onWake(st.preRoll ? { wav: st.preRoll, speech: st.speech !== false, seq } : undefined);
       return;
     }
     if (this.lastSeq < 0) {
       this.lastSeq = seq; // first poll: baseline, don't react to consumed detections
     } else if (seq > this.lastSeq) {
+      this.clearClipWait(seq);
       this.lastSeq = seq;
       this.pendingHandledSeq = seq;
-      void this.onWake(st.preRoll ? { wav: st.preRoll, speech: st.speech !== false } : undefined);
+      void this.onWake(st.preRoll ? { wav: st.preRoll, speech: st.speech !== false, seq } : undefined);
       return;
     }
     if (st.listening) {
@@ -513,6 +552,7 @@ export class WakeWordListener {
     if (!this.on || this.handling) return;
     this.handling = true;
     this.handlingSince = Date.now();
+    const wakeStartedAt = this.handlingSince;
     const abort = new AbortController();
     this.transcriptAbort?.abort();
     this.transcriptAbort = abort;
@@ -530,6 +570,12 @@ export class WakeWordListener {
       this.opts.onStatus?.("listening");
       const c = clip ?? (await this.fetchClip());
       const heardAt = Date.now();
+      if (c) {
+        const kb = Math.max(0, Math.round((c.wav.length * 0.75) / 1024));
+        emitWakeDiagnosticToast(`[WAKE 1] Clip received: ${kb} KB | handoff=${Boolean(c.nativeHandoff)} | seq=${c.seq ?? "unknown"}`);
+      } else {
+        emitWakeDiagnosticToast("[WAKE 1] Clip missing/timeout");
+      }
       // No clip (a lost reply), or nothing said after the wake: don't pay the recogniser
       // to invent a phantom command.
       if (!c || !c.speech || !this.on) return;
@@ -543,17 +589,28 @@ export class WakeWordListener {
         // wake check on its own.
         text = await this.transcribeBlob(wav, { prompt: "سلام نکس، گفتگوی فارسی با املای دقیق.", signal: abort.signal });
       } catch (e) {
-        if (!abort.signal.aborted) this.opts.onError?.((e as Error)?.message || String(e));
+        const reason = (e as Error)?.message || String(e);
+        emitWakeDiagnosticToast(abort.signal.aborted
+          ? "[WAKE 3] STT timeout/abort"
+          : `[WAKE 3] STT error: ${reason.slice(0, 96)}`);
+        if (!abort.signal.aborted) this.opts.onError?.(reason);
         return;
       }
+      if (!this.on || abort.signal.aborted) {
+        emitWakeDiagnosticToast("[WAKE 3] STT timeout/abort");
+        return;
+      }
+      if (!text.trim()) emitWakeDiagnosticToast("[WAKE 3] STT empty transcript");
+      else emitWakeDiagnosticToast(`[WAKE 3] STT success | textLength=${text.trim().length}`);
 
       // The on-device model also fires on conversation that only sounds close (live
       // 2026-09-26), and its scores can't tell them apart: genuine wakes on this phone
       // scored as low as 0.37. So a command counts only if "Hey Nex" is in the clip.
-      if (!this.on || abort.signal.aborted) return;
+      if (!this.on || abort.signal.aborted || !text.trim()) return;
       const clean = commandFromWakeTranscript(text, c.nativeHandoff === true);
       if (clean === null) {
-        console.info(`[wake] ignored — no "Hey Nex" in the clip: "${text.slice(0, 60)}"`);
+        emitWakeDiagnosticToast("[WAKE 3F] Transcript filtered: wake phrase mismatch");
+        console.info("[wake] ignored — transcript did not contain a wake phrase");
         return;
       }
       // Drop empty commands and Whisper's stock silence hallucinations ("thank you",
@@ -579,6 +636,7 @@ export class WakeWordListener {
             this.opts.onError?.(`Couldn't restart wake-word listening: ${this.lastStartError}`);
           }
         }
+        emitWakeDiagnosticToast(`[WAKE 5] State reset / mic rearmed | elapsed=${Date.now() - wakeStartedAt} ms`);
       }
     }
   }
@@ -607,8 +665,8 @@ export class WakeWordListener {
           invoke("plugin:phone|poll_wake_word"),
           POLL_STUCK_MS,
           "wake poll",
-        )) as { preRoll?: string; speech?: boolean; nativeHandoff?: boolean } | null;
-        if (st?.preRoll) return { wav: st.preRoll, speech: st.speech !== false, nativeHandoff: st.nativeHandoff === true };
+        )) as { preRoll?: string; speech?: boolean; nativeHandoff?: boolean; seq?: number } | null;
+        if (st?.preRoll) return { wav: st.preRoll, speech: st.speech !== false, nativeHandoff: st.nativeHandoff === true, seq: st.seq };
       } catch {
         // try again
       }

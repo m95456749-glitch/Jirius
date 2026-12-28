@@ -354,6 +354,20 @@ export default function App() {
     const t = setTimeout(() => setToast(null), 2200);
     return () => clearTimeout(t);
   }, [toast]);
+  useEffect(() => {
+    const onWakeDiagnostic = (event) => {
+      try {
+        const text = event?.detail?.text;
+        if (typeof text === "string") notify(text.slice(0, 180));
+      } catch {
+        // Diagnostic HUD failures must never affect app/audio processing.
+      }
+    };
+    try { window.addEventListener("nex:wake-diagnostic-toast", onWakeDiagnostic); } catch { }
+    return () => {
+      try { window.removeEventListener("nex:wake-diagnostic-toast", onWakeDiagnostic); } catch { }
+    };
+  }, [notify]);
 
   // NEX: keep the native TTS engine on the chosen language, and say so honestly when the
   // device has no Persian voice (rather than reading Persian with an English voice).

@@ -14,6 +14,7 @@ let heard = ""; // what the recogniser writes for the next recording
 
 vi.mock("../../../brain/platform/cloudAudioConsent", () => ({
   requireCloudAudioReady: vi.fn(async () => "groq"),
+  getCloudAudioProvider: vi.fn(async () => "groq"),
   CLOUD_AUDIO_SETTINGS_CHANGED: "arvo-cloud-audio-settings-changed",
 }));
 vi.mock("../../../brain/platform/sttProviderSelector", () => ({
@@ -40,6 +41,7 @@ vi.mock("../../../brain/platform/bargeIn", () => ({
   },
 }));
 vi.mock("../../../brain/platform/wakeword", () => ({
+  emitWakeDiagnosticToast: vi.fn(),
   syncWakeWord: (opts) => {
     wake = opts;
   },
