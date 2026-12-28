@@ -131,6 +131,15 @@ pub struct GestureStartRequest {
     pub confidence: f32,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct WakeDebugTraceRequest {
+    pub trace: String,
+    pub stage: String,
+    #[serde(default)]
+    pub detail: String,
+}
+
 /// Starts the wake listener. A fresh user-visible start can clear a notification stop;
 /// automatic recovery attempts must not undo the user's explicit Stop action.
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]

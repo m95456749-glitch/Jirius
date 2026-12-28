@@ -531,7 +531,7 @@ describe("polling", () => {
     invokeMock.mockImplementation(() => new Promise((r) => (answer = r)));
     const first = pollOf(l)();
     await pollOf(l)(); // fires while the first is still waiting
-    expect(invokeMock).toHaveBeenCalledTimes(1);
+    expect(invokeMock.mock.calls.filter(([command]) => command === "plugin:phone|poll_wake_word")).toHaveLength(1);
 
     const onWake = vi
       .spyOn(l as unknown as { onWake: (p?: string) => Promise<void> }, "onWake")
@@ -549,7 +549,7 @@ describe("polling", () => {
     void pollOf(l)();
     await vi.advanceTimersByTimeAsync(3_100);
     void pollOf(l)();
-    expect(invokeMock).toHaveBeenCalledTimes(2);
+    expect(invokeMock.mock.calls.filter(([command]) => command === "plugin:phone|poll_wake_word")).toHaveLength(2);
   });
 });
 
@@ -643,6 +643,7 @@ describe("direct wake-entry PCM signal (no polling wait, no touch)", () => {
     let polls = 0;
     invokeMock.mockImplementation((command: string) => {
       if (command === "plugin:phone|start_wake_word") return Promise.resolve({ ok: true, summary: "listening" });
+      if (command === "plugin:phone|wake_debug_trace") return Promise.resolve({ ok: true });
       polls += 1;
       if (polls === 1) return new Promise((resolve) => { finishFirst = resolve; });
       return Promise.resolve({ seq: 8, pending: true, pausedForSpeech: true, nativeHandoff: true, preRoll: "AA==", speech: true });

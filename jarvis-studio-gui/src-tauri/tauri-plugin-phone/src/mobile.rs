@@ -91,6 +91,7 @@ impl<R: Runtime> Phone<R> {
     mobile_command!(start_wake_word(payload: WakeWordStartRequest) -> ActionResponse, "startWakeWord");
     mobile_command!(stop_wake_word() -> ActionResponse, "stopWakeWord");
     mobile_command!(poll_wake_word() -> crate::models::WakeStateResponse, "pollWakeWord");
+    mobile_command!(wake_debug_trace(payload: WakeDebugTraceRequest) -> ActionResponse, "wakeDebugTrace");
     mobile_command!(show_stop_overlay() -> ActionResponse, "showStopOverlay");
     mobile_command!(hide_stop_overlay() -> ActionResponse, "hideStopOverlay");
     mobile_command!(poll_stop_overlay() -> crate::models::StopOverlayStateResponse, "pollStopOverlay");

@@ -213,6 +213,7 @@ export class WakeWordListener {
   private readonly clipWaitDiagnostics = new Map<number, ReturnType<typeof setTimeout>>();
   private firstPollDiagnostic = false;
   private readonly traceStartedAt = new Map<number, number>();
+  private readonly nativePollAcks = new Set<string>();
 
   private trace(stage: string, traceId: number | "boot", detail = ""): void {
     try {
@@ -230,12 +231,22 @@ export class WakeWordListener {
     return this.on;
   }
 
+  private nativeAck(trace: number | "boot", stage: string, detail = ""): void {
+    if (!inTauri()) return;
+    try {
+      void invoke("plugin:phone|wake_debug_trace", {
+        trace: String(trace), stage, detail: detail.slice(0, 64),
+      }).catch(() => {});
+    } catch { /* best effort only; must never affect the wake path */ }
+  }
+
   start(): void {
     // Android/Tauri is a bridge controller only: WakeWordService owns the sole
     // microphone and this class only invokes/polls PhonePlugin. Never create a JS mic.
     if (this.on || !inTauri()) return;
     this.on = true;
     this.trace("START", "boot");
+    this.nativeAck("boot", "JS_LISTENER_START");
     emitWakeDiagnosticToast("[WAKE PROBE] WakeWordListener.start()");
     this.firstPollDiagnostic = false;
     // Defer the native work briefly. The syncWakeWord() singleton already guarantees
@@ -467,6 +478,7 @@ export class WakeWordListener {
     if (!this.firstPollDiagnostic) {
       this.firstPollDiagnostic = true;
       emitWakeDiagnosticToast("[WAKE PROBE] first JS poll entered");
+      this.nativeAck(this.lastSeq > 0 ? this.lastSeq : "boot", "JS_FIRST_POLL");
     }
     // Skip while onWake() is handling a command — it polls for the clip itself. But never trust
     // that flag indefinitely: if it has been set longer than a whole cycle could
@@ -495,11 +507,20 @@ export class WakeWordListener {
     let st: WakeState | null = null;
     try {
       st = (await invoke("plugin:phone|poll_wake_word")) as WakeState;
-    } catch {
+    } catch (error) {
+      const reason = String((error as Error)?.message ?? error).slice(0, 64);
+      this.nativeAck(this.lastSeq > 0 ? this.lastSeq : "boot", "JS_POLL_REJECTED", reason);
       return; // transient bridge hiccup — just try again next tick
     }
     if (!st || !this.on) return;
     const seq = typeof st.seq === "number" ? st.seq : 0;
+    if (!this.firstPollDiagnostic || st.pending || st.preRoll) {
+      const ackKey = `${seq}:${Boolean(st.preRoll)}`;
+      if (!this.nativePollAcks.has(ackKey)) {
+        this.nativePollAcks.add(ackKey);
+        this.nativeAck(seq || "boot", "JS_POLL_RESOLVED", `hasPreRoll=${Boolean(st.preRoll)} preRollChars=${st.preRoll?.length ?? 0} speech=${String(st.speech)} handoff=${Boolean(st.nativeHandoff)}`);
+      }
+    }
     this.trace("JS_POLL", seq, `pending=${Boolean(st.pending)} preRoll=${Boolean(st.preRoll)} nativeHandoff=${Boolean(st.nativeHandoff)}`);
     if (st.stoppedByUser) {
       // The notification Stop is authoritative. Polling must never undo it; a
@@ -576,6 +597,7 @@ export class WakeWordListener {
     if (!this.on || this.handling) return;
     this.handling = true;
     this.trace("WAKE_HANDLING_START", diagnosticTraceId);
+    this.nativeAck(diagnosticTraceId, "JS_ONWAKE_ENTER");
     this.handlingSince = Date.now();
     const wakeStartedAt = this.handlingSince;
     const abort = new AbortController();
@@ -604,13 +626,24 @@ export class WakeWordListener {
       }
       // No clip (a lost reply), or nothing said after the wake: don't pay the recogniser
       // to invent a phantom command.
-      if (!c || !c.speech || !this.on) return;
+      if (!c || !c.speech || !this.on) {
+        this.nativeAck(diagnosticTraceId, "JS_COMMAND_DROPPED", `reason=${!c ? "clip-missing" : !c.speech ? "speech-false" : "listener-stopped"}`);
+        return;
+      }
 
       this.opts.onStatus?.("thinking");
       this.trace("STT_START", diagnosticTraceId);
       let text = "";
       try {
-        const wav = new Blob([base64ToBytes(c.wav)], { type: "audio/wav" });
+        let wav: Blob;
+        try {
+          wav = new Blob([base64ToBytes(c.wav)], { type: "audio/wav" });
+          this.nativeAck(diagnosticTraceId, "JS_BLOB_OK", `size=${wav.size} type=${wav.type}`);
+        } catch (blobError) {
+          this.nativeAck(diagnosticTraceId, "JS_BLOB_ERROR", String((blobError as Error)?.message ?? blobError).slice(0, 64));
+          throw blobError;
+        }
+        this.nativeAck(diagnosticTraceId, "JS_STT_START", "provider=configured");
         // The hint is the name alone, never the command prompt's "Hey Nex": Whisper can
         // echo its prompt, and an echo of "Jarvis" has no greeting, so it can't pass the
         // wake check on its own.
@@ -618,6 +651,7 @@ export class WakeWordListener {
       } catch (e) {
         const reason = (e as Error)?.message || String(e);
         this.trace("STT_RESULT", diagnosticTraceId, `error=${reason.slice(0, 80)} aborted=${abort.signal.aborted}`);
+        this.nativeAck(diagnosticTraceId, abort.signal.aborted ? "JS_STT_ABORT" : "JS_STT_ERROR", reason.slice(0, 64));
         emitWakeDiagnosticToast(abort.signal.aborted
           ? "[WAKE 3] STT timeout/abort"
           : `[WAKE 3] STT error: ${reason.slice(0, 96)}`);
@@ -625,20 +659,26 @@ export class WakeWordListener {
         return;
       }
       if (!this.on || abort.signal.aborted) {
+        this.nativeAck(diagnosticTraceId, "JS_STT_ABORT", "reason=listener-stopped-or-aborted");
         emitWakeDiagnosticToast("[WAKE 3] STT timeout/abort");
         return;
       }
       this.trace("STT_RESULT", diagnosticTraceId, `textLength=${text.trim().length}`);
+      this.nativeAck(diagnosticTraceId, text.trim() ? "JS_STT_SUCCESS" : "JS_STT_EMPTY", `textLength=${text.trim().length}`);
       if (!text.trim()) emitWakeDiagnosticToast("[WAKE 3] STT empty transcript");
       else emitWakeDiagnosticToast(`[WAKE 3] STT success | textLength=${text.trim().length}`);
 
       // The on-device model also fires on conversation that only sounds close (live
       // 2026-09-26), and its scores can't tell them apart: genuine wakes on this phone
       // scored as low as 0.37. So a command counts only if "Hey Nex" is in the clip.
-      if (!this.on || abort.signal.aborted || !text.trim()) return;
+      if (!this.on || abort.signal.aborted || !text.trim()) {
+        this.nativeAck(diagnosticTraceId, "JS_COMMAND_DROPPED", `reason=${!this.on ? "listener-stopped" : abort.signal.aborted ? "aborted" : "empty-transcript"}`);
+        return;
+      }
       const clean = commandFromWakeTranscript(text, c.nativeHandoff === true);
       if (clean === null) {
         this.trace("DROP", diagnosticTraceId, "reason=transcript-filter");
+        this.nativeAck(diagnosticTraceId, "JS_FILTERED", "reason=transcript-filter");
         emitWakeDiagnosticToast("[WAKE 3F] Transcript filtered: wake phrase mismatch");
         console.info("[wake] ignored — transcript did not contain a wake phrase");
         return;
@@ -650,9 +690,13 @@ export class WakeWordListener {
         dispatched = true;
         this.trace("COMMAND", diagnosticTraceId, `textLength=${clean.length}`);
         this.opts.onCommand(clean, { heardAt, transcribedAt: Date.now() });
+        this.nativeAck(diagnosticTraceId, "JS_COMMAND_DELIVERED", `textLength=${clean.length}`);
         await this.settle();
+      } else {
+        this.nativeAck(diagnosticTraceId, "JS_COMMAND_DROPPED", `reason=${!clean ? "empty-command" : isNoiseTranscript(clean) ? "noise-filter" : "listener-stopped"}`);
       }
     } finally {
+      this.nativeAck(diagnosticTraceId, "JS_FINALLY", `dispatched=${dispatched}`);
       if (this.transcriptAbort === abort) {
         this.trace("CLEANUP", diagnosticTraceId, `dispatched=${dispatched} reason=onWake-finally`);
         this.transcriptAbort = null;
@@ -661,8 +705,10 @@ export class WakeWordListener {
         // The engine keeps running through a command; this only revives one that died.
         if (this.on) {
           this.trace("REARM_SCHEDULED", diagnosticTraceId, "delayMs=0 source=JS-native-start-request");
+          this.nativeAck(diagnosticTraceId, "JS_REARM_SCHEDULED", "reason=finally");
           const restarted = await this.requestNativeStart(false);
           this.trace(restarted ? "REARM_EXECUTED" : "REARM_SKIPPED", diagnosticTraceId, `reason=${restarted ? "native-start-ack" : "native-start-not-acknowledged"}`);
+          this.nativeAck(diagnosticTraceId, restarted ? "JS_REARM_EXECUTED" : "JS_REARM_SKIPPED", `reason=${restarted ? "native-start-ack" : "native-start-not-acknowledged"}`);
           // Android can refuse a microphone FGS start while its app is backgrounded;
           // visibilitychange retries explicitly when NEX returns to the foreground.
           const hidden = typeof document !== "undefined" && document.hidden;

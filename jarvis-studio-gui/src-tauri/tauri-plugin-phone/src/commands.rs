@@ -133,6 +133,7 @@ pub(crate) async fn start_wake_word<R: Runtime>(app: AppHandle<R>, reset_user_st
 }
 phone_command!(stop_wake_word() -> ActionResponse);
 phone_command!(poll_wake_word() -> crate::models::WakeStateResponse);
+phone_command!(wake_debug_trace(trace: String, stage: String, detail: String) -> ActionResponse, WakeDebugTraceRequest);
 phone_command!(show_stop_overlay() -> ActionResponse);
 phone_command!(hide_stop_overlay() -> ActionResponse);
 phone_command!(poll_stop_overlay() -> crate::models::StopOverlayStateResponse);

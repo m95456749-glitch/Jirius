@@ -73,6 +73,13 @@ internal class NativeSpeechArgs {
 }
 
 @InvokeArg
+internal class WakeDebugTraceArgs {
+    var trace: String = ""
+    var stage: String = ""
+    var detail: String = ""
+}
+
+@InvokeArg
 internal class AudioCaptureArgs {
     var id: String = ""
 }
@@ -1804,6 +1811,22 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
      *  which drops callbacks on this device during the WebView's startup reloads (so
      *  `trigger("wake-detected")` never reached the live page). `seq` is a monotonic
      *  detection counter; `listening` lets JS restart the engine if it ever dies. */
+    @Command
+    fun wakeDebugTrace(invoke: Invoke) {
+        try {
+            val args = invoke.parseArgs(WakeDebugTraceArgs::class.java)
+            val trace = args.trace.take(24).filter { it.isLetterOrDigit() || it == '-' || it == '_' }
+            val stage = args.stage.take(32).filter { it.isLetterOrDigit() || it == '_' }
+            val detail = args.detail.take(64).replace(Regex("[^A-Za-z0-9_=.,:+/-]"), "_")
+            val message = "[WAKE ACK] trace=$trace $stage${if (detail.isBlank()) "" else " | $detail"}"
+            android.os.Handler(android.os.Looper.getMainLooper()).post {
+                try { android.widget.Toast.makeText(activity.applicationContext, message, android.widget.Toast.LENGTH_SHORT).show() }
+                catch (_: Throwable) { }
+            }
+        } catch (_: Throwable) { }
+        invoke.resolve(result(true, "diagnostic accepted"))
+    }
+
     @Command
     fun pollWakeWord(invoke: Invoke) {
         val res = JSObject()

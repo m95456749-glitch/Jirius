@@ -35,3 +35,20 @@ test('JS logs trace id and elapsed timeout, cleanup and rearm without transcript
   assert.match(js, /CLIP_TIMEOUT.*waitedMs=.*timeoutMs=/s);
   assert.match(js, /emitWakeDiagnosticToast\(text:[\s\S]*?catch/);
 });
+
+test('JS-to-native ACK command name is registered end-to-end and its failure is swallowed', () => {
+  const build = readFileSync(resolve(root, 'jarvis-studio-gui/src-tauri/tauri-plugin-phone/build.rs'), 'utf8');
+  const mobile = readFileSync(resolve(root, 'jarvis-studio-gui/src-tauri/tauri-plugin-phone/src/mobile.rs'), 'utf8');
+  const commands = readFileSync(resolve(root, 'jarvis-studio-gui/src-tauri/tauri-plugin-phone/src/commands.rs'), 'utf8');
+  const lib = readFileSync(resolve(root, 'jarvis-studio-gui/src-tauri/tauri-plugin-phone/src/lib.rs'), 'utf8');
+  assert.match(build, /"wake_debug_trace"/);
+  assert.match(mobile, /"wakeDebugTrace"/);
+  assert.match(commands, /wake_debug_trace\(trace: String, stage: String, detail: String\)/);
+  assert.match(lib, /commands::wake_debug_trace/);
+  assert.match(plugin, /fun wakeDebugTrace\(invoke: Invoke\)/);
+  assert.match(js, /plugin:phone\|wake_debug_trace/);
+  const helper = js.match(/private nativeAck\([\s\S]*?\n  \}/)?.[0] ?? '';
+  assert.match(helper, /void invoke\([\s\S]*?\.catch\(\(\) => \{\}\)/);
+  assert.doesNotMatch(helper, /await /);
+  assert.doesNotMatch(helper, /base64|transcript|audio/i);
+});
