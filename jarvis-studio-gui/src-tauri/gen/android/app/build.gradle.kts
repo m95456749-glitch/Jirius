@@ -21,11 +21,11 @@ android {
         applicationId = "com.arvo.app"
         minSdk = 24
         targetSdk = 34
-        versionCode = tauriProperties.getProperty("tauri.android.versionCode", "3020104").toInt()
-        versionName = tauriProperties.getProperty("tauri.android.versionName", "3.2.73")
+        versionCode = tauriProperties.getProperty("tauri.android.versionCode", "3020105").toInt()
+        versionName = tauriProperties.getProperty("tauri.android.versionName", "3.2.74")
         // Fail closed on stale generated properties instead of silently shipping a downgrade.
-        require(versionCode == 3020104 && versionName == "3.2.73") {
-            "Android version differs from diagnostic build 3.2.73 (3020104); regenerate Tauri properties"
+        require(versionCode == 3020105 && versionName == "3.2.74") {
+            "Android version differs from diagnostic build 3.2.74 (3020105); regenerate Tauri properties"
         }
     }
     // Intentionally PUBLIC community-build key, versioned so clean CI runners and

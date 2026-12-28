@@ -36,6 +36,22 @@ test('JS logs trace id and elapsed timeout, cleanup and rearm without transcript
   assert.match(js, /emitWakeDiagnosticToast\(text:[\s\S]*?catch/);
 });
 
+test('single control ACK is fire-and-forget immediately before production poll; resolved ACK remains after await', () => {
+  const from = js.indexOf('private async pollOnce(): Promise<void> {');
+  const to = js.indexOf('private async onWake(', from);
+  const poll = js.slice(from, to);
+  assert.match(poll, /if \(!this\.controlAckSent\)[\s\S]*?this\.nativeAck\([^;]*ACK_CONTROL_BEFORE_POLL[^;]*\);[\s\S]*?await invoke\("plugin:phone\|poll_wake_word"\)/);
+  assert.match(poll, /await invoke\("plugin:phone\|poll_wake_word"\)[\s\S]*?this\.nativeAck\([^;]*JS_POLL_RESOLVED/);
+  assert.equal((poll.match(/ACK_CONTROL_BEFORE_POLL/g) ?? []).length, 1);
+  const control = poll.slice(poll.indexOf('ACK_CONTROL_BEFORE_POLL'), poll.indexOf('await invoke("plugin:phone|poll_wake_word")'));
+  assert.doesNotMatch(control, /await /);
+  assert.doesNotMatch(control, /poll_wake_word|start_wake_word/);
+  assert.match(control, /attempt=\$\{pollAttemptId\}/);
+  assert.match(poll, /const pollAttemptId = \+\+this\.pollAttemptId/);
+  assert.match(poll, /if \(!this\.controlAckSent\)[\s\S]*?this\.controlAckSent = true/);
+  assert.match(poll, /nativePollAcks\.has\(ackKey\)[\s\S]*?JS_POLL_RESOLVED/);
+});
+
 test('JS-to-native ACK command name is registered end-to-end and its failure is swallowed', () => {
   const build = readFileSync(resolve(root, 'jarvis-studio-gui/src-tauri/tauri-plugin-phone/build.rs'), 'utf8');
   const mobile = readFileSync(resolve(root, 'jarvis-studio-gui/src-tauri/tauri-plugin-phone/src/mobile.rs'), 'utf8');

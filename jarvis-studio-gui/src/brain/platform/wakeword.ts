@@ -214,6 +214,8 @@ export class WakeWordListener {
   private firstPollDiagnostic = false;
   private readonly traceStartedAt = new Map<number, number>();
   private readonly nativePollAcks = new Set<string>();
+  private pollAttemptId = 0;
+  private controlAckSent = false;
 
   private trace(stage: string, traceId: number | "boot", detail = ""): void {
     try {
@@ -506,6 +508,11 @@ export class WakeWordListener {
     };
     let st: WakeState | null = null;
     try {
+      const pollAttemptId = ++this.pollAttemptId;
+      if (!this.controlAckSent) {
+        this.controlAckSent = true;
+        this.nativeAck(this.lastSeq > 0 ? this.lastSeq : "boot", "ACK_CONTROL_BEFORE_POLL", `attempt=${pollAttemptId}`);
+      }
       st = (await invoke("plugin:phone|poll_wake_word")) as WakeState;
     } catch (error) {
       const reason = String((error as Error)?.message ?? error).slice(0, 64);

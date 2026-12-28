@@ -86,6 +86,97 @@ describe("WakeWordListener public polling integration", () => {
     listener.stop();
   });
 
+  it("continues production poll processing with a device-scale clip when debug ACK rejects or stays pending", async () => {
+    vi.useFakeTimers();
+    const payload = btoa("RIFF" + "x".repeat(295720));
+    expect(payload.length).toBe(394300);
+    const onCommand = vi.fn();
+    const order: string[] = [];
+    let pollResolve!: (value: unknown) => void;
+    bridge.invoke.mockImplementation((command: string, args?: { stage?: string }) => {
+      if (command === "plugin:phone|wake_debug_trace") order.push(`ack:${args?.stage}`);
+      if (command === "plugin:phone|poll_wake_word") order.push("poll");
+      if (command === "plugin:phone|start_wake_word") return Promise.resolve({ ok: true });
+      if (command === "plugin:phone|companion") return Promise.resolve({ tier: "normal" });
+      if (command === "plugin:phone|wake_debug_trace") return Promise.reject(new Error("diagnostic transport rejected"));
+      if (command === "plugin:phone|poll_wake_word") return new Promise((resolve) => { pollResolve = resolve; });
+      return Promise.resolve({});
+    });
+    const stt = vi.fn(async (blob: Blob) => {
+      expect(blob.size).toBe(295724);
+      return "open settings";
+    });
+    const listener = new WakeWordListener({ isBusy: () => false, transcribe: stt, onCommand });
+    listener.start(); await advance(500);
+    expect(pollResolve).toBeTypeOf("function");
+    pollResolve({ seq: 77, pending: true, nativeHandoff: true, preRoll: payload, speech: true, listening: true });
+    await vi.waitFor(() => expect(onCommand).toHaveBeenCalledWith("open settings", expect.anything()));
+    expect(stt).toHaveBeenCalledTimes(1);
+    const controlIndex = order.indexOf("ack:ACK_CONTROL_BEFORE_POLL");
+    const pollIndex = order.indexOf("poll");
+    const resolvedIndex = order.indexOf("ack:JS_POLL_RESOLVED");
+    expect(controlIndex).toBeGreaterThanOrEqual(0);
+    expect(controlIndex).toBeLessThan(pollIndex);
+    expect(pollIndex).toBeLessThan(resolvedIndex);
+    expect(order.filter((entry) => entry === "ack:ACK_CONTROL_BEFORE_POLL")).toHaveLength(1);
+    listener.stop();
+
+    vi.useFakeTimers();
+    bridge.invoke.mockImplementation((command: string) => {
+      if (command === "plugin:phone|start_wake_word") return Promise.resolve({ ok: true });
+      if (command === "plugin:phone|companion") return Promise.resolve({ tier: "normal" });
+      if (command === "plugin:phone|wake_debug_trace") return new Promise(() => {});
+      return Promise.resolve({ seq: 78, pending: true, nativeHandoff: true, preRoll: payload, speech: true, listening: true });
+    });
+    const pendingOnCommand = vi.fn();
+    let pollsAtDispatch = 0;
+    const pendingListener = new WakeWordListener({ isBusy: () => false, transcribe: async () => "open settings", onCommand: (...args) => {
+      pollsAtDispatch = bridge.invoke.mock.calls.filter(([c]) => c === "plugin:phone|poll_wake_word").length;
+      pendingOnCommand(...args);
+    } });
+    pendingListener.start(); await advance(500);
+    await vi.waitFor(() => expect(pendingOnCommand).toHaveBeenCalledTimes(1));
+    expect(pollsAtDispatch).toBeGreaterThanOrEqual(1);
+    pendingListener.stop();
+  });
+
+  it("does not issue another production poll while the current poll invoke remains pending", async () => {
+    vi.useFakeTimers();
+    let polls = 0;
+    bridge.invoke.mockImplementation((command: string) => {
+      if (command === "plugin:phone|start_wake_word") return Promise.resolve({ ok: true });
+      if (command === "plugin:phone|companion") return Promise.resolve({ tier: "normal" });
+      if (command === "plugin:phone|poll_wake_word") { polls++; return new Promise(() => {}); }
+      return Promise.resolve({});
+    });
+    const listener = new WakeWordListener({ isBusy: () => false, transcribe: async () => "", onCommand: vi.fn() });
+    listener.start(); await advance(500);
+    expect(polls).toBe(1);
+    await advance(1_000);
+    expect(polls).toBe(1);
+    listener.stop();
+  });
+
+  it("finally runs for Blob failure, STT rejection, and empty STT output", async () => {
+    vi.useFakeTimers();
+    const states = ["blob", "stt", "empty"] as const;
+    for (const [index, failure] of states.entries()) {
+      const onCommand = vi.fn();
+      bridge.invoke.mockImplementation(async (command: string) => command === "plugin:phone|start_wake_word"
+        ? { ok: true } : command === "plugin:phone|companion" ? { tier: "normal" }
+        : { seq: 80 + index, pending: true, nativeHandoff: true, preRoll: wav, speech: true, listening: true });
+      const originalBlob = globalThis.Blob;
+      if (failure === "blob") vi.stubGlobal("Blob", class { constructor() { throw new Error("blob construction failed"); } });
+      const stt = failure === "stt" ? vi.fn(async () => { throw new Error("STT rejected"); }) : vi.fn(async () => failure === "empty" ? "" : "open settings");
+      const listener = new WakeWordListener({ isBusy: () => false, transcribe: stt, onCommand });
+      listener.start(); await advance(500); await advance(150);
+      expect(bridge.invoke.mock.calls.some(([c]) => c === "plugin:phone|start_wake_word")).toBe(true);
+      if (failure !== "blob") expect(stt).toHaveBeenCalledTimes(1);
+      expect(onCommand).not.toHaveBeenCalled();
+      listener.stop(); vi.stubGlobal("Blob", originalBlob);
+    }
+  });
+
   it("does not transcribe speech=false; false/absent handoff follows ordinary wake filtering", async () => {
     vi.useFakeTimers();
     const stt = vi.fn(async () => "نکس فرمان"); const onCommand = vi.fn();
