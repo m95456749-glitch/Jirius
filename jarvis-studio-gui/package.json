@@ -1,7 +1,7 @@
 {
   "name": "jirius-studio-gui",
   "private": true,
-  "version": "3.2.67",
+  "version": "3.2.70",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -25,6 +25,7 @@
     "test:release-gate": "node --test ../scripts/foundation-gate.test.mjs",
     "check:foundation-gate": "node ../scripts/foundation-gate.mjs",
     "test:audio": "vitest run --config vitest.audio.config.mjs",
+    "test:voice": "vitest run --config vitest.audio.config.mjs src/hooks/brain/__tests__/useVoice.hang.test.jsx src/hooks/brain/__tests__/useVoice.wakeE2E.test.js src/brain/platform/__tests__/nativeSpeech.contract.test.ts",
     "test:voice-dryrun": "vitest run --config vitest.voice-dryrun.config.mjs"
   },
   "dependencies": {

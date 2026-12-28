@@ -35,6 +35,7 @@ import { watchNativeBarge } from "../../brain/platform/nativeBarge";
 // a ceiling a forgotten second tap leaves listeningRef true, and isBusy() reads it,
 // so "Hey Nex" goes quietly dead for the rest of the session.
 const MAX_LISTEN_MS = 30_000;
+const STT_WATCHDOG_MS = 20_000;
 const FOLLOW_UP_IDLE_MS = 5_000;
 const ENDPOINTING_DEBOUNCE_MS = 800;
 const FOLLOW_UP_BOUNDARY_GRACE_MS = 200;
@@ -466,6 +467,18 @@ export function useVoice({
         const independentCapture = "audioRecordCapture" in blob;
         const abort = new AbortController();
         transcriptionAbortRef.current = abort;
+        let watchdogFired = false;
+        const awaitStt = (work) => {
+          let watchdog;
+          const timeout = new Promise((_, reject) => {
+            watchdog = setTimeout(() => {
+              watchdogFired = true;
+              reject(new Error("خطای ارتباط؛ دوباره تلاش کن"));
+              abort.abort();
+            }, STT_WATCHDOG_MS);
+          });
+          return Promise.race([work, timeout]).finally(() => clearTimeout(watchdog));
+        };
         let nativeFallbackAttempted = false;
         try {
           if ("nativeError" in blob) throw blob.nativeError;
@@ -477,23 +490,23 @@ export function useVoice({
             if (abort.signal.aborted || generation !== listenGenerationRef.current) return;
             voskReleaseRef.current = releaseVoskOffline;
             markLatency("stt_req");
-            text = await transcribeVoskOffline(blob, abort.signal);
+            text = await awaitStt(transcribeVoskOffline(blob, abort.signal));
             markLatency("stt_resp");
           } else {
             markLatency("stt_req");
-            text = await transcribe(blob, {
+            text = await awaitStt(transcribe(blob, {
               groqKey: stored.groqKey,
               vertexSaJson: stored.vertexSaJson,
               language: stored.language,
               signal: abort.signal,
               allowNativeFallback: !independentCapture,
-            });
+            }));
             markLatency("stt_resp");
           }
           if (!text.trim() && activeProvider !== "android" && !independentCapture && !abort.signal.aborted) {
             // Reuse the already captured blob; never open a second microphone.
             nativeFallbackAttempted = true;
-            text = await transcribeNativeAudio(blob, stored.language || "fa", abort.signal);
+            text = await awaitStt(transcribeNativeAudio(blob, stored.language || "fa", abort.signal));
           }
           if (!text.trim()) throw new Error("Speech recognition returned no transcript.");
         } catch (e) {
@@ -501,23 +514,23 @@ export function useVoice({
             try {
               const { transcribeVoskOffline, releaseVoskOffline } = await import("../../brain/platform/voskOffline");
               voskReleaseRef.current = releaseVoskOffline;
-              text = await transcribeVoskOffline(blob, abort.signal);
+              text = await awaitStt(transcribeVoskOffline(blob, abort.signal));
               if (!text.trim()) throw new Error("Offline Vosk returned no transcript.", { cause: e });
             } catch (fallbackError) {
               failed = true;
-              if (!abort.signal.aborted) pushWarning(fallbackError?.message || e?.message || "Cloud and offline speech recognition failed.");
+              if (!abort.signal.aborted || watchdogFired) pushWarning(fallbackError?.message || e?.message || "Cloud and offline speech recognition failed.");
             }
           } else if (activeProvider !== "android" && !independentCapture && blob && !nativeFallbackAttempted && !abort.signal.aborted && generation === listenGenerationRef.current) {
             try {
-              text = await transcribeNativeAudio(blob, stored.language || "fa", abort.signal);
+              text = await awaitStt(transcribeNativeAudio(blob, stored.language || "fa", abort.signal));
               if (!text.trim()) throw new Error("Native fallback returned no transcript.", { cause: e });
             } catch (fallbackError) {
               failed = true;
-              if (!abort.signal.aborted) pushWarning(fallbackError?.message || e?.message || "Speech recognition failed; retry the request.");
+              if (!abort.signal.aborted || watchdogFired) pushWarning(fallbackError?.message || e?.message || "Speech recognition failed; retry the request.");
             }
           } else {
             failed = true;
-            if (!abort.signal.aborted) pushWarning(e?.message || "تبدیل صوت ناموفق بود؛ اتصال شبکه را بررسی کنید.");
+            if (!abort.signal.aborted || watchdogFired) pushWarning(e?.message || "تبدیل صوت ناموفق بود؛ اتصال شبکه را بررسی کنید.");
           }
         } finally {
           if (transcriptionAbortRef.current === abort) transcriptionAbortRef.current = null;
