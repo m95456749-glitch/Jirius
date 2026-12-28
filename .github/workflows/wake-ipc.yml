@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
     inputs:
       baseline_sha:
-        description: Exact production baseline commit to test (must be 6bd2c624abb30316cad751362abb8ba86b2e0a7c)
+        description: Exact production baseline commit to test
         required: true
         default: 6bd2c624abb30316cad751362abb8ba86b2e0a7c
         type: string
@@ -18,13 +18,15 @@ on:
 permissions:
   contents: read
 
+env:
+  BASELINE_SHA: ${{ inputs.baseline_sha || '6bd2c624abb30316cad751362abb8ba86b2e0a7c' }}
+  HARNESS_SHA: ${{ github.sha }}
+  WAKE_DIR: ${{ runner.temp }}/wake-ipc-ci
+
 jobs:
   android-api34-real-webview-ipc:
     runs-on: ubuntu-latest
     timeout-minutes: 90
-    env:
-      BASELINE_SHA: ${{ inputs.baseline_sha || '6bd2c624abb30316cad751362abb8ba86b2e0a7c' }}
-      HARNESS_SHA: ${{ github.sha }}
     steps:
       - name: Checkout harness commit
         uses: actions/checkout@v4
@@ -32,94 +34,75 @@ jobs:
           ref: ${{ github.sha }}
           fetch-depth: 0
           persist-credentials: false
-      - name: Enforce exact baseline and harness-only overlay
-        run: |
-          set -euo pipefail
-          test "$BASELINE_SHA" = "6bd2c624abb30316cad751362abb8ba86b2e0a7c"
-          git cat-file -e "$BASELINE_SHA^{commit}"
-          echo "Harness revision: $HARNESS_SHA"
-          echo "Requested production baseline: $BASELINE_SHA (3.2.73)"
-      - name: Checkout exact production baseline into isolated directory
+
+      - name: Environment and tool preflight
+        run: bash "$GITHUB_WORKSPACE/.ci/wake-ipc/ci-stage.sh" preflight
+        shell: bash
+
+      - name: Checkout exact baseline by SHA
         uses: actions/checkout@v4
         with:
           ref: ${{ inputs.baseline_sha || '6bd2c624abb30316cad751362abb8ba86b2e0a7c' }}
           path: baseline
           persist-credentials: false
-      - name: Verify baseline and overlay isolated CI harness
-        run: |
-          set -euo pipefail
-          test "$(git -C baseline rev-parse HEAD)" = "$BASELINE_SHA"
-          test "$(git -C baseline show -s --format=%s HEAD)" != ""
-          mkdir -p baseline/.ci/wake-ipc
-          cp -R .ci/wake-ipc/. baseline/.ci/wake-ipc/
-          echo '::notice::Exact baseline checked out by SHA; only .ci/wake-ipc harness assets overlay it.'
+
+      - name: Baseline verification and isolated harness overlay
+        run: bash "$GITHUB_WORKSPACE/.ci/wake-ipc/ci-stage.sh" overlay
+        shell: bash
+
       - uses: actions/setup-node@v4
         with:
           node-version: 20
           cache: npm
           cache-dependency-path: baseline/jarvis-studio-gui/package-lock.json
+
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: 17
+
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: x86_64-linux-android, wasm32-unknown-unknown
-      - name: Verify Android SDK and prepare baseline native assets
-        working-directory: baseline
-        run: |
-          set -euo pipefail
-          test -f "$ANDROID_HOME/platforms/android-34/android.jar"
-          python3 scripts/prepare-persian-wake.py
-      - name: Install frontend dependencies
-        working-directory: baseline/jarvis-studio-gui
-        run: npm ci
-      - name: Inject test-only WebView driver and instrumentation (baseline checkout only)
-        working-directory: baseline
-        run: |
-          set -euo pipefail
-          app=jarvis-studio-gui/src-tauri/gen/android/app
-          mkdir -p jarvis-studio-gui/src/__ci_wake_ipc "$app/src/androidTest/java/com/arvo/app"
-          cp .ci/wake-ipc/driver.js jarvis-studio-gui/src/__ci_wake_ipc/driver.js
-          cp .ci/wake-ipc/WakeIpcInstrumentation.kt "$app/src/androidTest/java/com/arvo/app/WakeIpcInstrumentation.kt"
-          python3 - <<'PY'
-          from pathlib import Path
-          p=Path('jarvis-studio-gui/src/main.jsx')
-          s=p.read_text()
-          anchor='import App from "./App";'
-          assert s.count(anchor)==1
-          s=s.replace(anchor, anchor+'\nimport "./__ci_wake_ipc/driver.js";')
-          p.write_text(s)
-          g=Path('jarvis-studio-gui/src-tauri/gen/android/app/build.gradle.kts')
-          text=g.read_text()
-          text=text.replace('applicationId = "com.arvo.app"', 'applicationId = "com.arvo.app"\n        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"', 1)
-          text=text.replace('dependencies {', 'dependencies {\n    androidTestImplementation("androidx.test:runner:1.6.2")\n    androidTestImplementation("androidx.test:rules:1.6.1")\n    androidTestImplementation("androidx.test.ext:junit:1.2.1")\n    androidTestImplementation("junit:junit:4.13.2")', 1)
-          g.write_text(text)
-          PY
-          test -f "$app/src/androidTest/java/com/arvo/app/WakeIpcInstrumentation.kt"
-      - name: Enable KVM
-        run: |
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
-          sudo udevadm control --reload-rules
-          sudo udevadm trigger --name-match=kvm
-      - name: Build baseline debug app and run real WebView IPC instrumentation on API 34
+
+      - name: Prepare baseline assets and install frontend dependencies
+        run: bash "$GITHUB_WORKSPACE/.ci/wake-ipc/ci-stage.sh" dependencies
+        shell: bash
+
+      - name: Enable emulator KVM
+        run: bash "$GITHUB_WORKSPACE/.ci/wake-ipc/ci-stage.sh" kvm
+        shell: bash
+
+      - name: Debug app and instrumentation APK build
+        run: bash "$GITHUB_WORKSPACE/.ci/wake-ipc/ci-stage.sh" build
+        shell: bash
+
+      - name: APK and test APK installation (API 34 emulator)
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 34
           arch: x86_64
-          working-directory: baseline/jarvis-studio-gui
-          script: |
-            set -euo pipefail
-            npx tauri android build --debug --apk --target x86_64
-            cd src-tauri/gen/android
-            ./gradlew :app:installDebug :app:installDebugAndroidTest
-            adb shell am instrument -w -r -e class com.arvo.app.WakeIpcInstrumentation#realWebViewTauriPollAndWakeListenerHandoff com.arvo.app.test/androidx.test.runner.AndroidJUnitRunner | tee "$RUNNER_TEMP/wake-ipc-instrumentation.log"
-            grep -E 'DIRECT_PASS|WEBVIEW_HANDOFF_PASS|OK \(' "$RUNNER_TEMP/wake-ipc-instrumentation.log"
-      - name: Preserve actual WebView and instrumentation output
+          working-directory: .
+          script: bash "$GITHUB_WORKSPACE/.ci/wake-ipc/ci-stage.sh" install
+
+      - name: Real WebView instrumentation launch (API 34 emulator)
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          working-directory: .
+          script: bash "$GITHUB_WORKSPACE/.ci/wake-ipc/ci-stage.sh" launch
+
+      - name: Result collection
+        if: always()
+        run: bash "$GITHUB_WORKSPACE/.ci/wake-ipc/ci-stage.sh" collect
+        shell: bash
+
+      - name: Upload CI logs and instrumentation results
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: wake-ipc-api34-test-log
-          path: ${{ runner.temp }}/wake-ipc-instrumentation.log
+          name: wake-ipc-api34-ci-evidence
+          path: ${{ runner.temp }}/wake-ipc-ci/
           if-no-files-found: warn
           retention-days: 7
