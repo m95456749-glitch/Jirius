@@ -23,7 +23,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 90
     env:
-      BASELINE_SHA: ${{ inputs.baseline_sha }}
+      BASELINE_SHA: ${{ inputs.baseline_sha || '6bd2c624abb30316cad751362abb8ba86b2e0a7c' }}
       HARNESS_SHA: ${{ github.sha }}
     steps:
       - name: Checkout harness commit
