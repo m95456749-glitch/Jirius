@@ -30,6 +30,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           ref: ${{ github.sha }}
+          fetch-depth: 0
           persist-credentials: false
       - name: Enforce exact baseline and harness-only overlay
         run: |
@@ -41,7 +42,7 @@ jobs:
       - name: Checkout exact production baseline into isolated directory
         uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.baseline_sha }}
+          ref: ${{ inputs.baseline_sha || '6bd2c624abb30316cad751362abb8ba86b2e0a7c' }}
           path: baseline
           persist-credentials: false
       - name: Verify baseline and overlay isolated CI harness
