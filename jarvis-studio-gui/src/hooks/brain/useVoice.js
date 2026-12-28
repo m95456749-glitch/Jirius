@@ -1124,13 +1124,13 @@ export function useVoice({
           if (foreground) void captureLease.then((ready) => ready && setVoiceCaptureLease(false)).catch(() => {});
           return;
         }
-        const sendHeard = wakeHandlersRef.current?.sendHeard;
-        if (typeof sendHeard !== "function") {
+        const chatHandlerAvailable = typeof wakeHandlersRef.current?.sendHeard === "function";
+        if (!chatHandlerAvailable) {
           emitWakeDiagnosticToast("[WAKE 4] Dropped: chat handler unavailable");
         }
         try {
-          await sendHeard?.(text, heard, true);
-          if (typeof sendHeard === "function") emitWakeDiagnosticToast("[WAKE 4] Command delivered to chat");
+          await wakeHandlersRef.current?.sendHeard(text, heard, true);
+          if (chatHandlerAvailable) emitWakeDiagnosticToast("[WAKE 4] Command delivered to chat");
         } catch (error) {
           emitWakeDiagnosticToast("[WAKE 4] Dropped: chat handler rejected command");
           if (!bargePendingRef.current) throw error;

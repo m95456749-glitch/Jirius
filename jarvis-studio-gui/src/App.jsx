@@ -363,9 +363,17 @@ export default function App() {
         // Diagnostic HUD failures must never affect app/audio processing.
       }
     };
-    try { window.addEventListener("nex:wake-diagnostic-toast", onWakeDiagnostic); } catch { }
+    try {
+      window.addEventListener("nex:wake-diagnostic-toast", onWakeDiagnostic);
+    } catch {
+      // The HUD event target is optional in non-browser test environments.
+    }
     return () => {
-      try { window.removeEventListener("nex:wake-diagnostic-toast", onWakeDiagnostic); } catch { }
+      try {
+        window.removeEventListener("nex:wake-diagnostic-toast", onWakeDiagnostic);
+      } catch {
+        // Cleanup is best-effort; wake processing is independent of this listener.
+      }
     };
   }, [notify]);
 
