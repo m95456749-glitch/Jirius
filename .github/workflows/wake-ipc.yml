@@ -1,6 +1,12 @@
 name: CI-only Android wake IPC reproduction
 
 on:
+  push:
+    branches:
+      - arena/aa299a76-jirius
+    paths:
+      - ".ci/wake-ipc/**"
+      - ".github/workflows/wake-ipc.yml"
   workflow_dispatch:
     inputs:
       baseline_sha:
