@@ -76,10 +76,12 @@ beforeEach(() => {
     listenerMock.handlers.push(handler);
     return { unregister: listenerMock.unregister };
   });
-  invokeMock.mockImplementation(async (command: string) =>
+  invokeMock.mockImplementation(async (command: string, args?: { action?: string; seq?: number }) =>
     command === "plugin:phone|start_wake_word"
       ? { ok: true, summary: "listening" }
-      : { seq: 0, listening: true },
+      : args?.action
+        ? { ok: args.seq !== undefined && args.seq > 0, summary: "sequence-scoped test ACK" }
+        : { seq: 0, listening: true },
   );
 });
 
@@ -579,12 +581,15 @@ describe("exclusive native PCM wake handoff", () => {
     invokeMock.mockResolvedValueOnce({ seq: 101, pending: true, pausedForSpeech: true, nativeHandoff: true, listening: false });
     await pollOf(listener)();
     expect(onStatus).not.toHaveBeenCalledWith("listening");
-    invokeMock.mockResolvedValue({ seq: 101, pending: true, pausedForSpeech: true, nativeHandoff: true, preRoll: "AA==", speech: true, listening: false });
+    invokeMock.mockImplementation(async (command: string, args?: { action?: string; seq?: number }) =>
+      args?.action ? { ok: args.seq === 101, summary: "sequence-scoped test ACK" }
+        : { seq: 101, pending: true, pausedForSpeech: true, nativeHandoff: true, preRoll: "UklGRnh4eHhXQVZFZm10IA==", speech: true, listening: false });
     await pollOf(listener)();
     expect(onStatus).toHaveBeenCalledWith("listening");
     expect((listener as unknown as { pendingHandledSeq: number }).pendingHandledSeq).toBe(101);
-    // onWake finishes through the established listener recovery path, which requests one idempotent service start.
-    expect(startCalls()).toHaveLength(1);
+    // Sequenced auto-wake cleanup is native-owned: JS must ACK the terminal outcome, not restart capture.
+    await vi.waitFor(() => expect(invokeMock).toHaveBeenCalledWith("plugin:phone|poll_wake_word", expect.objectContaining({ action: "turn_complete", seq: 101 })));
+    expect(startCalls()).toHaveLength(0);
   });
   it("does not restart a dormant recorder during model or speech playback", async () => {
     const { l } = makeListener();
@@ -641,9 +646,10 @@ describe("direct wake-entry PCM signal (no polling wait, no touch)", () => {
     const { l, onStatus } = await booted();
     let finishFirst!: (v: unknown) => void;
     let polls = 0;
-    invokeMock.mockImplementation((command: string) => {
+    invokeMock.mockImplementation((command: string, args?: { action?: string; seq?: number }) => {
       if (command === "plugin:phone|start_wake_word") return Promise.resolve({ ok: true, summary: "listening" });
       if (command === "plugin:phone|wake_debug_trace") return Promise.resolve({ ok: true });
+      if (command === "plugin:phone|poll_wake_word" && args?.action) return Promise.resolve({ ok: args.seq === 8, summary: "sequence-scoped test ACK" });
       polls += 1;
       if (polls === 1) return new Promise((resolve) => { finishFirst = resolve; });
       return Promise.resolve({ seq: 8, pending: true, pausedForSpeech: true, nativeHandoff: true, preRoll: "AA==", speech: true });

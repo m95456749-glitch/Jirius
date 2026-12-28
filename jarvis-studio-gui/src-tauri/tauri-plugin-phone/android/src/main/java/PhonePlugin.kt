@@ -73,6 +73,14 @@ internal class NativeSpeechArgs {
 }
 
 @InvokeArg
+internal class WakeTurnControlArgs {
+    var action: String = ""
+    var seq: Int = 0
+    var outcome: String = "unknown"
+    var deferRearm: Boolean = false
+}
+
+@InvokeArg
 internal class WakeDebugTraceArgs {
     var trace: String = ""
     var stage: String = ""
@@ -1829,6 +1837,18 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
 
     @Command
     fun pollWakeWord(invoke: Invoke) {
+        val control = invoke.parseArgs(WakeTurnControlArgs::class.java)
+        when (control.action) {
+            "clip_received" -> {
+                invoke.resolve(result(WakeWordService.acknowledgeClip(control.seq), "clip receipt accepted"))
+                return
+            }
+            "turn_complete" -> {
+                val won = WakeWordService.completeWakeTurn(control.seq, control.outcome, control.deferRearm)
+                invoke.resolve(result(won, if (won) "wake turn completed" else "stale or duplicate wake turn completion"))
+                return
+            }
+        }
         val res = JSObject()
         val seq = WakeWordService.wakeSeq.get()
         WakeWordService.debugPluginPoll(seq)
@@ -1852,18 +1872,13 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
                 }).apply { put("seq", seq) })
             }
         }
-        // JS observes the native-owned recognizer result here; JS events never start or gate recording.
-        // Once the command after the wake has ended, a poll also carries the clip (wake +
-        // command, up to ~18 s / ~770 KB, sent once) for wakeword.ts to transcribe.
+        // Poll is read-only: a lost response must not consume this sequence's clip.
+        // The clip remains available until matching TURN_COMPLETE/cancel/service stop.
         val preRoll = WakeWordService.takePreRoll(seq)
         WakeWordService.debugPluginClip(seq, preRoll != null)
         preRoll?.let {
             res.put("preRoll", it.wavBase64)
             res.put("speech", it.speech)
-            // The capture is complete and its PCM is now transferred to JS. Clear the
-            // wake handoff, but keep the foreground capture lease until reply/TTS flow releases it.
-            WakeWordService.consumeHandoff()
-            WakeWordService.resumeAfterSpeech()
         }
         invoke.resolve(res)
     }

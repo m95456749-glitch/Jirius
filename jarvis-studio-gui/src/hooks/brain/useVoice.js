@@ -1100,7 +1100,13 @@ export function useVoice({
     // off itself when the toggle/keys go away (opts=null below).
     // A wake-originated turn returns microphone ownership to the native wake service
     // after reply playback; only a cut-off joiner keeps the foreground mic for its tail.
-    const deliverWakeCommand = async (text, heard) => {
+    const deliverWakeCommand = async (text, heard, onDeliverySettled) => {
+      let deliverySettled = false;
+      const reportDelivery = (ok) => {
+        if (deliverySettled) return;
+        deliverySettled = true;
+        onDeliverySettled?.(ok);
+      };
       setLiveTranscript(text);
       // Hidden WebViews never open a foreground conversation microphone.
       const foreground = typeof document !== "undefined" && document.visibilityState === "visible";
@@ -1112,6 +1118,7 @@ export function useVoice({
       }
       // Reserve the app mic while this reply is prepared. TTS completion asks the
       // service to resume; releasing this lease below completes that handoff.
+      let commandDelivered = false;
       const captureLease = foreground
         ? setVoiceCaptureLease(true).then(() => true, (error) => {
             pushWarning("میکروفون مکالمه آماده نشد؛ پاسخ همین فرمان ادامه پیدا می‌کند: " + (error?.message || error));
@@ -1122,20 +1129,24 @@ export function useVoice({
         if (generation !== listenGenerationRef.current) {
           emitWakeDiagnosticToast("[WAKE 4] Dropped: listen generation changed");
           if (foreground) void captureLease.then((ready) => ready && setVoiceCaptureLease(false)).catch(() => {});
-          return;
+          reportDelivery(false);
+          return false;
         }
         const chatHandlerAvailable = typeof wakeHandlersRef.current?.sendHeard === "function";
         if (!chatHandlerAvailable) {
           emitWakeDiagnosticToast("[WAKE 4] Dropped: chat handler unavailable");
         }
         try {
-          await wakeHandlersRef.current?.sendHeard(text, heard, true);
-          if (chatHandlerAvailable) emitWakeDiagnosticToast("[WAKE 4] Command delivered to chat");
+          if (!chatHandlerAvailable) throw new Error("Wake command delivery handler is unavailable.");
+          await wakeHandlersRef.current.sendHeard(text, heard, true);
+          commandDelivered = true;
+          emitWakeDiagnosticToast("[WAKE 4] Command delivered to chat");
         } catch (error) {
           emitWakeDiagnosticToast("[WAKE 4] Dropped: chat handler rejected command");
           if (!bargePendingRef.current) throw error;
         }
         const captureReady = await captureLease;
+        reportDelivery(commandDelivered); // settles at chat acceptance, not assistant TTS completion
         if (foreground && !captureReady) {
           continuousRef.current = false;
           setContinuousVoice(false);
@@ -1165,13 +1176,17 @@ export function useVoice({
             await setVoiceCaptureLease(false);
           }
         }
+        reportDelivery(commandDelivered);
+        return commandDelivered;
       } catch (error) {
+        reportDelivery(false);
         console.warn("Wake reply delivery failed; retaining the listening session.", error);
         if (foreground && continuousRef.current && generation === listenGenerationRef.current) {
           await new Promise(resolve => setTimeout(resolve, 150));
           if (continuousRef.current && generation === listenGenerationRef.current)
             await wakeHandlersRef.current?.startFollowUpListening?.();
         }
+        return false;
       }
     };
     deliverWakeRef.current = deliverWakeCommand;
@@ -1263,10 +1278,13 @@ export function useVoice({
               if (s === "listening" || s === "thinking") setStatus(s);
               else setStatus((cur) => (cur === "listening" || cur === "thinking" ? "idle" : cur));
             },
-            onCommand: async (text, heard) => {
+            onCommand: (text, heard) => {
               setWakeTriggered((n) => n + 1);
-              await deliverWakeCommand(text, heard);
+              return new Promise((resolve) => {
+                void deliverWakeCommand(text, heard, resolve);
+              });
             },
+            deferRearm: () => Boolean(continuousRef.current && !listeningRef.current),
             onError: (msg) => pushWarning(`Wake word: ${msg}`),
             onFatal: (msg) => pushWarning(`“Hey Nex” stopped: ${msg}`),
           }

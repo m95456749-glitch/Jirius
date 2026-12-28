@@ -132,7 +132,9 @@ export interface WakeWordOpts {
   /** The command, and when it was heard: the clip arrived (the native capture heard it
    *  end) and its transcript came back. For the turn timings, and it marks the request as
    *  said aloud. */
-  onCommand: (text: string, heard: { heardAt: number; transcribedAt: number }) => void;
+  onCommand: (text: string, heard: { heardAt: number; transcribedAt: number }) => void | boolean | Promise<void | boolean>;
+  /** True while command delivery transferred microphone ownership to conversation/TTS. */
+  deferRearm?: () => boolean;
   onError?: (msg: string) => void;
   onFatal?: (msg: string) => void;
 }
@@ -551,7 +553,7 @@ export class WakeWordListener {
       this.notListeningStreak = 0;
       this.lastSeq = Math.max(this.lastSeq, seq);
       this.pendingHandledSeq = seq;
-      void this.onWake({ wav: st.preRoll, speech: st.speech !== false, nativeHandoff: true, seq });
+      this.dispatchWake({ wav: st.preRoll, speech: st.speech !== false, nativeHandoff: true, seq });
       return;
     }
     if (st.pausedForSpeech) {
@@ -571,7 +573,7 @@ export class WakeWordListener {
       this.clearClipWait(seq);
       this.lastSeq = Math.max(this.lastSeq, seq);
       this.pendingHandledSeq = seq;
-      void this.onWake(st.preRoll ? { wav: st.preRoll, speech: st.speech !== false, seq } : undefined, seq);
+      this.dispatchWake(st.preRoll ? { wav: st.preRoll, speech: st.speech !== false, seq } : undefined, seq);
       return;
     }
     if (this.lastSeq < 0) {
@@ -580,7 +582,7 @@ export class WakeWordListener {
       this.clearClipWait(seq);
       this.lastSeq = seq;
       this.pendingHandledSeq = seq;
-      void this.onWake(st.preRoll ? { wav: st.preRoll, speech: st.speech !== false, seq } : undefined, seq);
+      this.dispatchWake(st.preRoll ? { wav: st.preRoll, speech: st.speech !== false, seq } : undefined, seq);
       return;
     }
     if (st.listening) {
@@ -600,6 +602,14 @@ export class WakeWordListener {
     }
   }
 
+  private dispatchWake(clip?: Clip, diagnosticTraceId: number = clip?.seq ?? 0): void {
+    void this.onWake(clip, diagnosticTraceId).catch((error) => {
+      // Polling dispatches this work fire-and-forget. Keep callback/cleanup failures
+      // from becoming an unhandled rejection that escapes the wake listener.
+      try { this.opts.onError?.(String((error as Error)?.message ?? error)); } catch { /* best effort */ }
+    });
+  }
+
   private async onWake(clip?: Clip, diagnosticTraceId: number = clip?.seq ?? 0): Promise<void> {
     if (!this.on || this.handling) return;
     this.handling = true;
@@ -612,12 +622,19 @@ export class WakeWordListener {
     this.transcriptAbort = abort;
     let dispatched = false;
     let ownsStatus = false;
+    let terminalOutcome: "success" | "empty" | "error" | "timeout" | "cancelled" = "error";
     try {
       // Native has already beeped and buzzed, so a wake heard while NEX is busy can't
       // just be dropped: that reads as "it heard me and ignored me" (2026-12-04). onBusy
       // says why, or makes room by cutting a spoken reply short.
-      if (this.opts.isBusy() && !(await this.opts.onBusy?.())) return;
-      if (!this.on) return;
+      if (this.opts.isBusy() && !(await this.opts.onBusy?.())) {
+        terminalOutcome = "cancelled";
+        return;
+      }
+      if (!this.on) {
+        terminalOutcome = "cancelled";
+        return;
+      }
       // Light the HUD "listening" state the INSTANT we pick up the wake — the command is
       // still being recorded natively, and silence here would feel dead.
       ownsStatus = true;
@@ -634,6 +651,7 @@ export class WakeWordListener {
       // No clip (a lost reply), or nothing said after the wake: don't pay the recogniser
       // to invent a phantom command.
       if (!c || !c.speech || !this.on) {
+        terminalOutcome = !this.on ? "cancelled" : !c ? "error" : "empty";
         this.nativeAck(diagnosticTraceId, "JS_COMMAND_DROPPED", `reason=${!c ? "clip-missing" : !c.speech ? "speech-false" : "listener-stopped"}`);
         return;
       }
@@ -641,22 +659,50 @@ export class WakeWordListener {
       this.opts.onStatus?.("thinking");
       this.trace("STT_START", diagnosticTraceId);
       let text = "";
+      let wav: Blob;
       try {
-        let wav: Blob;
-        try {
-          wav = new Blob([base64ToBytes(c.wav)], { type: "audio/wav" });
-          this.nativeAck(diagnosticTraceId, "JS_BLOB_OK", `size=${wav.size} type=${wav.type}`);
-        } catch (blobError) {
-          this.nativeAck(diagnosticTraceId, "JS_BLOB_ERROR", String((blobError as Error)?.message ?? blobError).slice(0, 64));
-          throw blobError;
+        const bytes = base64ToBytes(c.wav);
+        if (bytes.length < 12 || String.fromCharCode(...bytes.subarray(0, 4)) !== "RIFF" ||
+            String.fromCharCode(...bytes.subarray(8, 12)) !== "WAVE") {
+          throw new Error("Wake clip is not a valid WAV payload.");
         }
+        wav = new Blob([bytes], { type: "audio/wav" });
+        if (!wav.size) throw new Error("Wake clip decoded to empty audio.");
+        this.nativeAck(diagnosticTraceId, "JS_BLOB_OK", `size=${wav.size} type=${wav.type}`);
+      } catch (blobError) {
+        terminalOutcome = "error";
+        this.nativeAck(diagnosticTraceId, "JS_BLOB_ERROR", String((blobError as Error)?.message ?? blobError).slice(0, 64));
+        throw blobError;
+      }
+      // A receipt confirms validated bytes and a successfully constructed Blob. It is
+      // deliberately separate from TURN_COMPLETE; native retains the clip until terminal.
+      if (c.nativeHandoff && typeof c.seq === "number" && c.seq > 0) {
+        const receiptAck = await withTimeout(
+          invoke<{ ok?: boolean }>("plugin:phone|poll_wake_word", { action: "clip_received", seq: c.seq }),
+          POLL_STUCK_MS,
+          "clip receipt acknowledgement",
+        );
+        if (receiptAck?.ok !== true) throw new Error("Native wake clip receipt was rejected as stale.");
+      }
+      try {
         this.nativeAck(diagnosticTraceId, "JS_STT_START", "provider=configured");
         // The hint is the name alone, never the command prompt's "Hey Nex": Whisper can
         // echo its prompt, and an echo of "Jarvis" has no greeting, so it can't pass the
         // wake check on its own.
-        text = await this.transcribeBlob(wav, { prompt: "سلام نکس، گفتگوی فارسی با املای دقیق.", signal: abort.signal });
+        text = await withTimeout(
+          this.transcribeBlob(wav, { prompt: "سلام نکس، گفتگوی فارسی با املای دقیق.", signal: abort.signal }),
+          30_000,
+          "wake STT",
+        );
       } catch (e) {
         const reason = (e as Error)?.message || String(e);
+        const timedOut = reason.includes("wake STT timed out");
+        if (timedOut) {
+          terminalOutcome = "timeout";
+          abort.abort();
+        } else {
+          terminalOutcome = abort.signal.aborted ? "cancelled" : "error";
+        }
         this.trace("STT_RESULT", diagnosticTraceId, `error=${reason.slice(0, 80)} aborted=${abort.signal.aborted}`);
         this.nativeAck(diagnosticTraceId, abort.signal.aborted ? "JS_STT_ABORT" : "JS_STT_ERROR", reason.slice(0, 64));
         emitWakeDiagnosticToast(abort.signal.aborted
@@ -679,11 +725,13 @@ export class WakeWordListener {
       // 2026-09-26), and its scores can't tell them apart: genuine wakes on this phone
       // scored as low as 0.37. So a command counts only if "Hey Nex" is in the clip.
       if (!this.on || abort.signal.aborted || !text.trim()) {
+        terminalOutcome = !this.on || abort.signal.aborted ? "cancelled" : "empty";
         this.nativeAck(diagnosticTraceId, "JS_COMMAND_DROPPED", `reason=${!this.on ? "listener-stopped" : abort.signal.aborted ? "aborted" : "empty-transcript"}`);
         return;
       }
       const clean = commandFromWakeTranscript(text, c.nativeHandoff === true);
       if (clean === null) {
+        terminalOutcome = "empty";
         this.trace("DROP", diagnosticTraceId, "reason=transcript-filter");
         this.nativeAck(diagnosticTraceId, "JS_FILTERED", "reason=transcript-filter");
         emitWakeDiagnosticToast("[WAKE 3F] Transcript filtered: wake phrase mismatch");
@@ -696,10 +744,11 @@ export class WakeWordListener {
         this.opts.onStatus?.("idle");
         dispatched = true;
         this.trace("COMMAND", diagnosticTraceId, `textLength=${clean.length}`);
-        this.opts.onCommand(clean, { heardAt, transcribedAt: Date.now() });
+        const delivered = await this.opts.onCommand(clean, { heardAt, transcribedAt: Date.now() });
+        terminalOutcome = delivered === false ? "error" : "success";
         this.nativeAck(diagnosticTraceId, "JS_COMMAND_DELIVERED", `textLength=${clean.length}`);
-        await this.settle();
       } else {
+        terminalOutcome = "empty";
         this.nativeAck(diagnosticTraceId, "JS_COMMAND_DROPPED", `reason=${!clean ? "empty-command" : isNoiseTranscript(clean) ? "noise-filter" : "listener-stopped"}`);
       }
     } finally {
@@ -709,21 +758,28 @@ export class WakeWordListener {
         this.transcriptAbort = null;
         if (this.on && ownsStatus && !dispatched) this.opts.onStatus?.("idle");
         this.handling = false;
-        // The engine keeps running through a command; this only revives one that died.
-        if (this.on) {
-          this.trace("REARM_SCHEDULED", diagnosticTraceId, "delayMs=0 source=JS-native-start-request");
-          this.nativeAck(diagnosticTraceId, "JS_REARM_SCHEDULED", "reason=finally");
-          const restarted = await this.requestNativeStart(false);
-          this.trace(restarted ? "REARM_EXECUTED" : "REARM_SKIPPED", diagnosticTraceId, `reason=${restarted ? "native-start-ack" : "native-start-not-acknowledged"}`);
-          this.nativeAck(diagnosticTraceId, restarted ? "JS_REARM_EXECUTED" : "JS_REARM_SKIPPED", `reason=${restarted ? "native-start-ack" : "native-start-not-acknowledged"}`);
-          // Android can refuse a microphone FGS start while its app is backgrounded;
-          // visibilitychange retries explicitly when NEX returns to the foreground.
-          const hidden = typeof document !== "undefined" && document.hidden;
-          if (!restarted && !hidden && this.lastStartError) {
-            this.opts.onError?.(`Couldn't restart wake-word listening: ${this.lastStartError}`);
+        // Auto-wake PCM terminal state is acknowledged to the service; native alone
+        // releases wake ownership/rearms. A foreground conversation lease can defer it.
+        if (diagnosticTraceId > 0) {
+          try {
+            const deferRearm = Boolean(this.opts.deferRearm?.());
+            const ack = await withTimeout(
+              invoke<{ ok?: boolean }>("plugin:phone|poll_wake_word", {
+                action: "turn_complete", seq: diagnosticTraceId, outcome: terminalOutcome, deferRearm,
+              }),
+              POLL_STUCK_MS,
+              "wake turn completion acknowledgement",
+            );
+            if (ack?.ok !== true) this.nativeAck(diagnosticTraceId, "JS_TURN_ACK_STALE", terminalOutcome);
+          } catch (error) {
+            // Bounded native watchdog owns cleanup if the terminal IPC is lost.
+            this.opts.onError?.(`Wake turn completion acknowledgement failed: ${String((error as Error)?.message ?? error)}`);
           }
+        } else if (this.on) {
+          // Non-sequenced legacy callers retain the generic service-start recovery.
+          await this.requestNativeStart(false);
         }
-        emitWakeDiagnosticToast(`[WAKE 5] State reset / mic rearmed | elapsed=${Date.now() - wakeStartedAt} ms`);
+        emitWakeDiagnosticToast(`[WAKE 5] Turn finalized (${terminalOutcome}) | elapsed=${Date.now() - wakeStartedAt} ms`);
       }
     }
   }
@@ -763,11 +819,6 @@ export class WakeWordListener {
     return undefined;
   }
 
-  private async settle(): Promise<void> {
-    for (let i = 0; i < 12 && this.on && !this.opts.isBusy(); i += 1) {
-      await sleep(100);
-    }
-  }
 }
 
 // ── App-global singleton ──────────────────────────────────────────────────────

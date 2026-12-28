@@ -2,6 +2,12 @@ name: NEX 3020105 diagnostic ARM64 APK build
 
 on:
   workflow_dispatch:
+    inputs:
+      verification_only:
+        description: Run Kotlin, Rust/Android, frontend and contract verification without packaging or publishing an APK
+        required: false
+        default: false
+        type: boolean
   push:
     branches: ["arena/aa299a76-jirius"]
     paths:
@@ -236,6 +242,7 @@ jobs:
           mkdir -p "$WRY_ANDROID_KOTLIN_FILES_OUT_DIR"
           cargo check --target aarch64-linux-android --lib
       - name: Verify version, app id and pinned signing key before build
+        if: ${{ !inputs.verification_only }}
         run: |
           set -euo pipefail
           python3 - <<'PY'
@@ -260,11 +267,13 @@ jobs:
           python3 -m unittest discover -s scripts -p 'test*persian*wake*.py'
           node --test scripts/wake-service-contract.test.mjs scripts/wake-diagnostic-contract.test.mjs
       - name: Build signed ARM64 diagnostic APK (Gradle assembleRelease via Tauri)
+        if: ${{ !inputs.verification_only }}
         working-directory: jarvis-studio-gui
         run: |
           set -euo pipefail
           npx tauri android build --apk --target aarch64
       - name: Stage exactly one release APK for alignment and re-signing
+        if: ${{ !inputs.verification_only }}
         shell: bash
         run: |
           set -euo pipefail
@@ -279,6 +288,7 @@ jobs:
           echo "NEX_APK=$apk" >> "$GITHUB_ENV"
           echo "Staged ${apks[0]} as $apk"
       - name: Re-align APK then sign with stable project key
+        if: ${{ !inputs.verification_only }}
         shell: bash
         run: |
           set -Eeuo pipefail
@@ -305,6 +315,7 @@ jobs:
           "$zipalign" -c -v 4 "$NEX_APK" | tee zipalign-final-4-byte-verify.log
           "$zipalign" -c -P 16 -v 4 "$NEX_APK" | tee zipalign-final-verify.log
       - name: Verify ZIP integrity, Vosk assets and minimum APK size
+        if: ${{ !inputs.verification_only }}
         shell: bash
         run: |
           set -euo pipefail
@@ -332,11 +343,13 @@ jobs:
           fi
           echo "APK_BYTES=$SIZE"
       - name: Verify 16 KB ZIP alignment (read-only)
+        if: ${{ !inputs.verification_only }}
         shell: bash
         run: |
           set -euo pipefail
           "$ANDROID_HOME/build-tools/35.0.0/zipalign" -c -P 16 -v 4 "$NEX_APK" | tee zipalign-16k.log
       - name: Verify APK schemes and pinned signing certificate (read-only)
+        if: ${{ !inputs.verification_only }}
         shell: bash
         run: |
           set -euo pipefail
@@ -346,6 +359,7 @@ jobs:
           keytool -printcert -jarfile "$NEX_APK" | tee keytool-certificate.log
           grep -Eqi 'SHA256: 47:3F:64:02:9E:4A:3D:32:67:2F:8A:D6:16:58:CD:C0:CF:7E:A7:3B:4D:AD:2C:CB:69:39:95:5F:14:48:3F:12' keytool-certificate.log
       - name: Compare prior release and 3.2.74 diagnostic APK signing certificate fingerprints
+        if: ${{ !inputs.verification_only }}
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -365,6 +379,7 @@ jobs:
           test "$old_cert" = "$new_cert" || { echo "::error::Signing certificate changed: old=$old_cert new=$new_cert"; exit 1; }
           echo "Verified same signing certificate SHA-256: $new_cert"
       - name: Verify APK application ID and versionCode
+        if: ${{ !inputs.verification_only }}
         shell: bash
         run: |
           set -euo pipefail
@@ -377,6 +392,7 @@ jobs:
           test "$version_code" = 3020105 || { echo "::error::Unexpected versionCode: $version_code"; exit 1; }
           echo "ANALYZER_PATH=$analyzer" >> "$GITHUB_ENV"
       - name: Validate merged Android 14 manifest
+        if: ${{ !inputs.verification_only }}
         shell: bash
         run: |
           set -euo pipefail
@@ -384,6 +400,7 @@ jobs:
           cat final-manifest.xml
           python3 scripts/verify_android_manifest.py final-manifest.xml
       - name: Dump final APK badging and verify version and SDK values
+        if: ${{ !inputs.verification_only }}
         shell: bash
         run: |
           set -euo pipefail
@@ -395,9 +412,11 @@ jobs:
           # apkanalyzer's decoded merged manifest above; retain aapt2 output as an
           # independent human-readable package/SDK diagnostic.
       - name: Record final APK SHA-256
+        if: ${{ !inputs.verification_only }}
         shell: bash
         run: sha256sum "$NEX_APK" | tee "$NEX_APK.sha256"
       - name: Upload verified diagnostic APK artifact (no tag or release)
+        if: ${{ !inputs.verification_only }}
         uses: actions/upload-artifact@v4
         with:
           name: NEX-3.2.74-3020105-diagnostic-arm64

@@ -151,6 +151,20 @@ pub struct WakeWordStartRequest {
     pub capture_active: Option<bool>,
 }
 
+/// Optional control fields multiplexed over poll_wake_word to preserve the established
+/// command boundary while carrying sequence-scoped receipt and terminal acknowledgements.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct WakeTurnControlRequest {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub action: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub seq: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub outcome: Option<String>,
+    #[serde(default, rename = "deferRearm", skip_serializing_if = "Option::is_none")]
+    pub defer_rearm: Option<bool>,
+}
+
 /// Polled wake-word state. `seq` is a monotonic detection counter (JS reacts when it
 /// grows); `listening` reports whether AudioRecord is active so JS can restart a dead
 /// listener. `pending` carries a detection across a WebView cold resume. Polling this over
@@ -160,6 +174,10 @@ pub struct WakeWordStartRequest {
 /// false when nothing past the wake word sounded like speech.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct WakeStateResponse {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ok: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub summary: Option<String>,
     #[serde(default)]
     pub seq: i32,
     #[serde(default)]

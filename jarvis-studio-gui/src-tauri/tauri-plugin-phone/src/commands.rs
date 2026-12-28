@@ -132,7 +132,16 @@ pub(crate) async fn start_wake_word<R: Runtime>(app: AppHandle<R>, reset_user_st
     app.phone().start_wake_word(WakeWordStartRequest { reset_user_stop, capture_active })
 }
 phone_command!(stop_wake_word() -> ActionResponse);
-phone_command!(poll_wake_word() -> crate::models::WakeStateResponse);
+#[command]
+pub(crate) async fn poll_wake_word<R: Runtime>(
+    app: AppHandle<R>,
+    action: Option<String>,
+    seq: Option<i32>,
+    outcome: Option<String>,
+    defer_rearm: Option<bool>,
+) -> crate::Result<crate::models::WakeStateResponse> {
+    app.phone().poll_wake_word(WakeTurnControlRequest { action, seq, outcome, defer_rearm })
+}
 phone_command!(wake_debug_trace(trace: String, stage: String, detail: String) -> ActionResponse, WakeDebugTraceRequest);
 phone_command!(show_stop_overlay() -> ActionResponse);
 phone_command!(hide_stop_overlay() -> ActionResponse);

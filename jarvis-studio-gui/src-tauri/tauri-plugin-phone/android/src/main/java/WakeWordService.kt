@@ -34,6 +34,45 @@ import kotlinx.coroutines.cancel
  * transparency requirement for any app that keeps recording audio while backgrounded,
  * not a design choice this app could remove even if it wanted to.
  */
+internal class WakeTurnState {
+    private data class Turn(
+        val seq: Int,
+        var received: Boolean = false,
+        var terminal: Boolean = false,
+        var deferRearm: Boolean = false,
+        var rearmed: Boolean = false,
+    )
+    private var active: Turn? = null
+
+    @Synchronized fun begin(seq: Int) { require(seq > 0); active = Turn(seq) }
+    @Synchronized fun isActive(seq: Int): Boolean = active?.let { it.seq == seq && !it.terminal } == true
+    @Synchronized fun acknowledgeReceipt(seq: Int, clipAvailable: Boolean): Boolean {
+        val turn = active?.takeIf { it.seq == seq && !it.terminal } ?: return false
+        if (!clipAvailable) return false
+        turn.received = true // duplicate receipt is idempotent; it does not consume PCM
+        return true
+    }
+    @Synchronized fun complete(seq: Int, deferRearm: Boolean): Boolean {
+        val turn = active?.takeIf { it.seq == seq && !it.terminal } ?: return false
+        turn.terminal = true // JS ACK/watchdog race has a single winner
+        turn.deferRearm = deferRearm
+        return true
+    }
+    /** Only service code calls this; a lease release may claim the single eligible rearm. */
+    @Synchronized fun claimRearm(seq: Int): Boolean {
+        val turn = active?.takeIf { it.seq == seq && it.terminal && !it.deferRearm && !it.rearmed } ?: return false
+        turn.rearmed = true
+        return true
+    }
+    @Synchronized fun releaseDeferredLease(seq: Int): Boolean {
+        val turn = active?.takeIf { it.seq == seq && it.terminal && it.deferRearm && !it.rearmed } ?: return false
+        turn.deferRearm = false
+        turn.rearmed = true
+        return true
+    }
+    @Synchronized fun clear() { active = null }
+}
+
 class WakeWordService : Service() {
 
     companion object {
@@ -240,13 +279,19 @@ class WakeWordService : Service() {
             debugWakeToast("[WAKE PROBE] PREROLL_OFFER trace=${p.seq} chars=${p.wavBase64.length}")
         }
 
-        /** Detection [seq]'s audio, handed out once (and only while [seq] is the latest). */
+        /** Read the active turn's clip without consuming it; repeated polls are identical.
+         *  Only a matching TURN_COMPLETE, stop, or service destruction releases the clip. */
         @Synchronized
         fun takePreRoll(seq: Int): PreRoll? =
-            lastPreRoll?.takeIf { it.seq == seq }?.also {
-                lastPreRoll = null
-                pendingWakeSeq.compareAndSet(seq, 0)
-            }
+            lastPreRoll?.takeIf { it.seq == seq && instance?.isWakeTurnActive(seq) == true }
+
+        @Synchronized
+        fun acknowledgeClip(seq: Int): Boolean =
+            instance?.acknowledgeClip(seq) == true
+
+        @Synchronized
+        fun completeWakeTurn(seq: Int, outcome: String, deferRearm: Boolean): Boolean =
+            instance?.completeWakeTurn(seq, outcome, deferRearm) == true
 
         /** One-shot: fired from onStartCommand once we KNOW whether listening
          *  actually started. PhonePlugin sets this instead of blocking its own
@@ -381,15 +426,49 @@ class WakeWordService : Service() {
     }
 
     private val captureLeaseTimeout = Runnable {
-        // Expiry is crash recovery, not permission to steal an active ASR mic.
-        if (handoffPending && !MicrophoneOwnership.busy() && !speechActive) {
-            captureActive = false; handoffPending = false; clearPendingWake()
-            releaseNativeSpeechPower()
-            MicrophoneOwnership.endConversation(); resumeAfterSpeechInternal()
+        val seq = activeWakeTurnSeq
+        if (seq > 0 && wakeTurnState.isActive(seq)) {
+            // Bounded turn cleanup if the WebView never sends TURN_COMPLETE. Never steal
+            // an actually-owned conversation microphone; its lease release remains the gate.
+            completeWakeTurn(seq, "timeout", deferRearm = MicrophoneOwnership.busy() || speechActive)
+        } else if (captureActive && !MicrophoneOwnership.busy() && !speechActive) {
+            // Also bound a completed turn whose JS conversation lease was abandoned.
+            // Never steal an active mic or TTS lease; those owners must release explicitly.
+            MicrophoneOwnership.endConversation()
+            setCaptureLease(false)
         }
-        // Once accepted, only an explicit conversation close releases DORMANT.
-        // A throttled WebView timer during model/network work is not silence.
     }
+
+    private fun isWakeTurnActive(seq: Int): Boolean =
+        instance === this && activeWakeTurnSeq == seq && wakeTurnState.isActive(seq) && !isStoppedByUser
+
+    private fun acknowledgeClip(seq: Int): Boolean =
+        isWakeTurnActive(seq) && wakeTurnState.acknowledgeReceipt(seq, lastPreRoll?.seq == seq)
+
+    private fun completeWakeTurn(seq: Int, outcome: String, deferRearm: Boolean): Boolean {
+        if (!isWakeTurnActive(seq) || !wakeTurnState.complete(seq, deferRearm && !isStoppedByUser)) return false
+        android.util.Log.i(TAG, "wake turn terminal seq=$seq outcome=$outcome")
+        recycleHandler.removeCallbacks(captureLeaseTimeout)
+        if (activeWakeCaptureId == "wake-audio-$seq") {
+            activeWakeCaptureId = null
+            wakeCommandCapture?.cancel("wake-audio-$seq")
+            wakeCommandCapture = null
+        }
+        if (lastPreRoll?.seq == seq) lastPreRoll = null
+        if (pendingWakeSeq.get() == seq) pendingWakeSeq.compareAndSet(seq, 0)
+        handoffPending = false
+        releaseNativeSpeechPower()
+        if (isStoppedByUser || !deferRearm) {
+            MicrophoneOwnership.endConversation()
+            setCaptureLease(false)
+        } else {
+            // JS has handed command delivery to the conversation/TTS path. Keep the
+            // existing native capture lease; its explicit release owns the later rearm.
+            captureActive = true
+        }
+        return true
+    }
+
     private fun setCaptureLease(active: Boolean, released: () -> Unit = {}) {
         captureRevision++
         captureActive = active
@@ -400,6 +479,20 @@ class WakeWordService : Service() {
             recycleHandler.postDelayed(captureLeaseTimeout, 45_000L)
         } else {
             cancelConversationRecoveryWatchdog()
+            if (activeWakeTurnSeq > 0 && wakeTurnState.isActive(activeWakeTurnSeq)) {
+                // A lease may be released before JavaScript settles STT/chat. Keep wake
+                // dormant until its matching terminal ACK or native timeout.
+                released()
+                return
+            }
+            if (activeWakeTurnSeq > 0) {
+                val ownsRearm = wakeTurnState.claimRearm(activeWakeTurnSeq) ||
+                    wakeTurnState.releaseDeferredLease(activeWakeTurnSeq)
+                if (!ownsRearm) {
+                    released()
+                    return
+                }
+            }
             handoffPending = false
             clearPendingWake()
             releaseNativeSpeechPower()
@@ -419,6 +512,8 @@ class WakeWordService : Service() {
     @Volatile private var manager: WakeWordManager? = null
     @Volatile private var wakeCommandCapture: NativeAudioCapture? = null
     @Volatile private var activeWakeCaptureId: String? = null
+    private val wakeTurnState = WakeTurnState()
+    @Volatile private var activeWakeTurnSeq = 0
     private val recycleRunnable = Runnable { recycleEngine() }
     private val rearmRunnable = Runnable { resumeAfterSpeechInternal() }
     private val rearmReadinessWatchdog = Runnable {
@@ -665,6 +760,8 @@ class WakeWordService : Service() {
                 // recognizer opens in PhonePlugin on the main looper without a JS round trip.
                 acquireNativeSpeechPower()
                 val seq = wakeSeq.incrementAndGet()
+                activeWakeTurnSeq = seq
+                wakeTurnState.begin(seq)
                 wakeTraceStarted[seq] = android.os.SystemClock.elapsedRealtime()
                 debugWakeTrace("DETECTED", seq)
                 debugWakeToast("[WAKE PROBE] DETECTED trace=$seq")
@@ -987,6 +1084,11 @@ class WakeWordService : Service() {
         releaseNativeSpeechPower()
         acknowledgement?.release()
         acknowledgement = null
+        activeWakeCaptureId?.let { id -> try { wakeCommandCapture?.cancel(id) } catch (_: Throwable) {} }
+        activeWakeCaptureId = null
+        wakeCommandCapture = null
+        activeWakeTurnSeq = 0
+        wakeTurnState.clear()
         manager?.release()
         manager = null
         clearPendingWake() // release() can flush a final pre-roll; never replay it after shutdown

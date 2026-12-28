@@ -113,8 +113,8 @@ impl<R: Runtime> Phone<R> {
     unavailable_command!(ensure_microphone_permission());
     unavailable_command!(start_wake_word(WakeWordStartRequest));
     unavailable_command!(stop_wake_word());
-    pub fn poll_wake_word(&self) -> crate::Result<crate::models::WakeStateResponse> {
-        Ok(crate::models::WakeStateResponse { seq: 0, listening: false, pending: false, stopped_by_user: false, paused_for_speech: false, pre_roll: None, speech: None, native_speech: None })
+    pub fn poll_wake_word(&self, control: crate::models::WakeTurnControlRequest) -> crate::Result<crate::models::WakeStateResponse> {
+        Ok(crate::models::WakeStateResponse { ok: control.action.map(|_| false), summary: control.action.map(|_| "wake controls are Android-only".into()), seq: 0, listening: false, pending: false, stopped_by_user: false, paused_for_speech: false, pre_roll: None, speech: None, native_speech: None })
     }
     unavailable_command!(show_stop_overlay());
     unavailable_command!(hide_stop_overlay());
