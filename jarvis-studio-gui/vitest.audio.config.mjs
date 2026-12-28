@@ -15,6 +15,7 @@ export default defineConfig({ test: { include: [
   'src/brain/platform/whisperAudioQuality.test.ts',
   'src/brain/tools/freeInfo.test.ts',
   'src/brain/platform/wakeword.test.ts',
+  'src/brain/platform/__tests__/wakeword.public-polling.integration.test.ts',
   'src/hooks/brain/useChatTurns.test.jsx',
   'src/hooks/brain/useConversations.test.jsx',
   'src/brain/platform/edgeTtsConsent.test.ts',

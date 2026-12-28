@@ -1,25 +1,22 @@
-name: NEX 3020102 Android build and release
+name: NEX 3020103 diagnostic ARM64 APK build
 
 on:
   workflow_dispatch:
-    inputs:
-      publish_release:
-        description: 'Publish GitHub Release (default false = artifact only)'
-        required: false
-        default: false
-        type: boolean
   push:
-    branches: ["arena/a463bbe1-jirius"]
+    branches: ["arena/aa299a76-jirius"]
     paths:
       - ".github/workflows/build-apk.yml"
       - "jarvis-studio-gui/src-tauri/**"
       - "jarvis-studio-gui/src/**"
+      - "scripts/wake-service-contract.test.mjs"
+      - "scripts/wake-diagnostic-contract.test.mjs"
       - "scripts/test_golden_stable.py"
       - "scripts/test_stable_signing.py"
-      - "scripts/wake-service-contract.test.mjs"
+      - "jarvis-studio-gui/package.json"
+      - "jarvis-studio-gui/package-lock.json"
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   kotlin-unit-tests:
@@ -246,21 +243,23 @@ jobs:
           from pathlib import Path
           c=json.loads(Path('jarvis-studio-gui/src-tauri/tauri.conf.json').read_text())
           assert c['identifier']=='com.arvo.app'
-          assert c['version']=='3.2.71'
-          assert c['bundle']['android']['versionCode']==3020102
+          assert c['version']=='3.2.72'
+          assert c['bundle']['android']['versionCode']==3020103
           g=Path('jarvis-studio-gui/src-tauri/gen/android/app/build.gradle.kts').read_text()
           assert 'compileSdk = 34' in g and 'targetSdk = 34' in g and 'minSdk = 24' in g
           PY
           python3 scripts/verify-stable-signing.py
-      - name: Run Android release and model integrity contract tests
+      - name: Run Android diagnostic and model integrity contract tests
         run: |
           set -euo pipefail
           npm --prefix jarvis-studio-gui run test:audio
+          npm --prefix jarvis-studio-gui run test:voice
+          npm --prefix jarvis-studio-gui run typecheck
           npm --prefix jarvis-studio-gui run test:voice-dryrun
           PYTHONPATH=scripts python3 -m unittest test_golden_stable test_stable_signing test_android_manifest
           python3 -m unittest discover -s scripts -p 'test*persian*wake*.py'
-          node --test scripts/wake-service-contract.test.mjs
-      - name: Build signed ARM64 release APK (Tauri invokes Gradle assembleRelease)
+          node --test scripts/wake-service-contract.test.mjs scripts/wake-diagnostic-contract.test.mjs
+      - name: Build signed ARM64 diagnostic APK (Gradle assembleRelease via Tauri)
         working-directory: jarvis-studio-gui
         run: |
           set -euo pipefail
@@ -275,7 +274,7 @@ jobs:
             printf '%s\n' "${apks[@]}"
             exit 1
           fi
-          apk='NEX-3.2.71-3020102-stable-arm64.apk'
+          apk='NEX-3.2.72-3020103-diagnostic-arm64.apk'
           cp "${apks[0]}" "$apk"
           echo "NEX_APK=$apk" >> "$GITHUB_ENV"
           echo "Staged ${apks[0]} as $apk"
@@ -346,7 +345,7 @@ jobs:
           python3 scripts/verify-stable-signing.py --apk "$NEX_APK" --apksigner "$apksigner"
           keytool -printcert -jarfile "$NEX_APK" | tee keytool-certificate.log
           grep -Eqi 'SHA256: 47:3F:64:02:9E:4A:3D:32:67:2F:8A:D6:16:58:CD:C0:CF:7E:A7:3B:4D:AD:2C:CB:69:39:95:5F:14:48:3F:12' keytool-certificate.log
-      - name: Compare 3.2.64 and 3.2.71 APK signing certificate fingerprints
+      - name: Compare prior release and 3.2.72 diagnostic APK signing certificate fingerprints
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -375,7 +374,7 @@ jobs:
           version_code=$("$analyzer" manifest version-code "$NEX_APK")
           echo "APK applicationId=$app_id versionCode=$version_code"
           test "$app_id" = com.arvo.app || { echo "::error::Unexpected package ID: $app_id"; exit 1; }
-          test "$version_code" = 3020102 || { echo "::error::Unexpected versionCode: $version_code"; exit 1; }
+          test "$version_code" = 3020103 || { echo "::error::Unexpected versionCode: $version_code"; exit 1; }
           echo "ANALYZER_PATH=$analyzer" >> "$GITHUB_ENV"
       - name: Validate merged Android 14 manifest
         shell: bash
@@ -391,20 +390,19 @@ jobs:
           aapt2="$ANDROID_HOME/build-tools/35.0.0/aapt2"
           test -x "$aapt2" || { echo "::error::aapt2 is missing: $aapt2"; exit 1; }
           "$aapt2" dump badging "$NEX_APK" | tee aapt2-badging.txt
-          grep -E "^package: name='com\\.arvo\\.app' versionCode='3020102' versionName='3\\.2\\.71'([[:space:]]|$)" aapt2-badging.txt || { echo "::error::APK badging does not match expected package/version"; exit 1; }
+          grep -E "^package: name='com\\.arvo\\.app' versionCode='3020103' versionName='3\\.2\\.72'([[:space:]]|$)" aapt2-badging.txt || { echo "::error::APK badging does not match expected package/version"; exit 1; }
           # API compatibility is enforced by verify_android_manifest.py against
           # apkanalyzer's decoded merged manifest above; retain aapt2 output as an
           # independent human-readable package/SDK diagnostic.
       - name: Record final APK SHA-256
         shell: bash
         run: sha256sum "$NEX_APK" | tee "$NEX_APK.sha256"
-      - name: Publish verified APK as public GitHub Release
-        if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.publish_release == true)
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          tag="nex-arm64-3020102-${GITHUB_RUN_ID}"
-          gh release create "$tag" NEX-3.2.71-3020102-stable-arm64.apk NEX-3.2.71-3020102-stable-arm64.apk.sha256 \
-            --title 'NEX 3.2.71 (3020102) ARM64' \
-            --notes "NEX Android package com.arvo.app, versionCode 3020102. Source commit: $GITHUB_SHA. Persian Vosk model assets SHA-256, ZIP CRC, API-34 merged manifest, APK size, immutable signed APK verification and 16 KB alignment validated in GitHub Actions."
+      - name: Upload verified diagnostic APK artifact (no tag or release)
+        uses: actions/upload-artifact@v4
+        with:
+          name: NEX-3.2.72-3020103-diagnostic-arm64
+          path: |
+            NEX-3.2.72-3020103-diagnostic-arm64.apk
+            NEX-3.2.72-3020103-diagnostic-arm64.apk.sha256
+          if-no-files-found: error
+          retention-days: 30

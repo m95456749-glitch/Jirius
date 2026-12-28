@@ -135,7 +135,7 @@ describe("native wake recovery", () => {
 
     expect((l as unknown as { lastSeq: number }).lastSeq).toBe(7);
     expect(onWake).toHaveBeenCalledTimes(1);
-    expect(onWake).toHaveBeenCalledWith(undefined);
+    expect(onWake).toHaveBeenCalledWith(undefined, 7);
   });
 
   it("delivers a pending wake that appears after the first baseline poll", async () => {
@@ -539,7 +539,7 @@ describe("polling", () => {
     (l as unknown as { lastSeq: number }).lastSeq = 4;
     answer({ seq: 5, listening: true, preRoll: "UklGRg==" });
     await first;
-    expect(onWake).toHaveBeenCalledWith({ wav: "UklGRg==", speech: true, seq: 5 });
+    expect(onWake).toHaveBeenCalledWith({ wav: "UklGRg==", speech: true, seq: 5 }, 5);
   });
 
   it("gives up on a poll the bridge never answered", async () => {

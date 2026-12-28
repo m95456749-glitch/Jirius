@@ -211,6 +211,18 @@ export class WakeWordListener {
   /** A wake-entry signal arrived mid-poll: poll once more as soon as the reply lands. */
   private wakeEntryQueued = false;
   private readonly clipWaitDiagnostics = new Map<number, ReturnType<typeof setTimeout>>();
+  private firstPollDiagnostic = false;
+  private readonly traceStartedAt = new Map<number, number>();
+
+  private trace(stage: string, traceId: number | "boot", detail = ""): void {
+    try {
+      const now = typeof performance !== "undefined" ? performance.now() : Date.now();
+      const key = traceId === "boot" ? -1 : traceId;
+      const start = this.traceStartedAt.get(key) ?? now;
+      if (!this.traceStartedAt.has(key)) this.traceStartedAt.set(key, start);
+      console.info(`[WAKE_TRACE] stage=${stage} trace=${traceId} atMs=${Math.round(now)} elapsedMs=${Math.round(now - start)} ${detail}`.trim());
+    } catch { /* diagnostics cannot affect capture or command delivery */ }
+  }
 
   constructor(private opts: WakeWordOpts) {}
 
@@ -223,6 +235,9 @@ export class WakeWordListener {
     // microphone and this class only invokes/polls PhonePlugin. Never create a JS mic.
     if (this.on || !inTauri()) return;
     this.on = true;
+    this.trace("START", "boot");
+    emitWakeDiagnosticToast("[WAKE PROBE] WakeWordListener.start()");
+    this.firstPollDiagnostic = false;
     // Defer the native work briefly. The syncWakeWord() singleton already guarantees
     // one instance across re-renders; this second guard covers the remaining case of
     // a rapid CONFIG change (e.g. a key being edited) that stops this listener and
@@ -431,8 +446,12 @@ export class WakeWordListener {
 
   private watchClipWait(seq: number): void {
     if (this.clipWaitDiagnostics.has(seq)) return;
+    const startedAt = typeof performance !== "undefined" ? performance.now() : Date.now();
+    this.trace("CLIP_WAIT_START", seq, `timeoutMs=${CLIP_WAIT_MS}`);
     const timer = setTimeout(() => {
       this.clipWaitDiagnostics.delete(seq);
+      const now = typeof performance !== "undefined" ? performance.now() : Date.now();
+      this.trace("CLIP_TIMEOUT", seq, `waitedMs=${Math.round(now - startedAt)} timeoutMs=${CLIP_WAIT_MS}`);
       if (this.on) emitWakeDiagnosticToast("[WAKE 1] Clip missing/timeout");
     }, CLIP_WAIT_MS);
     this.clipWaitDiagnostics.set(seq, timer);
@@ -445,6 +464,10 @@ export class WakeWordListener {
   }
 
   private async pollOnce(): Promise<void> {
+    if (!this.firstPollDiagnostic) {
+      this.firstPollDiagnostic = true;
+      emitWakeDiagnosticToast("[WAKE PROBE] first JS poll entered");
+    }
     // Skip while onWake() is handling a command — it polls for the clip itself. But never trust
     // that flag indefinitely: if it has been set longer than a whole cycle could
     // possibly take, something wedged and this is the only code left running that
@@ -477,6 +500,7 @@ export class WakeWordListener {
     }
     if (!st || !this.on) return;
     const seq = typeof st.seq === "number" ? st.seq : 0;
+    this.trace("JS_POLL", seq, `pending=${Boolean(st.pending)} preRoll=${Boolean(st.preRoll)} nativeHandoff=${Boolean(st.nativeHandoff)}`);
     if (st.stoppedByUser) {
       // The notification Stop is authoritative. Polling must never undo it; a
       // foreground resume is the only automatic path allowed to clear this flag.
@@ -519,7 +543,7 @@ export class WakeWordListener {
       this.clearClipWait(seq);
       this.lastSeq = Math.max(this.lastSeq, seq);
       this.pendingHandledSeq = seq;
-      void this.onWake(st.preRoll ? { wav: st.preRoll, speech: st.speech !== false, seq } : undefined);
+      void this.onWake(st.preRoll ? { wav: st.preRoll, speech: st.speech !== false, seq } : undefined, seq);
       return;
     }
     if (this.lastSeq < 0) {
@@ -528,7 +552,7 @@ export class WakeWordListener {
       this.clearClipWait(seq);
       this.lastSeq = seq;
       this.pendingHandledSeq = seq;
-      void this.onWake(st.preRoll ? { wav: st.preRoll, speech: st.speech !== false, seq } : undefined);
+      void this.onWake(st.preRoll ? { wav: st.preRoll, speech: st.speech !== false, seq } : undefined, seq);
       return;
     }
     if (st.listening) {
@@ -548,9 +572,10 @@ export class WakeWordListener {
     }
   }
 
-  private async onWake(clip?: Clip): Promise<void> {
+  private async onWake(clip?: Clip, diagnosticTraceId: number = clip?.seq ?? 0): Promise<void> {
     if (!this.on || this.handling) return;
     this.handling = true;
+    this.trace("WAKE_HANDLING_START", diagnosticTraceId);
     this.handlingSince = Date.now();
     const wakeStartedAt = this.handlingSince;
     const abort = new AbortController();
@@ -571,6 +596,7 @@ export class WakeWordListener {
       const c = clip ?? (await this.fetchClip());
       const heardAt = Date.now();
       if (c) {
+        this.trace("CLIP_ATTACHED", diagnosticTraceId, `seq=${c.seq ?? "unknown"} bytesBase64=${c.wav.length}`);
         const kb = Math.max(0, Math.round((c.wav.length * 0.75) / 1024));
         emitWakeDiagnosticToast(`[WAKE 1] Clip received: ${kb} KB | handoff=${Boolean(c.nativeHandoff)} | seq=${c.seq ?? "unknown"}`);
       } else {
@@ -581,6 +607,7 @@ export class WakeWordListener {
       if (!c || !c.speech || !this.on) return;
 
       this.opts.onStatus?.("thinking");
+      this.trace("STT_START", diagnosticTraceId);
       let text = "";
       try {
         const wav = new Blob([base64ToBytes(c.wav)], { type: "audio/wav" });
@@ -590,6 +617,7 @@ export class WakeWordListener {
         text = await this.transcribeBlob(wav, { prompt: "سلام نکس، گفتگوی فارسی با املای دقیق.", signal: abort.signal });
       } catch (e) {
         const reason = (e as Error)?.message || String(e);
+        this.trace("STT_RESULT", diagnosticTraceId, `error=${reason.slice(0, 80)} aborted=${abort.signal.aborted}`);
         emitWakeDiagnosticToast(abort.signal.aborted
           ? "[WAKE 3] STT timeout/abort"
           : `[WAKE 3] STT error: ${reason.slice(0, 96)}`);
@@ -600,6 +628,7 @@ export class WakeWordListener {
         emitWakeDiagnosticToast("[WAKE 3] STT timeout/abort");
         return;
       }
+      this.trace("STT_RESULT", diagnosticTraceId, `textLength=${text.trim().length}`);
       if (!text.trim()) emitWakeDiagnosticToast("[WAKE 3] STT empty transcript");
       else emitWakeDiagnosticToast(`[WAKE 3] STT success | textLength=${text.trim().length}`);
 
@@ -609,6 +638,7 @@ export class WakeWordListener {
       if (!this.on || abort.signal.aborted || !text.trim()) return;
       const clean = commandFromWakeTranscript(text, c.nativeHandoff === true);
       if (clean === null) {
+        this.trace("DROP", diagnosticTraceId, "reason=transcript-filter");
         emitWakeDiagnosticToast("[WAKE 3F] Transcript filtered: wake phrase mismatch");
         console.info("[wake] ignored — transcript did not contain a wake phrase");
         return;
@@ -618,17 +648,21 @@ export class WakeWordListener {
       if (clean && !isNoiseTranscript(clean) && this.on) {
         this.opts.onStatus?.("idle");
         dispatched = true;
+        this.trace("COMMAND", diagnosticTraceId, `textLength=${clean.length}`);
         this.opts.onCommand(clean, { heardAt, transcribedAt: Date.now() });
         await this.settle();
       }
     } finally {
       if (this.transcriptAbort === abort) {
+        this.trace("CLEANUP", diagnosticTraceId, `dispatched=${dispatched} reason=onWake-finally`);
         this.transcriptAbort = null;
         if (this.on && ownsStatus && !dispatched) this.opts.onStatus?.("idle");
         this.handling = false;
         // The engine keeps running through a command; this only revives one that died.
         if (this.on) {
+          this.trace("REARM_SCHEDULED", diagnosticTraceId, "delayMs=0 source=JS-native-start-request");
           const restarted = await this.requestNativeStart(false);
+          this.trace(restarted ? "REARM_EXECUTED" : "REARM_SKIPPED", diagnosticTraceId, `reason=${restarted ? "native-start-ack" : "native-start-not-acknowledged"}`);
           // Android can refuse a microphone FGS start while its app is backgrounded;
           // visibilitychange retries explicitly when NEX returns to the foreground.
           const hidden = typeof document !== "undefined" && document.hidden;

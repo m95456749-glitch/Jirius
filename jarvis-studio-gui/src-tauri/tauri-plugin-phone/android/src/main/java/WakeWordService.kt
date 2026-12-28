@@ -38,6 +38,48 @@ class WakeWordService : Service() {
 
     companion object {
         private const val TAG = "JarvisWW"
+        private const val DEBUG_WAKE_TOASTS = true
+        private val wakeTraceStarted = java.util.concurrent.ConcurrentHashMap<Int, Long>()
+        private val pluginPollTrace = java.util.concurrent.atomic.AtomicInteger(-1)
+        @Volatile private var lastPluginClipState: Boolean? = null
+
+        fun debugWakeTrace(stage: String, seq: Int, detail: String = "") {
+            try {
+                val now = android.os.SystemClock.elapsedRealtime()
+                val started = wakeTraceStarted[seq] ?: now
+                android.util.Log.i(TAG, "WAKE_TRACE stage=$stage trace=$seq elapsedMs=${now - started} $detail")
+            } catch (_: Throwable) { }
+        }
+
+        fun debugPluginPoll(seq: Int) {
+            val first = pluginPollTrace.getAndSet(seq) != seq
+            debugWakeTrace("PLUGIN_POLL", seq, "first=$first")
+            if (first) debugWakeToast("[WAKE PROBE] PLUGIN_POLL trace=$seq")
+        }
+
+        fun debugPluginClip(seq: Int, attached: Boolean) {
+            val prior = lastPluginClipState
+            if (pluginPollTrace.get() != seq || prior != attached) {
+                pluginPollTrace.set(seq)
+                lastPluginClipState = attached
+                debugWakeTrace(if (attached) "CLIP_ATTACHED" else "CLIP_MISSING", seq)
+                debugWakeToast("[WAKE PROBE] trace=$seq clip=${if (attached) "attached" else "missing"}")
+            } else {
+                android.util.Log.d(TAG, "WAKE_TRACE stage=PLUGIN_POLL trace=$seq clipAttached=$attached")
+            }
+        }
+
+        /** Diagnostic-only: independent of WebView/HUD; never gates capture or handoff. */
+        fun debugWakeToast(text: String) {
+            if (!DEBUG_WAKE_TOASTS) return
+            try {
+                val service = instance ?: return
+                android.os.Handler(android.os.Looper.getMainLooper()).post {
+                    try { android.widget.Toast.makeText(service.applicationContext, text.take(180), android.widget.Toast.LENGTH_LONG).show() }
+                    catch (_: Throwable) { }
+                }
+            } catch (_: Throwable) { }
+        }
 
         // Proactive recycle interval. Root cause never pinned down, and the listen loop
         // has since been rewritten (WakeWordManager, 2026-09-27) — this stays as the
@@ -134,6 +176,7 @@ class WakeWordService : Service() {
         val nativeHandoff: Boolean get() = instance?.handoffPending == true
         fun consumeHandoff() {
             instance?.let {
+                debugWakeTrace("CLEANUP", wakeSeq.get(), "reason=handoff-consumed")
                 it.handoffPending = false
                 clearPendingWake()
                 it.releaseNativeSpeechPower()
@@ -193,6 +236,8 @@ class WakeWordService : Service() {
         @Synchronized
         private fun offerPreRoll(p: PreRoll) {
             lastPreRoll = p
+            debugWakeTrace("PREROLL_OFFER", p.seq, "chars=${p.wavBase64.length} speech=${p.speech}")
+            debugWakeToast("[WAKE PROBE] PREROLL_OFFER trace=${p.seq} chars=${p.wavBase64.length}")
         }
 
         /** Detection [seq]'s audio, handed out once (and only while [seq] is the latest). */
@@ -394,11 +439,15 @@ class WakeWordService : Service() {
         recycleHandler.removeCallbacks(rearmReadinessWatchdog)
         rearmJob?.cancel()
         val generation = ++rearmGeneration
+        debugWakeTrace("REARM_SCHEDULED", wakeSeq.get(), "delayMs=300 generation=$generation")
         rearmJob = rearmAudioWorker.launch {
             delay(300L)
             try {
                 if (generation != rearmGeneration || captureActive || speechActive || MicrophoneOwnership.dormant() ||
-                    !pausedForSpeech || isStoppedByUser || instance !== this@WakeWordService) return@launch
+                    !pausedForSpeech || isStoppedByUser || instance !== this@WakeWordService) {
+                    debugWakeTrace("REARM_SKIPPED", wakeSeq.get(), "reason=guard generation=$generation")
+                    return@launch
+                }
                 val old = manager
                 manager = null
                 if (old != null) {
@@ -407,8 +456,12 @@ class WakeWordService : Service() {
                     // reader-finally releases it, so the acquisition below cannot collide.
                     old.awaitReleasedBounded(200L)
                 }
-                if (generation != rearmGeneration || isStoppedByUser || instance !== this@WakeWordService) return@launch
+                if (generation != rearmGeneration || isStoppedByUser || instance !== this@WakeWordService) {
+                    debugWakeTrace("REARM_SKIPPED", wakeSeq.get(), "reason=state-changed generation=$generation")
+                    return@launch
+                }
                 if (MicrophoneOwnership.busy()) {
+                    debugWakeTrace("REARM_SKIPPED", wakeSeq.get(), "reason=microphone-busy retryMs=100")
                     delay(100L)
                     if (generation == rearmGeneration) recycleHandler.post { scheduleSpeechRearm() }
                     return@launch
@@ -420,12 +473,19 @@ class WakeWordService : Service() {
                 scheduleRecycle()
                 recycleHandler.post { if (generation == rearmGeneration) watchManagerReadiness() }
                 var started = false
-                if (!audioLifecycleFence.runIfOpen { started = resumed.start() }) return@launch
+                if (!audioLifecycleFence.runIfOpen { started = resumed.start() }) {
+                    debugWakeTrace("REARM_SKIPPED", wakeSeq.get(), "reason=audio-lifecycle-fence")
+                    return@launch
+                }
                 if (!started) throw IllegalStateException(resumed.lastError ?: "Wake manager did not start")
+                val traceSeq = wakeSeq.get()
+                debugWakeTrace("REARM_EXECUTED", traceSeq, "generation=$generation")
+                wakeTraceStarted.remove(traceSeq)
                 recycleHandler.post {
                     if (manager === resumed && generation == rearmGeneration && instance === this@WakeWordService) lastError = null
                 }
             } catch (failure: Throwable) {
+                debugWakeTrace("REARM_SKIPPED", wakeSeq.get(), "reason=exception type=${failure.javaClass.simpleName}")
                 recycleHandler.post { if (generation == rearmGeneration) reportRearmException(failure) }
             }
         }
@@ -605,6 +665,9 @@ class WakeWordService : Service() {
                 // recognizer opens in PhonePlugin on the main looper without a JS round trip.
                 acquireNativeSpeechPower()
                 val seq = wakeSeq.incrementAndGet()
+                wakeTraceStarted[seq] = android.os.SystemClock.elapsedRealtime()
+                debugWakeTrace("DETECTED", seq)
+                debugWakeToast("[WAKE PROBE] DETECTED trace=$seq")
                 handoffPending = true
                 pendingWakeSeq.set(seq)
                 val captureId = "wake-audio-$seq"
@@ -613,6 +676,8 @@ class WakeWordService : Service() {
                     onFinished = { id, error, hasSpeech, wav ->
                         android.os.Handler(android.os.Looper.getMainLooper()).post {
                             if (activeWakeCaptureId == id) {
+                                debugWakeTrace("CAPTURE_END", seq, "bytes=${wav?.size ?: 0}")
+                                debugWakeToast("[WAKE PROBE] CAPTURE_END trace=$seq bytes=${wav?.size ?: 0}")
                                 if (wav != null) {
                                     offerPreRoll(PreRoll(seq, android.util.Base64.encodeToString(wav, android.util.Base64.NO_WRAP), hasSpeech))
                                 } else {

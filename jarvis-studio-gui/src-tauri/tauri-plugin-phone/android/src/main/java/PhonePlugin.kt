@@ -1808,6 +1808,7 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
     fun pollWakeWord(invoke: Invoke) {
         val res = JSObject()
         val seq = WakeWordService.wakeSeq.get()
+        WakeWordService.debugPluginPoll(seq)
         res.put("seq", seq)
         res.put("listening", WakeWordService.isListening)
         res.put("pending", WakeWordService.isWakePending(seq))
@@ -1831,7 +1832,9 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
         // JS observes the native-owned recognizer result here; JS events never start or gate recording.
         // Once the command after the wake has ended, a poll also carries the clip (wake +
         // command, up to ~18 s / ~770 KB, sent once) for wakeword.ts to transcribe.
-        WakeWordService.takePreRoll(seq)?.let {
+        val preRoll = WakeWordService.takePreRoll(seq)
+        WakeWordService.debugPluginClip(seq, preRoll != null)
+        preRoll?.let {
             res.put("preRoll", it.wavBase64)
             res.put("speech", it.speech)
             // The capture is complete and its PCM is now transferred to JS. Clear the
