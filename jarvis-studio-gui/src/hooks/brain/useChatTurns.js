@@ -7,11 +7,14 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { WorkflowJournal } from "../../brain/workflow";
 import { webSpeechTTS } from "../../brain/platform/webspeech";
+import { markLatency, finishLatencyTrace } from "../../brain/platform/latencyTrace";
 import { timingLine } from "../../brain/turnTiming";
 import { fileKind, PDF_CAP, textFile } from "../../brain/attachments";
 import { publicChatError } from "../useChatActivity";
 import { fileBase64, shrinkToJpeg } from "./media";
 import { PC_COMMAND_WAIT_MS, settleOrStop } from "./shared";
+import { CompanionMemoryStore } from "../../brain/conversation/longTermMemory";
+import { makeKV } from "../../brain/memory/store";
 
 export function useChatTurns({
   brainRef,
@@ -19,6 +22,7 @@ export function useChatTurns({
   userInteractedRef,
   mutedRef,
   voiceMarksRef,
+  companionNoteRef,
   phoneTaskStopRef,
   turnAbortRef,
   storedRef,
@@ -67,6 +71,8 @@ export function useChatTurns({
       let t = (text || "").trim();
       const voice = voiceMarksRef.current;
       voiceMarksRef.current = null;
+      const spokenCue = companionNoteRef?.current || "";
+      if (companionNoteRef) companionNoteRef.current = null;
       if (!t || busyRef.current || !brainRef.current) return;
       // Only a plain request: a routine run, a photo or a shared link has its own display.
       if (searchNextRef.current && !display && !action) {
@@ -110,14 +116,40 @@ export function useChatTurns({
       let spoken;
       let approvedReply;
       const request = { ...chat.request, signal: stop.signal };
+      // Compact local companion memory for a spoken turn: durable facts the user shared
+      // earlier, ranked for this request. Empty when nothing is stored or off-device.
+      let companionNote = spokenCue;
+      if (voice) {
+        try {
+          const store = new CompanionMemoryStore(makeKV());
+          const memoryBlock = store.context(t, Date.now());
+          companionNote = [memoryBlock, companionNote].filter(Boolean).join("\n\n");
+        } catch { /* memory is best-effort; a turn never fails on it */ }
+      }
       // Prepare the separately consented bridge alongside the model. Voice mode
       // streams tool-free prose; actions retain the final approved-answer gate.
       const initialSpeechConfig = storedRef.current;
+      let firstAudioBreadcrumbLogged = false;
+      const onFirstAudio = (at) => {
+        if (!voice || firstAudioBreadcrumbLogged) return;
+        firstAudioBreadcrumbLogged = true;
+        // Native status-poll observation is a lower-precision proxy for DAC start;
+        // protected Kotlin internals do not expose the actual AudioTrack write edge.
+        markLatency("dac_first_write");
+        finishLatencyTrace();
+        const sttMs = Number.isFinite(voice.transcribedAt) && Number.isFinite(voice.heardAt)
+          ? Math.max(0, voice.transcribedAt - voice.heardAt) : null;
+        // The streaming route overlaps model generation and Edge synthesis. Report the
+        // observable end-to-first-audio interval honestly instead of inventing a split.
+        const afterSendMs = Math.max(0, at - sentAt);
+        console.info(`[NEX: T stt=${sttMs ?? "n/a"}ms firstAudioAfterSend=${afterSendMs}ms]`);
+      };
       const preparedOptions = {
         engine: "edge",
         liveDeltas: Boolean(voice),
         language: initialSpeechConfig.language === "en" ? "en" : "fa",
         voice: initialSpeechConfig.ttsVoice,
+        onFirstAudio,
       };
       const preparedEdge = !mutedRef.current && initialSpeechConfig.tts === "edge" && !stop.signal.aborted
         ? webSpeechTTS.beginStream(preparedOptions, stop.signal).catch(() => null)
@@ -128,6 +160,7 @@ export function useChatTurns({
       let deltaWrites = Promise.resolve();
       const pushDelta = (delta) => {
         if (!voice || stop.signal.aborted || mutedRef.current) return;
+        markLatency("llm_first_delta");
         deltaWrites = deltaWrites.then(async () => {
           const stream = await preparedEdge;
           if (!stream || stop.signal.aborted || mutedRef.current) return;
@@ -157,6 +190,7 @@ export function useChatTurns({
       try {
         // The user may stop while beginChat persists the user message. Do not
         // start an action/model request after that asynchronous boundary.
+        markLatency("llm_req");
         const work = stop.signal.aborted ? Promise.resolve("Stopped.") : spec
           ? brainRef.current
               .executeAction(spec, request)
@@ -172,7 +206,9 @@ export function useChatTurns({
                   onReplyStreamReset: () => { void preparedEdge.then(stream => stream?.reset()); },
                   onReplyApproved: approve,
                 } : {}),
-                ...(voice ? { spoken: true } : {}), ...(file ? { file } : {}) },
+                ...(voice ? { spoken: true } : {}),
+                ...(companionNote ? { companionNote } : {}),
+                ...(file ? { file } : {}) },
             );
         const out = await settleOrStop(work, stop.signal);
         if (out.stopped) work.catch(() => {}); // still winding down; its answer is dropped
@@ -203,6 +239,7 @@ export function useChatTurns({
             apiKey: speechConfig.geminiKey,
             language: speechConfig.language === "en" ? "en" : "fa",
             voice: speechConfig.ttsVoice,
+            onFirstAudio,
           };
           speech = (async () => {
             const prepared = await preparedEdge;
@@ -227,10 +264,13 @@ export function useChatTurns({
             try {
               await stream.finish(spoken);
             } catch (error) {
+              const audioWasDispatched = typeof stream.hasDispatched === "function"
+                ? stream.hasDispatched()
+                : true; // unknown stream state is treated conservatively as potentially audible
               await stream.cancel();
               if (stop.signal.aborted) return;
-              if (voice) throw error; // do not replay a partly spoken voice answer
-              // Existing speak owns consent-aware local fallback.
+              if (voice || audioWasDispatched) throw error; // never replay partly dispatched audio
+              // Existing speak owns consent-aware fallback, but only before any audio dispatch.
               return webSpeechTTS.speak(spoken, speechOptions);
             }
           })();
@@ -266,6 +306,7 @@ export function useChatTurns({
       beginChat,
       setSearchNext,
       voiceMarksRef,
+      companionNoteRef,
       busyRef,
       brainRef,
       phoneTaskStopRef,

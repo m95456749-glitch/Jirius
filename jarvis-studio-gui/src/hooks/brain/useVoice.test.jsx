@@ -6,6 +6,7 @@ import { createElement, useEffect } from "react";
 import { act, create } from "react-test-renderer";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+const sttSelection = vi.hoisted(() => ({ provider: "groq", experimentalEnabled: true }));
 const mic = { done: null, noSpeechMs: undefined, starts: 0 };
 let wake = null; // the options useVoice hands the wake singleton
 let barge;
@@ -13,7 +14,13 @@ let heard = ""; // what the recogniser writes for the next recording
 
 vi.mock("../../brain/platform/cloudAudioConsent", () => ({
   requireCloudAudioReady: vi.fn(async () => "groq"),
+  getCloudAudioProvider: vi.fn(async () => "groq"),
   CLOUD_AUDIO_SETTINGS_CHANGED: "arvo-cloud-audio-settings-changed",
+}));
+vi.mock("../../brain/platform/sttProviderSelector", () => ({
+  loadSttSelection: vi.fn(async () => ({ ...sttSelection })),
+  selectSttProvider: (selection, options = {}) => options.nativeWake ? "android" :
+    selection.experimentalEnabled ? selection.provider : "android",
 }));
 vi.mock("../../brain/platform", () => ({
   ensureMicrophonePermission: vi.fn(async () => ({ ok: true })),
@@ -22,7 +29,9 @@ vi.mock("../../brain/platform", () => ({
 }));
 vi.mock("../../brain/platform/webspeech", () => ({
   webSpeechTTS: { stop: vi.fn(), speak: vi.fn(async () => {}) },
+  speakNativeLocal: vi.fn(async () => {}),
   stopTtsForCapture: vi.fn(async () => true),
+  prewarmEdgeSpeech: vi.fn(),
 }));
 vi.mock("../../brain/platform/bargeIn", () => ({
   BargeInCapture: class {
@@ -32,9 +41,13 @@ vi.mock("../../brain/platform/bargeIn", () => ({
   },
 }));
 vi.mock("../../brain/platform/wakeword", () => ({
+  emitWakeDiagnosticToast: vi.fn(),
   syncWakeWord: (opts) => {
     wake = opts;
   },
+}));
+vi.mock("../../brain/platform/voiceCaptureLease", () => ({
+  setVoiceCaptureLease: vi.fn(async () => {}),
 }));
 vi.mock("./storage", () => ({ saveStored: vi.fn() }));
 vi.mock("../../brain/platform/voskOffline", () => ({
@@ -46,6 +59,8 @@ vi.mock("../../brain/platform/stt", async (actual) => ({
   transcribe: vi.fn(async () => heard),
   MicRecorder: class {
     async start(options) {
+      this.heardSpeech = false;
+      mic.recorder = this;
       mic.onInterrupted = options?.onInterrupted;
       mic.preview = options?.onPreview;
       mic.starts += 1;
@@ -59,24 +74,39 @@ vi.mock("../../brain/platform/stt", async (actual) => ({
       return new Blob(["audio"]);
     }
     cancel() { mic.cancelled = true; }
+    async release() { mic.released = true; }
   },
 }));
 
 vi.mock("../../brain/platform/nativeSpeech", () => ({
   authorizeNativeSpeech: vi.fn(async () => {}),
+  NativeAudioMicRecorder: class {
+    async start(options) { mic.starts++; mic.nativeAudio = true; mic.recorder = this; mic.onInterrupted = options?.onInterrupted; options?.onReady?.(); }
+    onSpeechEnd(done, noSpeechMs) { mic.done = done; mic.noSpeechMs = noSpeechMs; }
+    async stop() { mic.stops = (mic.stops || 0) + 1; return Object.assign(new Blob(["audio/wav"]), { audioRecordCapture: true }); }
+    async cancel() { mic.cancelled = true; }
+    async release() { mic.released = true; }
+  },
+
+  transcribeNativeAudio: vi.fn(async () => heard),
   NativeMicRecorder: class {
     constructor(_language, partial) { mic.nativePartial = partial; }
     async start() { mic.starts++; mic.native = true; }
     onSpeechEnd(done) { mic.done = done; }
     async stop() { return Object.assign(new Blob(["native"]), { nativeTranscript: heard }); }
     cancel() { mic.cancelled = true; }
+    async release() { mic.released = true; }
   },
 }));
 
 const { ensureMicrophonePermission } = await import("../../brain/platform");
+const { requireCloudAudioReady } = await import("../../brain/platform/cloudAudioConsent");
 const { transcribe } = await import("../../brain/platform/stt");
+const { transcribeNativeAudio } = await import("../../brain/platform/nativeSpeech");
+const { setVoiceCaptureLease } = await import("../../brain/platform/voiceCaptureLease");
+const { emitWakeDiagnosticToast } = await import("../../brain/platform/wakeword");
 const { transcribeVoskOffline, releaseVoskOffline } = await import("../../brain/platform/voskOffline");
-const { webSpeechTTS, stopTtsForCapture } = await import("../../brain/platform/webspeech");
+const { webSpeechTTS, speakNativeLocal, stopTtsForCapture, prewarmEdgeSpeech } = await import("../../brain/platform/webspeech");
 const { useVoice } = await import("./useVoice");
 
 let voice;
@@ -92,9 +122,13 @@ function App(input) {
 }
 
 beforeEach(async () => {
-  vi.stubGlobal("window", new EventTarget());
+  Object.assign(sttSelection, { provider: "groq", experimentalEnabled: true });
+  vi.mocked(setVoiceCaptureLease).mockReset().mockResolvedValue(undefined);
+  vi.mocked(emitWakeDiagnosticToast).mockClear();
+  vi.stubGlobal("window", Object.assign(new EventTarget(), { __TAURI_INTERNALS__: {} }));
+  vi.stubGlobal("navigator", { userAgent: "Android", vibrate: vi.fn() });
   vi.stubGlobal("document", new EventTarget()); // never "visible": no assistant polling
-  Object.assign(mic, { done: null, noSpeechMs: undefined, starts: 0, stops: 0, native: false, cancelled: false, onInterrupted: null });
+  Object.assign(mic, { done: null, noSpeechMs: undefined, starts: 0, stops: 0, native: false, cancelled: false, recorder: null, onInterrupted: null });
   heard = "";
   barge = null;
   sent = [];
@@ -124,9 +158,12 @@ beforeEach(async () => {
 
 afterEach(async () => {
   await act(async () => renderer?.unmount());
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
   vi.mocked(transcribe).mockClear();
+  vi.mocked(prewarmEdgeSpeech).mockClear();
+  vi.mocked(transcribeNativeAudio).mockClear();
   vi.mocked(transcribeVoskOffline).mockClear();
   vi.mocked(releaseVoskOffline).mockClear();
   vi.mocked(ensureMicrophonePermission).mockClear();
@@ -185,8 +222,12 @@ describe("a spoken chain cut by a pause", () => {
 });
 
 describe("Hey Jarvis", () => {
-  it("sends a whole command at once, as a spoken request", async () => {
+  it("shows the selected provider and confirms wake delivery to chat", async () => {
+    heard = "Hey Nex, open YouTube.";
+    await act(async () => wake.transcribe(new Blob(["wav"], { type: "audio/wav" }), { signal: new AbortController().signal }));
+    expect(emitWakeDiagnosticToast).toHaveBeenCalledWith("[WAKE 2] STT started: groq");
     await wakeSays("open YouTube.");
+    expect(emitWakeDiagnosticToast).toHaveBeenCalledWith("[WAKE 4] Command delivered to chat");
     expect(sent).toEqual([{ text: "open YouTube.", marks: { heardAt: 1, transcribedAt: 2 } }]);
   });
 
@@ -235,6 +276,7 @@ describe("Hey Jarvis", () => {
 describe("explicit foreground voice conversation (mocked engines)", () => {
   it("does not open the microphone while Android permission is pending or denied", async () => {
     vi.stubEnv("VITE_VOSK_OFFLINE", "1");
+    Object.assign(sttSelection, { provider: "vosk", experimentalEnabled: true });
     vi.mocked(ensureMicrophonePermission).mockResolvedValueOnce({ ok: false, summary: "Grant permission and retry." });
     await act(async () => voice.startContinuousVoice());
     expect(mic.starts).toBe(0);
@@ -266,7 +308,7 @@ describe("explicit foreground voice conversation (mocked engines)", () => {
   it("discards an active recording when cloud consent changes", async () => {
     await act(async () => voice.startContinuousVoice());
     await act(async () => window.dispatchEvent(new Event("arvo-cloud-audio-settings-changed")));
-    expect(mic.stops).toBe(1);
+    expect(mic.cancelled).toBe(true);
     expect(props.sendMessage).not.toHaveBeenCalled();
     expect(transcribe).not.toHaveBeenCalled();
     expect(voice.continuousVoice).toBe(false);
@@ -283,12 +325,31 @@ describe("explicit foreground voice conversation (mocked engines)", () => {
     await act(async () => voice.triggerListen());
     Object.defineProperty(document, "visibilityState", { value: "hidden", configurable: true });
     await act(async () => document.dispatchEvent(new Event("visibilitychange")));
-    expect(mic.stops).toBe(1);
+    expect(mic.cancelled).toBe(true);
     expect(transcribe).not.toHaveBeenCalled();
     expect(props.sendMessage).not.toHaveBeenCalled();
   });
+  it("selects Native STT by default without setting the legacy cloud consent provider", async () => {
+    Object.assign(sttSelection, { provider: "android", experimentalEnabled: false });
+    vi.mocked(requireCloudAudioReady).mockClear();
+    await act(async () => voice.startContinuousVoice());
+    expect(mic.nativeAudio).toBe(true);
+    expect(mic.starts).toBe(1);
+    expect(vi.mocked(requireCloudAudioReady)).toHaveBeenCalledWith(props.stored);
+  });
+  it("does not fall back to Google Native STT after cloud transcription fails for AudioRecord PCM", async () => {
+    Object.assign(sttSelection, { provider: "groq", experimentalEnabled: true });
+    heard = "سلام";
+    vi.mocked(transcribe).mockRejectedValueOnce(new Error("network unavailable"));
+    await act(async () => voice.startContinuousVoice());
+    await speakerStops();
+    expect(transcribeNativeAudio).not.toHaveBeenCalled();
+    expect(props.sendMessage).not.toHaveBeenCalled();
+    expect(props.pushWarning).toHaveBeenCalledWith("network unavailable");
+  });
   it("uses local Vosk for successive trial turns without a cloud STT key", async () => {
     vi.stubEnv("VITE_VOSK_OFFLINE", "1");
+    Object.assign(sttSelection, { provider: "vosk", experimentalEnabled: true });
     props.stored = { geminiKey: "chat-key", language: "fa" };
     await act(async () => renderer.update(createElement(App, props)));
     await act(async () => voice.startContinuousVoice());
@@ -301,6 +362,7 @@ describe("explicit foreground voice conversation (mocked engines)", () => {
   });
   it("aborts an in-flight local transcription and drops a late result", async () => {
     vi.stubEnv("VITE_VOSK_OFFLINE", "1");
+    Object.assign(sttSelection, { provider: "vosk", experimentalEnabled: true });
     let captured;
     let complete;
     vi.mocked(transcribeVoskOffline).mockImplementationOnce((_blob, signal) => {
@@ -318,6 +380,7 @@ describe("explicit foreground voice conversation (mocked engines)", () => {
   });
   it("never falls back to cloud STT when the trial model fails", async () => {
     vi.stubEnv("VITE_VOSK_OFFLINE", "1");
+    Object.assign(sttSelection, { provider: "vosk", experimentalEnabled: true });
     vi.mocked(transcribeVoskOffline).mockRejectedValueOnce(new Error("model unavailable"));
     await act(async () => voice.startContinuousVoice());
     await speakerStops();
@@ -362,6 +425,15 @@ describe("explicit foreground voice conversation (mocked engines)", () => {
     expect(props.sendMessage).toHaveBeenCalledTimes(1);
     expect(sent.map((item) => item.text)).toEqual(["سلام"]);
   });
+  it("uses AudioRecord VAD endpoint without the Google recognizer debounce", async () => {
+    vi.useFakeTimers();
+    heard = "سلام";
+    await act(async () => voice.startContinuousVoice());
+    await act(async () => mic.done({ heard: true, silenceMs: 900 }));
+    expect(transcribe).toHaveBeenCalledTimes(1);
+    expect(props.sendMessage).toHaveBeenCalledTimes(1);
+    expect(sent[0].text).toBe("سلام");
+  });
   it("waits for playback stop acknowledgement before opening the mic", async () => {
     let release;
     vi.mocked(stopTtsForCapture).mockImplementationOnce(() => new Promise((resolve) => { release = resolve; }));
@@ -371,7 +443,34 @@ describe("explicit foreground voice conversation (mocked engines)", () => {
     await act(async () => { release(true); await start; });
     expect(mic.starts).toBe(1);
   });
-  it("does not restart when the brain turn rejects", async () => {
+  it("opens the Edge audio socket as soon as the user stops speaking, before transcription", async () => {
+    props.stored = { groqKey: "gsk_test", tts: "edge", language: "fa", ttsVoice: "fa-IR-DilaraNeural" };
+    await act(async () => renderer.update(createElement(App, props)));
+    let release;
+    vi.mocked(transcribe).mockImplementationOnce(() => new Promise((resolve) => { release = resolve; }));
+    heard = "سلام";
+    await act(async () => voice.startContinuousVoice());
+    await speakerStops();
+    expect(prewarmEdgeSpeech).toHaveBeenCalledWith({
+      engine: "edge", language: "fa", voice: "fa-IR-DilaraNeural",
+    });
+    await act(async () => { release("سلام"); });
+  });
+  it("stops continuous voice without reopening the mic after an Edge TTS failure", async () => {
+    const error = new Error("Edge TTS closed before the synthesis turn ended.");
+    error.edgeTtsFailure = true;
+    props.sendMessage.mockRejectedValueOnce(error);
+    heard = "سلام";
+    await act(async () => voice.startContinuousVoice());
+    await speakerStops();
+    expect(voice.continuousVoice).toBe(false);
+    expect(mic.starts).toBe(1);
+    expect(props.pushWarning).toHaveBeenCalledWith(
+      "Speech stopped before the reply finished. Please retry the request.",
+    );
+    expect(setVoiceCaptureLease).toHaveBeenLastCalledWith(false);
+  });
+  it("does not restart when a non-speech brain turn rejects", async () => {
     props.sendMessage.mockRejectedValueOnce(new Error("turn failed"));
     heard = "سلام";
     await act(async () => voice.startContinuousVoice());
@@ -389,46 +488,39 @@ describe("explicit foreground voice conversation (mocked engines)", () => {
   });
   it("stops on the first idle timeout without uploading silence", async () => {
     await act(async () => voice.startContinuousVoice());
-    expect(mic.noSpeechMs).toBe(5000);
-    await speakerStops({ heard: false, silenceMs: 5000 });
+    expect(mic.noSpeechMs).toBe(6000);
+    await speakerStops({ heard: false, silenceMs: 6000 });
     expect(mic.starts).toBe(1);
     expect(voice.continuousVoice).toBe(false);
     expect(transcribe).not.toHaveBeenCalled();
     expect(props.sendMessage).not.toHaveBeenCalled();
+    expect(setVoiceCaptureLease).toHaveBeenLastCalledWith(false);
   });
   it.each(["فعلاً خداحافظ", "خسته نباشی"])("ends the call for %s", async (phrase) => {
     heard = phrase;
     await act(async () => voice.startContinuousVoice());
     await speakerStops();
     expect(voice.continuousVoice).toBe(false);
-    expect(props.sendMessage).not.toHaveBeenCalled();
+    expect(props.sendMessage).toHaveBeenCalledWith("خدانگهدار");
     expect(mic.starts).toBe(1);
   });
-  it("shows provisional Persian without submitting it to the model", async () => {
+  it.each(["خاموش شو", "برو بخواب", "فعلاً کافیه", "تمومه", "خدافظ", "میکروفن رو خاموش کن", "میکروفون رو خاموش کن", "فعلاً بای", "بای بای", "خداحافظ"])("takes the local no-AI fast exit for %s", async (phrase) => {
+    heard = phrase;
     await act(async () => voice.startContinuousVoice());
-    heard = "مي خواهم كد";
-    await act(async () => mic.preview(new Blob(["preview"])));
-    expect(voice.liveTranscript).toBe("می خواهم کد");
-    expect(props.sendMessage).not.toHaveBeenCalled();
-    heard = "درخواست کامل";
     await speakerStops();
-    expect(props.sendMessage).toHaveBeenCalledWith("درخواست کامل");
-  });
-  it("aborts previews on stop and ignores late provisional results", async () => {
-    let complete;
-    let signal;
-    vi.mocked(transcribe).mockImplementationOnce((_blob, opts) => {
-      signal = opts.signal;
-      return new Promise(resolve => { complete = resolve; });
-    });
-    await act(async () => voice.startContinuousVoice());
-    let pending;
-    await act(async () => { pending = mic.preview(new Blob(["preview"])); });
-    await act(async () => voice.stopContinuousVoice());
-    expect(signal.aborted).toBe(true);
-    await act(async () => { complete("دیررس"); await pending; });
-    expect(voice.liveTranscript).toBe("");
+    expect(speakNativeLocal).toHaveBeenCalledWith("فعلاً، مراقب خودت باش", "fa");
     expect(props.sendMessage).not.toHaveBeenCalled();
+    expect(voice.continuousVoice).toBe(false);
+    expect(setVoiceCaptureLease).toHaveBeenLastCalledWith(false);
+  });
+  it("does not make network preview requests; only the final transcript reaches the model", async () => {
+    await act(async () => voice.startContinuousVoice());
+    expect(mic.preview).toBeUndefined();
+    expect(transcribe).not.toHaveBeenCalled();
+    expect(props.sendMessage).not.toHaveBeenCalled();
+    heard = "درخواست نهایی";
+    await speakerStops();
+    expect(props.sendMessage).toHaveBeenCalledWith("درخواست نهایی");
   });
   it("drops a late transcription when stopped", async () => {
     let resolveTranscription;
@@ -516,16 +608,13 @@ describe("secure credential startup diagnostics", () => {
 
 
 describe("visible wake continuation", () => {
-  it("opens the next turn without another wake and exits on five seconds silence", async () => {
+  it("reopens the follow-up mic after a completed foreground wake-originated reply", async () => {
     document.visibilityState = "visible";
     await wakeSays("سلام");
     expect(props.sendMessage).toHaveBeenCalledWith("سلام");
     expect(voice.continuousVoice).toBe(true);
     expect(mic.starts).toBe(1);
-    expect(mic.noSpeechMs).toBe(5000);
-    await speakerStops({ heard: false, silenceMs: 5000 });
-    expect(voice.continuousVoice).toBe(false);
-    expect(transcribe).not.toHaveBeenCalled();
+    expect(setVoiceCaptureLease).toHaveBeenLastCalledWith(true);
   });
   it("does not start a live microphone from a hidden wake delivery", async () => {
     document.visibilityState = "hidden";
@@ -533,11 +622,25 @@ describe("visible wake continuation", () => {
     expect(mic.starts).toBe(0);
     expect(voice.continuousVoice).toBe(false);
   });
-  it("accepts the standalone Persian farewell فعلاً", async () => {
+  it("observes native wake STT on a hidden WebView without starting a JS microphone", async () => {
+    document.visibilityState = "hidden";
+    await act(async () => wake.onNativeWake({ seq: 8, ok: true, done: false, partial: "سلام", listening: true }));
+    expect(mic.starts).toBe(0);
+    expect(voice.continuousVoice).toBe(false);
+    expect(voice.liveTranscript).toBe("سلام");
+    document.visibilityState = "visible";
+  });
+  it("still refuses an ordinary foreground start while the WebView is hidden", async () => {
+    document.visibilityState = "hidden";
+    await act(async () => { expect(await voice.startContinuousVoice()).toBe(false); });
+    expect(mic.starts).toBe(0);
+    document.visibilityState = "visible";
+  });
+  it("acknowledges the standalone Persian farewell فعلاً", async () => {
     await act(async () => voice.startContinuousVoice());
     heard = "فعلاً";
     await speakerStops();
-    expect(props.sendMessage).not.toHaveBeenCalled();
+    expect(props.sendMessage).toHaveBeenCalledWith("خدانگهدار");
     expect(voice.continuousVoice).toBe(false);
   });
 });
@@ -593,44 +696,124 @@ it("unlocks capture after a Groq 403 without replacing the Persian banner or sen
   expect(mic.starts).toBe(2);
 });
 
-it("uses the native recognizer without API credentials and never uploads its final text", async () => {
+it("fails closed without a selected cloud/offline provider and never invokes system recognition", async () => {
   const { requireCloudAudioReady } = await import("../../brain/platform/cloudAudioConsent");
   vi.mocked(requireCloudAudioReady).mockResolvedValue("android");
-  try {
-    props.stored = { language: "fa" };
-    await act(async () => renderer.update(createElement(App, props)));
-    await act(async () => voice.startListen({ autoSend: true }));
-    expect(mic.native).toBe(true);
-    heard = "چراغ را روشن کن";
-    await speakerStops();
-    expect(props.sendMessage).toHaveBeenCalledWith("چراغ را روشن کن");
-    expect(transcribe).not.toHaveBeenCalled();
-  } finally { vi.mocked(requireCloudAudioReady).mockResolvedValue("groq"); }
+  Object.assign(sttSelection, { provider: "android", experimentalEnabled: false });
+  props.stored = { language: "fa" };
+  await act(async () => renderer.update(createElement(App, props)));
+  await act(async () => voice.startListen({ autoSend: true }));
+  expect(mic.starts).toBe(0);
+  expect(transcribe).not.toHaveBeenCalled();
+  expect(transcribeNativeAudio).not.toHaveBeenCalled();
+  expect(props.sendMessage).not.toHaveBeenCalled();
+  expect(props.pushWarning).toHaveBeenCalledWith(expect.stringContaining("SpeechRecognizer سیستمی"));
+  vi.mocked(requireCloudAudioReady).mockResolvedValue("groq");
 });
 
-it("hands a wake to the same selected live-call STT and displays partial words", async () => {
-  const { requireCloudAudioReady } = await import("../../brain/platform/cloudAudioConsent");
-  vi.mocked(requireCloudAudioReady).mockResolvedValueOnce("android");
-  await act(async () => wake.onNativeWake());
-  expect(mic.native).toBe(true);
-  const starts = mic.starts;
-  await act(async () => mic.nativePartial("سلام رفیق"));
+it("observes direct native wake partials and forwards the final transcript without JS recording", async () => {
+  await act(async () => wake.onNativeWake({ seq: 10, ok: true, done: false, text: "", partial: "سلام رفیق", error: "", listening: true }));
+  expect(mic.starts).toBe(0);
   expect(voice.liveTranscript).toBe("سلام رفیق");
-  await act(async () => wake.onNativeWake());
-  expect(mic.starts).toBe(starts);
+  await act(async () => wake.onNativeWake({ seq: 10, ok: true, done: true, text: "سلام رفیق", partial: "سلام رفیق", error: "", listening: false }));
+  expect(mic.starts).toBe(0);
+  expect(props.sendMessage).toHaveBeenCalledWith("سلام رفیق");
+  expect(transcribe).not.toHaveBeenCalled();
+});
+
+it("delivers a command the service-owned recognizer already finished (zero-touch, no second mic)", async () => {
+  await act(async () => wake.onNativeWake({
+    seq: 9, ok: true, done: true, text: "چراغ را روشن کن", partial: "چراغ را روشن کن", error: "", listening: false,
+  }));
+  expect(mic.starts).toBe(0);
+  expect(props.sendMessage).toHaveBeenCalledWith("چراغ را روشن کن");
   expect(transcribe).not.toHaveBeenCalled();
   await act(async () => voice.stopContinuousVoice());
 });
 
-it("uses Android STT for the requested zero-touch native wake session without cloud re-upload", async () => {
-  const { requireCloudAudioReady } = await import("../../brain/platform/cloudAudioConsent");
-  vi.mocked(requireCloudAudioReady).mockResolvedValue("groq");
-  await act(async () => wake.onNativeWake());
-  expect(mic.starts).toBe(1);
-  expect(mic.native).toBe(true);
-  heard = "سلام رفیق";
-  await speakerStops();
+it("keeps the Kotlin-owned recognizer in flight and sends its final result once", async () => {
+  await act(async () => wake.onNativeWake({
+    seq: 10, ok: true, done: false, text: "", partial: "چراغ", error: "", listening: true,
+  }));
+  expect(mic.starts).toBe(0);
+  expect(mic.native).toBe(false);
+  await act(async () => wake.onNativeWake({
+    seq: 10, ok: true, done: true, text: "چراغ را روشن کن", partial: "چراغ", error: "", listening: false,
+  }));
+  expect(mic.starts).toBe(0);
+  expect(props.sendMessage).toHaveBeenCalledWith("چراغ را روشن کن");
+  expect(transcribe).not.toHaveBeenCalled();
+});
+
+it("forwards native wake final text without requiring a selected JS STT recorder", async () => {
+  await act(async () => wake.onNativeWake({
+    seq: 11, ok: true, done: true, text: "سلام رفیق", partial: "سلام رفیق", error: "", listening: false,
+  }));
+  expect(mic.starts).toBe(0);
   expect(transcribe).not.toHaveBeenCalled();
   expect(props.sendMessage).toHaveBeenCalledWith("سلام رفیق");
-  await act(async () => voice.stopContinuousVoice());
+});
+
+it("clears stale JS listening flags and forwards a completed native result", async () => {
+  props.listeningRef.current = true;
+  props.listenStartingRef.current = true;
+  await act(async () => wake.onNativeWake({
+    seq: 13, ok: true, done: true, text: "حالت چطوره", partial: "حالت چطوره", error: "", listening: false,
+  }));
+  expect(props.listeningRef.current).toBe(false);
+  expect(props.listenStartingRef.current).toBe(false);
+  expect(props.sendMessage).toHaveBeenCalledWith("حالت چطوره");
+  expect(transcribe).not.toHaveBeenCalled();
+});
+
+it("dispatches a native transcript and reopens follow-up capture after the reply", async () => {
+  Object.defineProperty(document, "visibilityState", { configurable: true, value: "visible" });
+  let resolveLease;
+  vi.mocked(setVoiceCaptureLease).mockImplementationOnce(() => new Promise((resolve) => { resolveLease = resolve; }));
+  let delivery;
+  await act(async () => {
+    delivery = wake.onNativeWake({
+      seq: 12, ok: true, done: true, text: "سلام نکس", partial: "سلام نکس", error: "", listening: false,
+    });
+    await Promise.resolve();
+  });
+  expect(props.sendMessage).toHaveBeenCalledWith("سلام نکس");
+  expect(mic.starts).toBe(0);
+  await act(async () => {
+    resolveLease();
+    await delivery;
+  });
+  expect(mic.starts).toBe(1);
+  expect(voice.continuousVoice).toBe(true);
+  expect(setVoiceCaptureLease).toHaveBeenLastCalledWith(true);
+});
+
+it("disarms a silent follow-up after five seconds and releases mic ownership", async () => {
+  vi.useFakeTimers();
+  await act(async () => { await voice.startContinuousVoice(); });
+  heard = "hello";
+  await speakerStops({ heard: true, silenceMs: 4500 });
+  expect(mic.starts).toBe(2); // first turn, then exactly one follow-up recorder
+  expect(voice.continuousVoice).toBe(true);
+
+  await act(async () => { await vi.advanceTimersByTimeAsync(5200); });
+  expect(mic.cancelled).toBe(true);
+  expect(voice.continuousVoice).toBe(false);
+  expect(props.listeningRef.current).toBe(false);
+  expect(setVoiceCaptureLease).toHaveBeenLastCalledWith(false);
+});
+
+it("does not disarm when speech reaches the five-second boundary", async () => {
+  vi.useFakeTimers();
+  await act(async () => { await voice.startContinuousVoice(); });
+  heard = "hello";
+  await speakerStops({ heard: true, silenceMs: 4500 });
+  expect(mic.recorder).toBeTruthy();
+
+  mic.recorder.heardSpeech = true;
+  await act(async () => { await vi.advanceTimersByTimeAsync(5200); });
+  expect(voice.continuousVoice).toBe(true);
+  expect(props.listeningRef.current).toBe(true);
+  expect(setVoiceCaptureLease).toHaveBeenLastCalledWith(true);
+  await act(async () => { voice.stopContinuousVoice(); await Promise.resolve(); });
 });

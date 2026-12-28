@@ -12,7 +12,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const invokeMock = vi.fn();
-vi.mock("@tauri-apps/api/core", () => ({ invoke: (...a: unknown[]) => invokeMock(...a) }));
+const listenerMock = vi.hoisted(() => ({
+  add: vi.fn(),
+  handlers: [] as Array<(payload?: unknown) => void>,
+  unregister: vi.fn(async () => {}),
+}));
+vi.mock("@tauri-apps/api/core", () => ({
+  invoke: (...a: unknown[]) => invokeMock(...a),
+  addPluginListener: (...a: unknown[]) => listenerMock.add(...a),
+}));
 vi.mock("../tools/httpClient", () => ({ inTauri: () => true, platformFetch: () => fetch }));
 vi.mock("./stt", () => ({
   transcribe: vi.fn(async () => "set a timer"),
@@ -21,6 +29,7 @@ vi.mock("./stt", () => ({
 
 import {
   commandAfterWake,
+  commandFromWakeTranscript,
   heardWakePhrase,
   normalizeWakeSensitivity,
   setWakeSensitivity,
@@ -60,6 +69,13 @@ function makeListener() {
 
 beforeEach(() => {
   invokeMock.mockReset();
+  listenerMock.handlers.length = 0;
+  listenerMock.unregister.mockClear();
+  listenerMock.add.mockReset();
+  listenerMock.add.mockImplementation(async (_plugin: string, _event: string, handler: (payload?: unknown) => void) => {
+    listenerMock.handlers.push(handler);
+    return { unregister: listenerMock.unregister };
+  });
   invokeMock.mockImplementation(async (command: string) =>
     command === "plugin:phone|start_wake_word"
       ? { ok: true, summary: "listening" }
@@ -194,6 +210,18 @@ describe("native wake recovery", () => {
   });
 });
 
+describe("commandFromWakeTranscript", () => {
+  it("accepts non-empty ASR text without wake words only for a native handoff", () => {
+    expect(commandFromWakeTranscript("امروز هوا در تهران چطوره؟", true)).toBe("امروز هوا در تهران چطوره؟");
+    expect(commandFromWakeTranscript("you know how it got one task down to 8 seconds")).toBeNull();
+  });
+
+  it("still strips the wake phrase and rejects blank text", () => {
+    expect(commandFromWakeTranscript("نکس امروز هوا چطوره؟", true)).toBe("امروز هوا چطوره؟");
+    expect(commandFromWakeTranscript("   ", true)).toBeNull();
+  });
+});
+
 describe("commandAfterWake", () => {
   it("is what follows the last 'Hey Nex' — talk before it in the pre-roll is dropped", () => {
     expect(commandAfterWake("Hey Nex, open YouTube.")).toBe("open YouTube.");
@@ -295,7 +323,7 @@ describe("commandAfterWake (Persian)", () => {
 
 describe("the one-clip command", () => {
   const WAV = btoa("RIFF....WAVEfmt "); // any bytes: the recogniser is mocked
-  type OnWake = (clip?: { wav: string; speech: boolean }) => Promise<void>;
+  type OnWake = (clip?: { wav: string; speech: boolean; nativeHandoff?: boolean; seq?: number }) => Promise<void>;
 
   function listen(heard: string | Error, busy?: { onBusy: () => Promise<boolean> }) {
     const onCommand = vi.fn();
@@ -317,7 +345,7 @@ describe("the one-clip command", () => {
   }
   const whenHeard = { heardAt: expect.any(Number), transcribedAt: expect.any(Number) };
 
-  async function run(onWake: OnWake, clip?: { wav: string; speech: boolean }) {
+  async function run(onWake: OnWake, clip?: { wav: string; speech: boolean; nativeHandoff?: boolean; seq?: number }) {
     vi.useFakeTimers();
     const done = onWake(clip);
     await vi.advanceTimersByTimeAsync(5_000);
@@ -333,7 +361,7 @@ describe("the one-clip command", () => {
     // The hint is the name alone: the command prompt names "Hey NEX", and Whisper can
     // echo its prompt on noise — which would pass every false wake.
     const [blob, o] = transcribe.mock.calls[0]!;
-    expect(o).toEqual({ prompt: "نکس", signal: expect.any(AbortSignal) });
+    expect(o).toEqual({ prompt: "سلام نکس، گفتگوی فارسی با املای دقیق.", signal: expect.any(AbortSignal) });
     expect(blob.type).toBe("audio/wav");
   });
 
@@ -361,6 +389,76 @@ describe("the one-clip command", () => {
     await run(onWake, { wav: WAV, speech: true });
     expect(onCommand).not.toHaveBeenCalled();
     expect(onError).toHaveBeenCalledWith(expect.stringMatching(/503/));
+  });
+
+  it("emits only concise diagnostic stages for a successful clip and keeps full text out of the toast", async () => {
+    const messages: string[] = [];
+    const wakeWindow = new EventTarget();
+    vi.stubGlobal("window", wakeWindow);
+    const capture = (event: Event) => messages.push((event as CustomEvent<{ text: string }>).detail.text);
+    wakeWindow.addEventListener("nex:wake-diagnostic-toast", capture);
+    try {
+      const { onWake, onCommand } = listen("Hey Nex, open YouTube.");
+      await run(onWake, { wav: WAV, speech: true, nativeHandoff: true, seq: 44 });
+      expect(onCommand).toHaveBeenCalledWith("open YouTube.", whenHeard);
+      expect(messages[0]).toMatch(/^\\[WAKE 1\\] Clip received: .*handoff=true \\| seq=44$/);
+      expect(messages[1]).toBe("[WAKE 3] STT success | textLength=22");
+      expect(messages.join(" ")).not.toContain("open YouTube");
+    } finally {
+      wakeWindow.removeEventListener("nex:wake-diagnostic-toast", capture);
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("reports empty and rejected STT results using a single result toast", async () => {
+    const messages: string[] = [];
+    const wakeWindow = new EventTarget();
+    vi.stubGlobal("window", wakeWindow);
+    const capture = (event: Event) => messages.push((event as CustomEvent<{ text: string }>).detail.text);
+    wakeWindow.addEventListener("nex:wake-diagnostic-toast", capture);
+    try {
+      const empty = listen("");
+      await run(empty.onWake, { wav: WAV, speech: true });
+      expect(messages.filter((text) => text.startsWith("[WAKE 3]"))).toEqual(["[WAKE 3] STT empty transcript"]);
+      messages.length = 0;
+      const rejected = listen(new Error("provider unavailable"));
+      await run(rejected.onWake, { wav: WAV, speech: true });
+      expect(messages.filter((text) => text.startsWith("[WAKE 3]"))).toEqual(["[WAKE 3] STT error: provider unavailable"]);
+    } finally {
+      wakeWindow.removeEventListener("nex:wake-diagnostic-toast", capture);
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("reports an unmatched transcript without displaying transcript content", async () => {
+    const messages: string[] = [];
+    const wakeWindow = new EventTarget();
+    vi.stubGlobal("window", wakeWindow);
+    const capture = (event: Event) => messages.push((event as CustomEvent<{ text: string }>).detail.text);
+    wakeWindow.addEventListener("nex:wake-diagnostic-toast", capture);
+    try {
+      const { onWake } = listen("private spoken words without wake phrase");
+      await run(onWake, { wav: WAV, speech: true });
+      expect(messages).toContain("[WAKE 3F] Transcript filtered: wake phrase mismatch");
+      expect(messages.join(" ")).not.toContain("private spoken words");
+    } finally {
+      wakeWindow.removeEventListener("nex:wake-diagnostic-toast", capture);
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("keeps the command flowing if diagnostic toast dispatch throws", async () => {
+    const wakeWindow = new EventTarget();
+    vi.stubGlobal("window", wakeWindow);
+    const dispatch = vi.spyOn(wakeWindow, "dispatchEvent").mockImplementation(() => { throw new Error("HUD unavailable"); });
+    try {
+      const { onWake, onCommand } = listen("Hey Nex, open YouTube.");
+      await run(onWake, { wav: WAV, speech: true });
+      expect(onCommand).toHaveBeenCalledWith("open YouTube.", whenHeard);
+    } finally {
+      dispatch.mockRestore();
+      vi.unstubAllGlobals();
+    }
   });
 
   it("polls for the clip when the detection's reply didn't carry it", async () => {
@@ -441,7 +539,7 @@ describe("polling", () => {
     (l as unknown as { lastSeq: number }).lastSeq = 4;
     answer({ seq: 5, listening: true, preRoll: "UklGRg==" });
     await first;
-    expect(onWake).toHaveBeenCalledWith({ wav: "UklGRg==", speech: true });
+    expect(onWake).toHaveBeenCalledWith({ wav: "UklGRg==", speech: true, seq: 5 });
   });
 
   it("gives up on a poll the bridge never answered", async () => {
@@ -473,16 +571,20 @@ describe("Persian Nex acoustic transcript contract", () => {
 });
 
 
-describe("exclusive native wake handoff", () => {
-  it("dispatches once after janam despite DORMANT and never waits for a legacy clip", async () => {
-    const onNativeWake = vi.fn(async () => {}), onCommand = vi.fn();
-    const listener = new WakeWordListener({ isBusy: () => false, onNativeWake, onCommand });
+describe("exclusive native PCM wake handoff", () => {
+  it("waits for the AudioRecord PCM result, then hands that clip to the wake transcriber exactly once", async () => {
+    const onStatus = vi.fn();
+    const listener = new WakeWordListener({ isBusy: () => false, onStatus, onCommand: vi.fn() });
     (listener as unknown as { on: boolean }).on = true;
-    invokeMock.mockResolvedValue({ seq: 101, pending: true, pausedForSpeech: true, nativeHandoff: true, listening: false });
-    await pollOf(listener)(); await pollOf(listener)();
-    expect(onNativeWake).toHaveBeenCalledTimes(1);
-    expect(onCommand).not.toHaveBeenCalled();
-    expect(startCalls()).toHaveLength(0);
+    invokeMock.mockResolvedValueOnce({ seq: 101, pending: true, pausedForSpeech: true, nativeHandoff: true, listening: false });
+    await pollOf(listener)();
+    expect(onStatus).not.toHaveBeenCalledWith("listening");
+    invokeMock.mockResolvedValue({ seq: 101, pending: true, pausedForSpeech: true, nativeHandoff: true, preRoll: "AA==", speech: true, listening: false });
+    await pollOf(listener)();
+    expect(onStatus).toHaveBeenCalledWith("listening");
+    expect((listener as unknown as { pendingHandledSeq: number }).pendingHandledSeq).toBe(101);
+    // onWake finishes through the established listener recovery path, which requests one idempotent service start.
+    expect(startCalls()).toHaveLength(1);
   });
   it("does not restart a dormant recorder during model or speech playback", async () => {
     const { l } = makeListener();
@@ -493,11 +595,89 @@ describe("exclusive native wake handoff", () => {
 });
 
 
-it("does not consume a cold wake while the foreground conversation is not ready", async () => {
-  const onNativeWake = vi.fn<() => Promise<boolean>>().mockResolvedValueOnce(false).mockResolvedValue(true);
-  const listener = new WakeWordListener({ isBusy: () => false, onNativeWake, onCommand: vi.fn() });
+it("does not mark a cold wake handled until its PCM arrives", async () => {
+  const onStatus = vi.fn();
+  const listener = new WakeWordListener({ isBusy: () => false, onStatus, onCommand: vi.fn() });
   (listener as unknown as { on: boolean }).on = true;
   invokeMock.mockResolvedValue({ seq: 201, pending: true, pausedForSpeech: true, nativeHandoff: true });
-  await pollOf(listener)(); await pollOf(listener)(); await pollOf(listener)();
-  expect(onNativeWake).toHaveBeenCalledTimes(2);
+  await pollOf(listener)(); await pollOf(listener)();
+  expect((listener as unknown as { pendingHandledSeq: number }).pendingHandledSeq).toBe(-1);
+  invokeMock.mockResolvedValue({ seq: 201, pending: true, pausedForSpeech: true, nativeHandoff: true, preRoll: "AA==", speech: true });
+  await pollOf(listener)();
+  expect((listener as unknown as { pendingHandledSeq: number }).pendingHandledSeq).toBe(201);
+  expect(onStatus).toHaveBeenCalledWith("listening");
+});
+
+
+
+describe("direct wake-entry PCM signal (no polling wait, no touch)", () => {
+  async function booted() {
+    const onStatus = vi.fn();
+    const onCommand = vi.fn();
+    const l = new WakeWordListener({ isBusy: () => false, onStatus, onCommand });
+    (l as unknown as { on: boolean }).on = true;
+    (l as unknown as { boot: () => void }).boot();
+    for (let i = 0; i < 10; i += 1) await Promise.resolve();
+    return { l, onStatus, onCommand };
+  }
+  const stop = (l: WakeWordListener) => {
+    l.stop();
+    invokeMock.mockResolvedValue({ seq: 0, listening: true });
+  };
+
+  it("subscribes and immediately polls until PCM is available", async () => {
+    const { l, onStatus } = await booted();
+    expect(listenerMock.add).toHaveBeenCalledWith("phone", "wake-entry", expect.any(Function));
+    invokeMock.mockImplementation(async (command: string) => command === "plugin:phone|start_wake_word"
+      ? { ok: true, summary: "listening" }
+      : { seq: 77, pending: true, pausedForSpeech: true, nativeHandoff: true, preRoll: "AA==", speech: true, listening: false });
+    listenerMock.handlers[0]!();
+    await vi.waitFor(() => expect(onStatus).toHaveBeenCalledWith("listening"));
+    expect((l as unknown as { pendingHandledSeq: number }).pendingHandledSeq).toBe(77);
+    stop(l);
+  });
+
+  it("queues one poll when wake-entry arrives during an outstanding poll", async () => {
+    const { l, onStatus } = await booted();
+    let finishFirst!: (v: unknown) => void;
+    let polls = 0;
+    invokeMock.mockImplementation((command: string) => {
+      if (command === "plugin:phone|start_wake_word") return Promise.resolve({ ok: true, summary: "listening" });
+      polls += 1;
+      if (polls === 1) return new Promise((resolve) => { finishFirst = resolve; });
+      return Promise.resolve({ seq: 8, pending: true, pausedForSpeech: true, nativeHandoff: true, preRoll: "AA==", speech: true });
+    });
+    const poll = (l as unknown as { poll: () => Promise<void> }).poll;
+    const first = poll.call(l);
+    listenerMock.handlers[0]!();
+    await Promise.resolve();
+    expect((l as unknown as { wakeEntryQueued: boolean }).wakeEntryQueued).toBe(true);
+    finishFirst({ seq: 7, pending: false, listening: true });
+    await first;
+    await vi.waitFor(() => expect(onStatus).toHaveBeenCalledWith("listening"));
+    expect(polls).toBe(2);
+    stop(l);
+  });
+
+  it("delivers PCM while the WebView is hidden, without native recognizer state", async () => {
+    const { l, onStatus } = await booted();
+    vi.stubGlobal("document", { visibilityState: "hidden" });
+    try {
+      invokeMock.mockResolvedValue({ seq: 101, pending: true, pausedForSpeech: true, nativeHandoff: true, preRoll: "AA==", speech: true, listening: false });
+      await pollOf(l)();
+      await vi.waitFor(() => expect(onStatus).toHaveBeenCalledWith("listening"));
+      expect((l as unknown as { pendingHandledSeq: number }).pendingHandledSeq).toBe(101);
+    } finally {
+      vi.unstubAllGlobals();
+      stop(l);
+    }
+  });
+
+  it("does not subscribe after the listener is stopped", async () => {
+    const l = new WakeWordListener({ isBusy: () => false, onCommand: vi.fn() });
+    l.stop();
+    (l as unknown as { attachWakeEntryListener: () => Promise<void> }).attachWakeEntryListener();
+    for (let i = 0; i < 10; i += 1) await Promise.resolve();
+    expect(listenerMock.add).not.toHaveBeenCalled();
+  });
 });

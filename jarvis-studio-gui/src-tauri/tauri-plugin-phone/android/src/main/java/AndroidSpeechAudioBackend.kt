@@ -12,49 +12,52 @@ import android.os.Handler
 import android.os.Looper
 import androidx.core.content.ContextCompat
 
-/** Android route and focus callbacks run on main, as does PhonePlugin's speech queue. */
+/** Owns one transient focus grant and route/noisy callbacks for a speech conversation. */
 internal class AndroidSpeechAudioBackend(context: Context) : SpeechAudioBackend {
     private val app = context.applicationContext
     private val audio = app.getSystemService(Context.AUDIO_SERVICE) as AudioManager
     private val main = Handler(Looper.getMainLooper())
-    private var request: AudioFocusRequest? = null
-    private var listener: AudioManager.OnAudioFocusChangeListener? = null
     private var receiver: BroadcastReceiver? = null
+    private var focusRequest: AudioFocusRequest? = null
+    private var focusListener: AudioManager.OnAudioFocusChangeListener? = null
+    private var legacyFocusHeld = false
 
     override fun requestFocus(onLoss: () -> Unit): Boolean {
-        // Do not start speech while Android reports an active cellular or VoIP call.
         if (audio.mode == AudioManager.MODE_IN_CALL || audio.mode == AudioManager.MODE_IN_COMMUNICATION ||
             audio.mode == AudioManager.MODE_RINGTONE) return false
-        val focus = AudioManager.OnAudioFocusChangeListener { change ->
-            if (change == AudioManager.AUDIOFOCUS_LOSS || change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT ||
-                change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK) {
-                main.post { onLoss() }
-            }
+        val listener = AudioManager.OnAudioFocusChangeListener { change ->
+            if (change == AudioManager.AUDIOFOCUS_LOSS ||
+                change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT ||
+                change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK) main.post { onLoss() }
         }
-        listener = focus
-        val result = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val focusRequest = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
-                .setAudioAttributes(AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_ASSISTANT)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
-                .setWillPauseWhenDucked(true)
-                .setOnAudioFocusChangeListener(focus, main)
+        focusListener = listener
+        val granted = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val request = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
+                .setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_ASSISTANT)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                        .build(),
+                )
+                .setAcceptsDelayedFocusGain(false)
+                .setOnAudioFocusChangeListener(listener, main)
                 .build()
-            request = focusRequest
-            audio.requestAudioFocus(focusRequest)
+            focusRequest = request
+            audio.requestAudioFocus(request) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
         } else {
-            @Suppress("DEPRECATION")
-            audio.requestAudioFocus(focus, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
+            audio.requestAudioFocus(listener, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
+                .also { legacyFocusHeld = it == AudioManager.AUDIOFOCUS_REQUEST_GRANTED } == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
         }
-        if (result != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
-            listener = null
-            request = null
-            return false
+        if (!granted) {
+            focusRequest = null
+            focusListener = null
+            legacyFocusHeld = false
         }
-        return true
+        return granted
     }
 
     override fun registerNoisy(onNoisy: () -> Unit) {
+        if (receiver != null) return
         val current = object : BroadcastReceiver() {
             override fun onReceive(context: Context?, intent: Intent?) {
                 if (intent?.action == AudioManager.ACTION_AUDIO_BECOMING_NOISY) main.post { onNoisy() }
@@ -72,15 +75,13 @@ internal class AndroidSpeechAudioBackend(context: Context) : SpeechAudioBackend 
     }
 
     override fun abandonFocus() {
-        try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) request?.let { audio.abandonAudioFocusRequest(it) }
-            else {
-                @Suppress("DEPRECATION")
-                listener?.let { audio.abandonAudioFocus(it) }
-            }
-        } finally {
-            listener = null
-            request = null
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            focusRequest?.let { try { audio.abandonAudioFocusRequest(it) } catch (_: RuntimeException) { } }
+        } else if (legacyFocusHeld) {
+            focusListener?.let { try { audio.abandonAudioFocus(it) } catch (_: RuntimeException) { } }
         }
+        focusRequest = null
+        focusListener = null
+        legacyFocusHeld = false
     }
 }

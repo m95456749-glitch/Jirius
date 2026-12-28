@@ -32,3 +32,38 @@ class ManifestTests(unittest.TestCase):
     def test_requires_native_extraction(self):
         with self.assertRaises(ValueError):
             verify(self.manifest().replace('android:extractNativeLibs="true"', ''))
+
+    def test_rejects_test_only_application(self):
+        with self.assertRaisesRegex(ValueError, 'testOnly'):
+            verify(self.manifest().replace(
+                '<application ', '<application android:testOnly="true" ',
+            ))
+
+    def test_rejects_duplicate_merged_components(self):
+        manifest = self.manifest()
+        duplicate = '<service android:name="com.jarvis.phone.WakeWordService" android:exported="false"/>'
+        with self.assertRaisesRegex(ValueError, 'Duplicate merged service'):
+            verify(manifest.replace('</application>', duplicate + '</application>'))
+
+    def test_rejects_duplicate_permissions(self):
+        permission = '<uses-permission android:name="android.permission.RECORD_AUDIO"/>'
+        manifest = self.manifest().replace('<uses-sdk', permission + permission + '<uses-sdk')
+        with self.assertRaisesRegex(ValueError, 'Duplicate merged permissions'):
+            verify(manifest)
+
+    def test_exported_activity_requires_filter(self):
+        manifest = self.manifest().replace(
+            '</application>',
+            '<activity android:name=".MainActivity" android:exported="true"/></application>',
+        )
+        with self.assertRaisesRegex(ValueError, 'no intent-filter'):
+            verify(manifest)
+
+    def test_exported_activity_with_filter_is_allowed(self):
+        manifest = self.manifest().replace(
+            '</application>',
+            '<activity android:name=".MainActivity" android:exported="true">'
+            '<intent-filter><action android:name="android.intent.action.MAIN"/></intent-filter>'
+            '</activity></application>',
+        )
+        verify(manifest)

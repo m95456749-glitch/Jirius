@@ -391,8 +391,24 @@ pub fn run() {
         })
         .build(tauri::generate_context!())
         .expect("error while running NEX")
-        .run(|app, event| {
-            if let tauri::RunEvent::Exit = event {
+        .run(|app, event| match event {
+            // Android: destroying the Activity (swipe from Recents, OEM task cleanup) is NOT a
+            // request to end the process. tao maps the destroyed last window to
+            // ExitRequested{code:None}, and without this it would set ControlFlow::Exit, reach
+            // RunEvent::Exit and kill the process — taking the microphone foreground service
+            // (WakeWordService) and the accessibility service with it: "wake word stops after
+            // swiping the app away". The Rust runtime is also one-shot per process
+            // (tauri::async_runtime), so the process must stay alive; only an explicit exit
+            // (code: Some(_), e.g. AppHandle::exit) is allowed through.
+            tauri::RunEvent::ExitRequested { api, code, .. } => {
+                #[cfg(target_os = "android")]
+                if code.is_none() {
+                    api.prevent_exit();
+                }
+                #[cfg(not(target_os = "android"))]
+                let _ = (api, code);
+            }
+            tauri::RunEvent::Exit => {
                 if let Some(state) = app.try_state::<BackendState>() {
                     if let Ok(mut guard) = state.child.lock() {
                         if let Some(mut child) = guard.take() {
@@ -400,13 +416,13 @@ pub fn run() {
                         }
                     }
                 }
-                // Swiping NEX out of Recents destroys the activity, and tao then calls
-                // `std::process::exit`, whose C++ static destructors tear down onnxruntime
-                // while the wake-word service's ONNX threads still run: SIGABRT "pthread_mutex_lock
-                // called on a destroyed mutex" (tombstone 2026-09-25 19:51). Android treats that
-                // native crash as the accessibility service crashing and switches it OFF, so every
-                // phone task fails until the user re-enables it. The process is ending either way;
-                // end it without running the destructors.
+                // A real process exit (AppHandle::exit) calls tao's `std::process::exit`, whose
+                // C++ static destructors tear down onnxruntime while the wake-word service's ONNX
+                // threads still run: SIGABRT "pthread_mutex_lock called on a destroyed mutex"
+                // (tombstone 2026-09-25 19:51). Android treats that native crash as the
+                // accessibility service crashing and switches it OFF, so every phone task fails
+                // until the user re-enables it. The process is ending either way; end it without
+                // running the destructors.
                 #[cfg(mobile)]
                 {
                     extern "C" {
@@ -416,5 +432,6 @@ pub fn run() {
                     unsafe { _exit(0) }
                 }
             }
+            _ => {}
         });
 }

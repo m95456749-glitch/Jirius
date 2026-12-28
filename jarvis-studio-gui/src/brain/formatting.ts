@@ -448,24 +448,82 @@ function numberToSpeechWords(text: string, language: "fa" | "en"): string {
     return String(value);
   });
   const smallEn = [
-    "zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine",
-    "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen",
-    "eighteen", "nineteen",
+    "zero",
+    "one",
+    "two",
+    "three",
+    "four",
+    "five",
+    "six",
+    "seven",
+    "eight",
+    "nine",
+    "ten",
+    "eleven",
+    "twelve",
+    "thirteen",
+    "fourteen",
+    "fifteen",
+    "sixteen",
+    "seventeen",
+    "eighteen",
+    "nineteen",
   ];
-  const tensEn = ["", "", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety"];
+  const tensEn = [
+    "",
+    "",
+    "twenty",
+    "thirty",
+    "forty",
+    "fifty",
+    "sixty",
+    "seventy",
+    "eighty",
+    "ninety",
+  ];
   const smallFa = [
-    "صفر", "یک", "دو", "سه", "چهار", "پنج", "شش", "هفت", "هشت", "نه", "ده", "یازده",
-    "دوازده", "سیزده", "چهارده", "پانزده", "شانزده", "هفده", "هجده", "نوزده",
+    "صفر",
+    "یک",
+    "دو",
+    "سه",
+    "چهار",
+    "پنج",
+    "شش",
+    "هفت",
+    "هشت",
+    "نه",
+    "ده",
+    "یازده",
+    "دوازده",
+    "سیزده",
+    "چهارده",
+    "پانزده",
+    "شانزده",
+    "هفده",
+    "هجده",
+    "نوزده",
   ];
   const tensFa = ["", "", "بیست", "سی", "چهل", "پنجاه", "شصت", "هفتاد", "هشتاد", "نود"];
-  const hundredsFa = ["", "یکصد", "دویست", "سیصد", "چهارصد", "پانصد", "ششصد", "هفتصد", "هشتصد", "نهصد"];
+  const hundredsFa = [
+    "",
+    "یکصد",
+    "دویست",
+    "سیصد",
+    "چهارصد",
+    "پانصد",
+    "ششصد",
+    "هفتصد",
+    "هشتصد",
+    "نهصد",
+  ];
   const scalesEn = ["", "thousand", "million", "billion", "trillion"];
   const scalesFa = ["", "هزار", "میلیون", "میلیارد", "تریلیون"];
 
   const underThousand = (value: number): string => {
     if (language === "en") {
       if (value < 20) return smallEn[value]!;
-      if (value < 100) return `${tensEn[Math.floor(value / 10)]}${value % 10 ? `-${smallEn[value % 10]}` : ""}`;
+      if (value < 100)
+        return `${tensEn[Math.floor(value / 10)]}${value % 10 ? `-${smallEn[value % 10]}` : ""}`;
       return `${smallEn[Math.floor(value / 100)]} hundred${value % 100 ? ` ${underThousand(value % 100)}` : ""}`;
     }
     const parts: string[] = [];
@@ -506,15 +564,25 @@ function numberToSpeechWords(text: string, language: "fa" | "en"): string {
 
   return ascii.replace(
     /(?<![\p{L}\p{N}])([\d](?:[\d,_]*[\d])?)(?:([.,٫])([\d]+))?(?![\p{L}\p{N}])/gu,
-    (whole, integer: string, separator: string | undefined, fraction: string | undefined, at: number, source: string) => {
+    (
+      whole,
+      integer: string,
+      separator: string | undefined,
+      fraction: string | undefined,
+      at: number,
+      source: string,
+    ) => {
       // Dates, times, versions and phone-like identifiers are best read as written.
       const before = source[at - 1] ?? "";
       const after = source[at + whole.length] ?? "";
       if (/[/:+-]/.test(before) || /[/:+-]/.test(after)) return whole;
+      if (/[^\d۰-۹٠-٩]/u.test(integer)) return whole;
       const spokenInteger = integerWords(integer);
       if (!spokenInteger) return whole;
       if (!separator || !fraction) return spokenInteger;
-      const spokenFraction = [...fraction].map((digit) => language === "fa" ? smallFa[Number(digit)]! : smallEn[Number(digit)]!).join(language === "fa" ? " " : " ");
+      const spokenFraction = [...fraction]
+        .map((digit) => (language === "fa" ? smallFa[Number(digit)]! : smallEn[Number(digit)]!))
+        .join(language === "fa" ? " " : " ");
       return language === "fa"
         ? `${spokenInteger} ممیز ${spokenFraction}`
         : `${spokenInteger} point ${spokenFraction}`;
@@ -580,4 +648,123 @@ export function stripMarkdownForSpeech(text: string, language?: "fa" | "en"): st
     .replace(/\n{3,}/g, "\n\n")
     .trim();
   return language ? numberToSpeechWords(spoken, language) : spoken;
+}
+
+/** A text run tagged for the voice whose alphabet it uses. */
+export interface TtsTextSegment {
+  text: string;
+  language: "fa" | "en";
+}
+
+/** Split by writing system before applying any locale-specific pronunciation rules. */
+export function splitSpeechTextByLanguage(
+  text: string,
+  defaultLanguage: "fa" | "en" = "fa",
+): TtsTextSegment[] {
+  const chars = [...text];
+  if (!chars.length) return [];
+  const languages: Array<"fa" | "en" | null> = chars.map((char) => {
+    if (/\p{Script=Arabic}/u.test(char)) return "fa";
+    if (/\p{Script=Latin}/u.test(char)) return "en";
+    return null;
+  });
+  let previous: "fa" | "en" | null = null;
+  for (let i = 0; i < languages.length; i++) {
+    if (languages[i] == null && previous != null) languages[i] = previous;
+    else if (languages[i] != null) previous = languages[i];
+  }
+  let next: "fa" | "en" | null = null;
+  for (let i = languages.length - 1; i >= 0; i--) {
+    if (languages[i] == null && next != null) languages[i] = next;
+    else if (languages[i] != null) next = languages[i];
+  }
+  const segments: TtsTextSegment[] = [];
+  let language = languages[0] ?? defaultLanguage;
+  let value = "";
+  chars.forEach((char, index) => {
+    const current = languages[index] ?? defaultLanguage;
+    if (current !== language && value) {
+      segments.push({ text: value, language });
+      value = "";
+    }
+    language = current;
+    value += char;
+  });
+  if (value) segments.push({ text: value, language });
+  return segments;
+}
+
+/** Millisecond silence targets between punctuation-delimited speech segments. */
+export const TTS_PAUSE_MS = {
+  phrase: 120,
+  sentence: 300,
+  paragraph: 450,
+  maximum: 700,
+} as const;
+
+/** Keep all generated pauses bounded, including values arriving from a stream bridge. */
+export function capTtsPauseMs(value: number): number {
+  return Number.isFinite(value)
+    ? Math.max(0, Math.min(TTS_PAUSE_MS.maximum, Math.round(value)))
+    : 0;
+}
+
+/** Pause selected only from an actual terminal punctuation mark; never from word count. */
+export function punctuationPauseMs(text: string): number {
+  const source = text ?? "";
+  if (/\n\s*\n/u.test(source)) return capTtsPauseMs(TTS_PAUSE_MS.paragraph);
+  const punctuation = source
+    .trim()
+    .replace(/["'”’»)}\]]+$/u, "")
+    .slice(-1);
+  if (punctuation && ".!?؟۔".includes(punctuation)) return capTtsPauseMs(TTS_PAUSE_MS.sentence);
+  if (punctuation && ",،;؛:".includes(punctuation)) return capTtsPauseMs(TTS_PAUSE_MS.phrase);
+  return 0;
+}
+
+/** Prepare each script run independently; Latin text is never transliterated. */
+export function prepareTtsSegments(text: string, language: "fa" | "en"): TtsTextSegment[] {
+  const plain = normalizeTtsPunctuation(stripMarkdownForSpeech(text));
+  return splitSpeechTextByLanguage(plain, language)
+    .map((segment) => {
+      const normalized =
+        segment.language === "fa" ? numberToSpeechWords(segment.text, "fa") : segment.text;
+      return {
+        language: segment.language,
+        text: segment.language === "fa" ? normalizePersianTts(normalized) : normalized,
+      };
+    })
+    .filter((segment) => segment.text.length > 0);
+}
+
+/** Flatten script-aware pronunciation cleanup into one literal text payload; this does not select or change a voice. */
+export function prepareTtsText(text: string, language: "fa" | "en"): string {
+  return prepareTtsSegments(text, language)
+    .map((segment) => segment.text)
+    .join("");
+}
+
+/** Normalize model punctuation without adding SSML or removing meaningful prosody cues. */
+export function normalizeTtsPunctuation(input: string): string {
+  return (input ?? "")
+    .replace(/,{1,}/gu, "،")
+    .replace(/،{2,}/gu, "،")
+    .replace(/\.{2,}/gu, ".")
+    .replace(/؟{2,}/gu, "؟")
+    .replace(/!{2,}/gu, "!")
+    .replace(/([!?؟.!]){2,}/gu, (_run) =>
+      _run.includes("؟") ? "؟" : _run.includes("!") ? "!" : ".",
+    )
+    .replace(/[ \t]{2,}/gu, " ");
+}
+
+/** Canonicalize Persian half-spaces without inserting prosody punctuation or pauses. */
+export function normalizePersianTts(input: string): string {
+  return input
+    .replace(/(^|[^\p{L}])((?:ن?می))\s+([\u0600-\u06FF])/gu, "$1$2‌$3")
+    .replace(
+      /([\u0600-\u06FF]{2,})\s+(ام|ایم|اید|اند|است|اش|ات|مان|تان|شان)(?=$|[^\u0600-\u06FF])/gu,
+      "$1‌$2",
+    )
+    .replace(/‌{2,}/gu, "‌");
 }

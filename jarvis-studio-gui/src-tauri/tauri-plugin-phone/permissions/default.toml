@@ -30,6 +30,10 @@ permissions = [
     "allow-speak",
     "allow-edge-speech-stream",
     "allow-native-speech",
+    "allow-start-capture",
+    "allow-poll-capture",
+    "allow-stop-capture",
+    "allow-cancel-capture",
     "allow-set-tts-language",
     "allow-begin-pcm-speech",
     "allow-write-pcm-speech",
@@ -88,4 +92,5 @@ permissions = [
     "allow-device-action",
     "allow-comm-action",
     "allow-notification-action",
+    "allow-companion",
 ]

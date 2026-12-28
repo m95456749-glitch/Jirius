@@ -160,6 +160,8 @@ export default function App() {
     triggerListen,
     continuousVoice,
     liveTranscript,
+    liveTranscriptInterim,
+    audioLevel,
     startContinuousVoice,
     stopContinuousVoice,
     stopSpeech,
@@ -352,6 +354,28 @@ export default function App() {
     const t = setTimeout(() => setToast(null), 2200);
     return () => clearTimeout(t);
   }, [toast]);
+  useEffect(() => {
+    const onWakeDiagnostic = (event) => {
+      try {
+        const text = event?.detail?.text;
+        if (typeof text === "string") notify(text.slice(0, 180));
+      } catch {
+        // Diagnostic HUD failures must never affect app/audio processing.
+      }
+    };
+    try {
+      window.addEventListener("nex:wake-diagnostic-toast", onWakeDiagnostic);
+    } catch {
+      // The HUD event target is optional in non-browser test environments.
+    }
+    return () => {
+      try {
+        window.removeEventListener("nex:wake-diagnostic-toast", onWakeDiagnostic);
+      } catch {
+        // Cleanup is best-effort; wake processing is independent of this listener.
+      }
+    };
+  }, [notify]);
 
   // NEX: keep the native TTS engine on the chosen language, and say so honestly when the
   // device has no Persian voice (rather than reading Persian with an English voice).
@@ -1170,6 +1194,8 @@ export default function App() {
             onListen={triggerListen}
             continuousVoice={continuousVoice}
             liveTranscript={liveTranscript}
+            liveTranscriptInterim={liveTranscriptInterim}
+            audioLevel={audioLevel}
             onStartContinuousVoice={IS_MOBILE ? startContinuousVoice : undefined}
             onStopContinuousVoice={IS_MOBILE ? stopContinuousVoice : undefined}
             conversationMode={conversationMode}

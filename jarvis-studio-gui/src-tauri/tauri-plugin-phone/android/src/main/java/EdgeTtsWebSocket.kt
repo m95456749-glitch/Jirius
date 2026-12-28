@@ -37,17 +37,40 @@ internal object EdgeTtsProtocol {
             "\"sentenceBoundaryEnabled\":\"false\",\"wordBoundaryEnabled\":\"false\"}," +
             "\"outputFormat\":\"$AUDIO_FORMAT\"}}}}\r\n"
 
-    fun ssmlMessage(requestId: String, voice: String, text: String, timestamp: String): String {
+    fun ssmlMessage(
+        requestId: String,
+        voice: String,
+        text: String,
+        timestamp: String,
+        prosody: Prosody? = null,
+    ): String {
         val parts = voice.split('-')
         val locale = if (parts.size >= 2) "${parts[0]}-${parts[1]}" else "en-US"
-        val rate = if (voice == "fa-IR-DilaraNeural") "+6%" else "+0%"
+        val acousticLock = voice == ProsodyProfile.PERSIAN_VOICE || voice == "en-US-EmmaMultilingualNeural"
+        val chosen = if (acousticLock && voice == "en-US-EmmaMultilingualNeural") {
+            // Fixed per-voice constants: the -22% target is intentionally below
+            // the generic emotion-volume clamp, which remains unchanged.
+            Prosody(rate = "-6%", pitch = "+1Hz", volume = "-22%")
+        } else if (acousticLock) {
+            // Dilara remains at its calibrated golden baseline for every turn.
+            ProsodyProfile.ssmlAttributes(Prosody.NEUTRAL)
+        } else {
+            ProsodyProfile.ssmlAttributes(prosody ?: Prosody(rate = "-7%", pitch = "+1Hz"))
+        }
+        // Exactly one voice and one prosody per synthesis turn. Mixed-script routing
+        // is performed by the native worker as sequential turns on the same session.
+        val body = voiceBlock(voice, EdgeTtsText.escapeXml(text), chosen)
         val ssml = "<speak version='1.0' xmlns='http://www.w3.org/2001/10/synthesis' " +
-            "xml:lang='$locale'><voice name='$voice'><prosody pitch='+0Hz' rate='$rate' volume='+0%'>" +
-            "${EdgeTtsText.escapeXml(text)}</prosody></voice></speak>"
+            "xml:lang='$locale'>$body</speak>"
         return "X-RequestId:$requestId\r\n" +
             "Content-Type:application/ssml+xml\r\n" +
             "X-Timestamp:${timestamp}Z\r\n" +
             "Path:ssml\r\n\r\n$ssml"
+    }
+
+    private fun voiceBlock(voice: String, escapedText: String, prosody: Prosody): String {
+        val attributes = "rate='${prosody.rate}' pitch='${prosody.pitch}' volume='${prosody.volume}'"
+        return "<voice name='$voice'><prosody $attributes>$escapedText</prosody></voice>"
     }
 
     fun parseTextMessage(payload: ByteArray): Pair<Map<String, String>, String> {
@@ -120,6 +143,68 @@ internal class EdgeTtsWebSocket {
         private const val MAX_AUDIO_BYTES = 1024 * 1024
 
         internal data class Message(val opcode: Int, val final: Boolean, val payload: ByteArray)
+
+        /** A pre-warmed session is only useful while the user is still near the end of their
+         *  sentence; anything older is closed rather than handed to a later reply. The voice
+         *  is per SSML request, so one connection serves any allowed voice. */
+        private const val WARM_TTL_MS = 20_000
+        private val warmLock = Any()
+        private var warmSession: EdgeTtsWebSocket? = null
+        private var warmAt = 0L
+
+        /** Open TLS and the WebSocket handshake ahead of the first sentence (no text sent). */
+        fun prewarm(voice: String, isCurrent: () -> Boolean) {
+            val now = System.currentTimeMillis()
+            synchronized(warmLock) {
+                val existing = warmSession
+                if (existing != null && !existing.cancelled && now - warmAt <= WARM_TTL_MS) return
+                warmSession = null
+                if (existing != null) existing.cancel()
+            }
+            val candidate = EdgeTtsWebSocket()
+            try {
+                candidate.warmUp(voice, isCurrent)
+            } catch (_: Throwable) {
+                candidate.cancel()
+                return
+            }
+            if (!isCurrent()) {
+                candidate.cancel()
+                return
+            }
+            val previous = synchronized(warmLock) {
+                val existing = warmSession
+                warmSession = candidate
+                warmAt = System.currentTimeMillis()
+                existing
+            }
+            if (previous != null && previous !== candidate) previous.cancel()
+        }
+
+        /** Hand an unexpired pre-warmed session to the worker about to synthesize; else null. */
+        fun takeWarmSession(): EdgeTtsWebSocket? {
+            val (session, at) = synchronized(warmLock) {
+                val current = warmSession
+                warmSession = null
+                current to warmAt
+            }
+            if (session == null) return null
+            if (session.cancelled || System.currentTimeMillis() - at > WARM_TTL_MS) {
+                session.cancel()
+                return null
+            }
+            return session
+        }
+
+        /** STOP, consent change, shutdown: nothing pre-warmed may stay connected. */
+        fun closeWarmSession() {
+            val session = synchronized(warmLock) {
+                val current = warmSession
+                warmSession = null
+                current
+            }
+            session?.cancel()
+        }
     }
 
     private data class Connection(
@@ -134,27 +219,82 @@ internal class EdgeTtsWebSocket {
     ) : IOException("Edge TTS WebSocket handshake returned HTTP $status.")
 
     private val lock = Any()
+    /** Serializes connect/turn work on the pooled session; cancel() never takes it. */
+    private val session = Any()
     private val random = SecureRandom()
     @Volatile private var cancelled = false
     @Volatile private var activeSocket: Socket? = null
+    private var sessionConnection: Connection? = null
+    private var sessionConfigSent = false
 
-    /** One connection per bounded text segment; the returned value is MP3, not PCM. */
+    /** Open TLS and the WebSocket handshake ahead of the first sentence. Sends no reply text. */
+    fun warmUp(voice: String, isCurrent: () -> Boolean) {
+        requireAllowedVoice(voice)
+        synchronized(session) {
+            if (cancelled || sessionConnection != null) return
+            ensureActive(isCurrent)
+            ensureSessionLocked(isCurrent)
+        }
+    }
+
+    /** One bounded text segment; the returned value is MP3, not PCM. The session is reused
+     *  across calls so later sentences do not pay another TCP/TLS/WebSocket handshake. */
     fun synthesize(
         text: String,
         voice: String,
         isCurrent: () -> Boolean,
+        prosody: Prosody? = null,
     ): ByteArray {
         require(text.isNotBlank()) { "Edge TTS text is empty." }
-        val allowedVoice = when (voice) {
-            "fa-IR-DilaraNeural", "fa-IR-FaridNeural", "en-US-EmmaMultilingualNeural" -> voice
-            else -> throw IllegalArgumentException("Unsupported Edge TTS voice.")
+        val allowedVoice = requireAllowedVoice(voice)
+        synchronized(session) {
+            ensureActive(isCurrent)
+            for (attempt in 0..1) {
+                // A pooled socket can be closed by the service between sentences: reconnect once.
+                val reused = sessionConnection != null
+                try {
+                    ensureSessionLocked(isCurrent)
+                    return synthesizeTurn(text, allowedVoice, isCurrent, prosody)
+                } catch (error: InterruptedException) {
+                    closePooledSocketLocked()
+                    throw error
+                } catch (error: IOException) {
+                    closePooledSocketLocked()
+                    if (attempt == 0 && reused) continue
+                    throw error
+                }
+            }
+            throw IOException("Edge TTS could not open a secure connection.")
         }
+    }
+
+    /** Immediately close a blocked connection. The instance is single-use after cancel(). */
+    fun cancel() {
+        cancelled = true
+        closeActiveSocket()
+    }
+
+    /** Close the pooled session after the final sentence; the instance is not reused. */
+    fun close() {
+        synchronized(session) { closePooledSocketLocked() }
+    }
+
+    private fun requireAllowedVoice(voice: String): String = when (voice) {
+        "fa-IR-DilaraNeural", "fa-IR-FaridNeural", "en-US-EmmaMultilingualNeural" -> voice
+        else -> throw IllegalArgumentException("Unsupported Edge TTS voice.")
+    }
+
+    private fun ensureSessionLocked(isCurrent: () -> Boolean) {
+        if (sessionConnection != null) return
+        ensureActive(isCurrent)
         var clockOffsetMillis = 0L
         for (attempt in 0..1) {
-            ensureActive(isCurrent)
+            val connectionId = compactUuid()
             val token = EdgeTtsAuth.generate((System.currentTimeMillis() + clockOffsetMillis) / 1_000L)
             try {
-                return synthesizeOnce(text, allowedVoice, token, isCurrent)
+                sessionConnection = openConnection(token, connectionId, isCurrent)
+                sessionConfigSent = false
+                return
             } catch (error: HandshakeException) {
                 closeActiveSocket()
                 if (attempt == 0 && error.status == 403 && error.serverDateMillis != null) {
@@ -165,70 +305,71 @@ internal class EdgeTtsWebSocket {
                     "Edge TTS handshake failed (HTTP ${error.status}). The online service may be unavailable, rate-limited, or have changed.",
                     error,
                 )
-            } finally {
-                closeActiveSocket()
+            } catch (error: Throwable) {
+                closePooledSocketLocked()
+                throw error
             }
         }
         throw IOException("Edge TTS could not open a secure connection.")
     }
 
-    /** Immediately close a blocked connection. The instance is single-use after cancel(). */
-    fun cancel() {
-        cancelled = true
-        closeActiveSocket()
-    }
-
-    private fun synthesizeOnce(
+    private fun synthesizeTurn(
         text: String,
         voice: String,
-        token: String,
         isCurrent: () -> Boolean,
+        prosody: Prosody? = null,
     ): ByteArray {
-        val connectionId = compactUuid()
-        val requestId = compactUuid()
-        val connection = openConnection(token, connectionId, isCurrent)
-        try {
+        val connection = sessionConnection
+            ?: throw IOException("Edge TTS has no open connection.")
+        if (!sessionConfigSent) {
             sendText(connection, EdgeTtsProtocol.speechConfigMessage(edgeTimestamp()))
-            sendText(connection, EdgeTtsProtocol.ssmlMessage(requestId, voice, text, edgeTimestamp()))
-
-            val audio = ByteArrayOutputStream()
-            var turnEnded = false
-            while (!turnEnded) {
-                ensureActive(isCurrent)
-                val message = readMessage(connection, isCurrent)
-                when (message.opcode) {
-                    1 -> {
-                        val (headers, _) = EdgeTtsProtocol.parseTextMessage(message.payload)
-                        when (headers["path"]) {
-                            "turn.end" -> turnEnded = true
-                            "audio.metadata", "response", "turn.start" -> Unit
-                            null -> throw IOException("Edge TTS returned a text frame without a Path header.")
-                            else -> throw IOException("Edge TTS returned an unexpected message type.")
-                        }
-                    }
-                    2 -> {
-                        val binary = EdgeTtsProtocol.parseBinaryMessage(message.payload)
-                        if (binary.path != "audio") throw IOException("Edge TTS returned a non-audio binary frame.")
-                        if (binary.contentType == null) {
-                            if (binary.data.isNotEmpty()) throw IOException("Edge TTS returned untyped audio data.")
-                        } else {
-                            if (binary.contentType != "audio/mpeg")
-                                throw IOException("Edge TTS returned an unsupported audio format.")
-                            if (binary.data.isEmpty()) throw IOException("Edge TTS returned an empty audio frame.")
-                            if (audio.size() + binary.data.size > MAX_AUDIO_BYTES)
-                                throw IOException("Edge TTS response exceeded the bounded audio limit.")
-                            audio.write(binary.data)
-                        }
-                    }
-                    else -> throw IOException("Edge TTS returned an unexpected WebSocket message.")
-                }
-            }
-            ensureActive(isCurrent)
-            if (audio.size() == 0) throw IOException("Edge TTS completed without audio.")
-            return audio.toByteArray()
-        } finally {
-            closeConnection(connection)
+            sessionConfigSent = true
         }
+        val requestId = compactUuid()
+        sendText(connection, EdgeTtsProtocol.ssmlMessage(requestId, voice, text, edgeTimestamp(), prosody))
+
+        val audio = ByteArrayOutputStream()
+        var turnEnded = false
+        while (!turnEnded) {
+            ensureActive(isCurrent)
+            val message = readMessage(connection, isCurrent)
+            when (message.opcode) {
+                1 -> {
+                    val (headers, _) = EdgeTtsProtocol.parseTextMessage(message.payload)
+                    when (headers["path"]) {
+                        "turn.end" -> turnEnded = true
+                        "audio.metadata", "response", "turn.start" -> Unit
+                        null -> throw IOException("Edge TTS returned a text frame without a Path header.")
+                        else -> throw IOException("Edge TTS returned an unexpected message type.")
+                    }
+                }
+                2 -> {
+                    val binary = EdgeTtsProtocol.parseBinaryMessage(message.payload)
+                    if (binary.path != "audio") throw IOException("Edge TTS returned a non-audio binary frame.")
+                    if (binary.contentType == null) {
+                        if (binary.data.isNotEmpty()) throw IOException("Edge TTS returned untyped audio data.")
+                    } else {
+                        if (binary.contentType != "audio/mpeg")
+                            throw IOException("Edge TTS returned an unsupported audio format.")
+                        if (binary.data.isEmpty()) throw IOException("Edge TTS returned an empty audio frame.")
+                        if (audio.size() + binary.data.size > MAX_AUDIO_BYTES)
+                            throw IOException("Edge TTS response exceeded the bounded audio limit.")
+                        audio.write(binary.data)
+                    }
+                }
+                else -> throw IOException("Edge TTS returned an unexpected WebSocket message.")
+            }
+        }
+        ensureActive(isCurrent)
+        if (audio.size() == 0) throw IOException("Edge TTS completed without audio.")
+        return audio.toByteArray()
+    }
+
+    private fun closePooledSocketLocked() {
+        val connection = sessionConnection
+        sessionConnection = null
+        sessionConfigSent = false
+        if (connection != null) closeConnection(connection) else closeActiveSocket()
     }
 
     private fun openConnection(token: String, connectionId: String, isCurrent: () -> Boolean): Connection {

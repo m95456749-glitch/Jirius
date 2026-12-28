@@ -7,6 +7,7 @@
 
 import { platformFetch, singleAttemptFetch, withRetry } from "../tools/httpClient";
 import { transcribeNativeAudio } from "./nativeSpeech";
+import { markLatency } from "./latencyTrace";
 import { hasCloudAudioConsent } from "./cloudAudioConsent";
 import { requireUsableWhisperAudio } from "./whisperAudioQuality";
 import { bytesToBase64 } from "../tools/base64";
@@ -31,9 +32,8 @@ const WHISPER_MODEL = "whisper-large-v3";
 // Biases spelling/vocabulary toward assistant commands. Whisper can echo its prompt
 // on near-silence, so isNoiseTranscript() screens an exact echo.
 const WHISPER_PROMPT = "Hey Jarvis, a voice command for a phone assistant.";
-// Persian is explicitly selected in the multipart request. Do not bias free /
-// colloquial speech toward an invented assistant-command template on weak audio.
-const WHISPER_PROMPT_FA = "";
+// Persian vocabulary hint for improved spelling without constraining command wording.
+const WHISPER_PROMPT_FA = "سلام نکس، گفتگوی فارسی با املای دقیق.";
 
 /** The first recording container the WebView supports (Whisper accepts all). */
 function pickRecordMime(): string {
@@ -53,9 +53,9 @@ function pickRecordMime(): string {
 }
 
 const TICK_MS = 100;
-// Low-latency endpoint: seven 100 ms quiet ticks. Pauses >=700 ms now end
-// the utterance, even after a resumed phrase; no hidden two-second tail.
-const SILENT_TICKS = 10;
+// Conservative endpoint debounce: 4.5 seconds of quiet after speech. This avoids
+// clipping sentence-final words and normal pauses on Android/WebView microphones.
+const SILENT_TICKS = 45;
 const NO_SPEECH_TICKS = 80; // 8 s with nothing that stands out
 
 /** How a recording ended. */
@@ -77,20 +77,18 @@ export interface SpeechEnd {
  */
 export function speechEnd(levels: number[], noSpeechTicks = NO_SPEECH_TICKS): SpeechEnd | null {
   const live = levels.filter((v) => v > 0); // exact zeros: mic or analyser still opening
-  if (live.length < SILENT_TICKS) return null;
+  if (live.length < Math.min(10, noSpeechTicks)) return null;
   const room = [...live].sort((a, b) => a - b)[Math.floor(live.length / 10)];
-  const loud = Math.max(0.01, room * 2);
+  // A fixed 0.01 RMS floor drops quiet syllables on handset microphones. Keep
+  // detection relative to the measured room, with a lower safety floor instead.
+  const loud = Math.max(0.005, room * 2);
   let last = -1; // the last tick of the last run of 2+ loud ones (a lone one is a blip)
   let run = 0;
-  let quietest = Infinity;
   levels.forEach((level, i) => {
-    // Loud must also be a rise: the WebView's noise suppressor takes ~2 s to settle on a
-    // noisy room, and that only ever falls (measured in Chromium, 0.015 → 0.004).
-    run = level > loud && level > quietest * 1.5 ? run + 1 : 0;
-    if (run >= 2) {
-      last = i;
-    }
-    if (level > 0) quietest = Math.min(quietest, level);
+    // Two consecutive ticks above the adaptive room threshold qualify speech; avoid
+    // a rise-over-history gate that rejects a speaker who starts loudly at mic-open.
+    run = level > loud ? run + 1 : 0;
+    if (run >= 2) last = i;
   });
   if (last < 0) {
     return live.length >= noSpeechTicks
@@ -101,7 +99,10 @@ export function speechEnd(levels: number[], noSpeechTicks = NO_SPEECH_TICKS): Sp
   // for its second confirming tick (especially after a 600 ms breath).
   if (run > 0) return null;
   const silent = SILENT_TICKS;
-  return levels.length - 1 - last >= silent ? { heard: true, silenceMs: silent * TICK_MS } : null;
+  const minimumInputTicks = 60; // 6000 ms minimum captured duration
+  return levels.length - 1 - last >= silent && levels.length >= minimumInputTicks
+    ? { heard: true, silenceMs: silent * TICK_MS }
+    : null;
 }
 
 /** Records a single push-to-talk turn from the microphone. */
@@ -122,6 +123,7 @@ export class MicRecorder {
     options: {
       voiceProcessing?: boolean;
       onPreview?: (blob: Blob) => void;
+      onFirstVoice?: () => void;
       onInterrupted?: () => void;
       shouldContinue?: () => boolean;
     } = {},
@@ -137,6 +139,7 @@ export class MicRecorder {
         }
       : true;
     this.stream = await navigator.mediaDevices.getUserMedia({ audio });
+    markLatency("mic_open");
     try {
       // getUserMedia cannot be cancelled while its prompt is pending. Do not start
       // MediaRecorder if consent or the user's request changed while awaiting it.
@@ -214,14 +217,19 @@ export class MicRecorder {
         // Two consecutive speech-energy ticks gate previews: never upload idle audio.
         const tail = levels.slice(-2);
         const floor = [...levels].sort((a, b) => a - b)[Math.floor(levels.length / 10)] || 0;
-        if (tail.length === 2 && tail.every((v) => v > Math.max(0.01, floor * 2)))
+        if (!this.heardSpeech && tail.length === 2 && tail.every((v) => v > Math.max(0.005, floor * 2))) {
           this.heardSpeech = true;
+          markLatency("vad_first_voice");
+        }
         end = speechEnd(levels, noSpeechTicks);
         if (!end) return;
       }
       clearInterval(timer);
       void ctx.close().catch(() => {});
-      if (end) done(end);
+      if (end) {
+        markLatency("vad_endpoint");
+        done(end);
+      }
     }, TICK_MS);
   }
 
@@ -232,6 +240,7 @@ export class MicRecorder {
       const mr = this.recorder;
       if (!mr || mr.state === "inactive") {
         this.cleanup();
+        markLatency("stop_complete");
         resolve(null);
         return;
       }
@@ -242,6 +251,7 @@ export class MicRecorder {
         clearTimeout(timer);
         this.pendingStop = null;
         if (this.recorder === mr) this.cleanup();
+        markLatency("stop_complete");
         resolve(blob);
       };
       // Normally onstop arrives immediately with the final dataavailable chunk.
@@ -256,6 +266,8 @@ export class MicRecorder {
       try { mr.stop(); } catch { finish(null); }
     });
   }
+
+  release(): void { this.cancel(); }
 
   cancel(): void {
     this.pendingStop?.(null);
@@ -309,9 +321,9 @@ export async function transcribeWithGroq(
   const deadline = new Promise<never>((_, reject) => {
     timer = setTimeout(() => {
       // Reject the deadline first so transports reporting AbortError do not hide it.
-      reject(new GroqSttTransportError("مهلت ۴ ثانیه‌ای ارسال صوت به Groq تمام شد؛ اتصال فیلترشکن را بررسی کنید.", true));
+      reject(new GroqSttTransportError("مهلت ۱۵ ثانیه‌ای ارسال صوت به Groq تمام شد؛ اتصال فیلترشکن را بررسی کنید.", true));
       controller.abort();
-    }, 4_000);
+    }, 15_000);
   });
   const work = withCloudAudioAuthorization("groq", controller.signal, async (uploadSignal) => {
     if (settled || uploadSignal.aborted) throw new DOMException("Cancelled", "AbortError");
@@ -476,6 +488,24 @@ export function normalizePersianTranscript(text: string): string {
   return text.replace(/ي/g, "ی").replace(/ك/g, "ک").trim();
 }
 
+const FAST_EXIT_COMMANDS = new Set([
+  "خاموش شو", "بسته شو", "برو بخواب", "بخواب", "دیگه باهات کاری ندارم", "کاری ندارم",
+  "میکروفن رو خاموش کن", "میکروفون رو خاموش کن", "فعلا بای", "بای بای",
+  "خداحافظ", "خدافظ", "فعلا کافیه", "تمومه", "ساکت شو", "خروج",
+]);
+
+/** Exact whole-utterance local shutdown command; never forward these to the model. */
+export function isFastExitCommand(text: string): boolean {
+  const normalized = normalizePersianTranscript(text)
+    .replace(/[ً-ٰٟ]/g, "")
+    .replace(/‌/g, " ")
+    .replace(/[.!؟?،؛,:]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .replace(/^فعلاً/u, "فعلا");
+  return FAST_EXIT_COMMANDS.has(normalized);
+}
+
 /**
  * Whisper (and Chirp) reliably "hallucinate" a short stock phrase when handed near-
  * silence or unintelligible noise — most often "Thank you." / "Thanks for watching!" /
@@ -536,7 +566,7 @@ const HALLUCINATION_PHRASES = new Set([
 ]);
 
 // The Persian vocabulary nudge must be screened exactly like the English one.
-const PROMPT_ECHO_FA = /^(یک دستور به فارسی برای دستیار صوتی|دستور صوتی)[.؟!]?$/;
+const PROMPT_ECHO_FA = /^(یک دستور به فارسی برای دستیار صوتی|دستور صوتی|سلام نکس گفتگوی فارسی با املای دقیق)$/;
 
 // The wake word may already be stripped, so match the prompt's tail.
 const PROMPT_ECHO = /^(hey jarvis )?a voice command for a phone assistant$/;

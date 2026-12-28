@@ -18,8 +18,8 @@ with an explicit named `release` signing configuration. The historical `-debug`
 filename is retained deliberately: it is the existing permanent key, not a key
 created by the runner. Do not replace it with a freshly generated
 `nex-stable.keystore` just to change its name. Both signing configurations explicitly
-enable APK v1 and v2. The verifier fails if either scheme or the pinned certificate
-is missing from the delivered APK.
+enable APK v1, v2, and v3. The verifier fails if any required scheme or the pinned
+certificate is missing from the delivered APK.
 It ignores machine-local debug keys, old `keystore.properties`, and signing
 secrets, deliberately preventing per-runner or per-build-type identity changes.
 Do not regenerate, replace or delete this file. Back up the file and its pinned

@@ -13,10 +13,21 @@ internal class SpeechAudioSession(
     private val onInterrupted: () -> Unit,
 ) {
     private var active = false
+    private var retainedForConversation = false
     private var serial = 0L
 
-    /** Retain the same session for a replacement reply; return false if focus is denied. */
-    fun begin(): Boolean {
+    /** Hold one focus grant across every listen/think/speak turn in the capture session. */
+    fun beginConversation(): Boolean {
+        if (retainedForConversation) return true
+        if (!beginLease()) return false
+        retainedForConversation = true
+        return true
+    }
+
+    /** Per-reply ownership for non-conversational TTS. A conversation lease is reused. */
+    fun begin(): Boolean = if (active) true else beginLease()
+
+    private fun beginLease(): Boolean {
         if (active) return true
         val token = ++serial
         val interrupt = { if (active && serial == token) onInterrupted() }
@@ -27,12 +38,23 @@ internal class SpeechAudioSession(
             backend.registerNoisy(interrupt)
             true
         } catch (_: Exception) {
-            end()
+            endLease()
             false
         }
     }
 
+    /** TTS completion must not relinquish focus while the continuous conversation is live. */
     fun end() {
+        if (!retainedForConversation) endLease()
+    }
+
+    /** Called only when the owning microphone/conversation lease is explicitly closed. */
+    fun endConversation() {
+        retainedForConversation = false
+        endLease()
+    }
+
+    private fun endLease() {
         if (!active) return
         active = false
         serial++

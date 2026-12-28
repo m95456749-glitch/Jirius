@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
-import { endsOnJoiner, isNoiseTranscript, joinChain, normalizePersianTranscript, speechEnd, transcribe, transcribeWithGroq, transcribeWithVertex } from "./stt";
+import { endsOnJoiner, isFastExitCommand, isNoiseTranscript, joinChain, normalizePersianTranscript, speechEnd, transcribe, transcribeWithGroq, transcribeWithVertex } from "./stt";
 
 // In-memory stand-in for the encrypted Android bridge; no real providers are contacted.
 const secure = vi.hoisted(() => new Map<string, string>());
@@ -15,6 +15,11 @@ vi.mock("@tauri-apps/api/core", () => ({
 vi.mock("../tools/httpClient", async (original) => ({ ...(await original<typeof import("../tools/httpClient")>()), inTauri: () => true }));
 const { setCloudAudioProvider, setCloudAudioConsent, hasCloudAudioConsent } = await import("./cloudAudioConsent");
 beforeEach(() => {
+  const localValues = new Map<string, string>();
+  vi.stubGlobal("localStorage", {
+    getItem: (key: string) => localValues.get(key) ?? null,
+    setItem: (key: string, value: string) => { localValues.set(key, value); },
+  });
   secure.clear();
   secure.set("cloudAudioProvider", "groq");
   secure.set("cloudAudioConsentGroq", "audio-transcription-v1");
@@ -36,24 +41,25 @@ describe("speechEnd", () => {
   const endOf = (levels: number[], noSpeechTicks?: number) =>
     speechEnd(levels.slice(0, endsAt(levels, noSpeechTicks) + 1), noSpeechTicks);
 
-  it("ends at 1000 ms of silence, never at 900 ms", () => {
+  it("waits 4500 ms of silence before ending, never at 4400 ms", () => {
     const prefix = [...room(5), ...talk(20)];
-    expect(speechEnd([...prefix, ...room(9)])).toBeNull();
-    expect(speechEnd([...prefix, ...room(10)])).toEqual({ heard: true, silenceMs: 1000 });
-    expect(endsAt([...prefix, ...room(30)])).toBe(prefix.length - 1 + 10);
+    expect(speechEnd([...prefix, ...room(44)])).toBeNull();
+    expect(speechEnd([...prefix, ...room(45)])).toEqual({ heard: true, silenceMs: 4500 });
+    expect(endsAt([...prefix, ...room(60)])).toBe(prefix.length - 1 + 45);
   });
-  it("hears speech that starts immediately", () => {
-    const at = endsAt([...talk(20), ...room(30)]);
-    expect(at).toBeGreaterThanOrEqual(20 + 5);
-    expect(at).toBeLessThanOrEqual(20 + 10);
+  it("waits for both the 4500 ms silence debounce and 6000 ms minimum input", () => {
+    expect(endsAt([...talk(20), ...room(30)])).toBe(-1);
+    expect(endsAt([...talk(20), ...room(45)])).toBe(20 + 45 - 1);
   });
-  it("preserves a 600 ms breath and keeps a 1000 ms tail after resuming", () => {
+  it("preserves a 600 ms breath and waits for a 4500 ms tail after resuming", () => {
     const parts = [...room(5), ...talk(10), ...room(6), ...talk(10)];
-    expect(endsAt([...parts, ...room(30)])).toBe(parts.length - 1 + 10);
-    expect(endOf([...parts, ...room(30)])).toEqual({ heard: true, silenceMs: 1000 });
+    expect(endsAt([...parts, ...room(60)])).toBe(parts.length - 1 + 45);
+    expect(endOf([...parts, ...room(60)])).toEqual({ heard: true, silenceMs: 4500 });
   });
-  it("a longer mid-command pause ends the current utterance", () => {
-    expect(endsAt([...room(5), ...talk(10), ...room(12), ...talk(10)])).toBe(5 + 10 - 1 + 10);
+  it("does not finalize during a mid-command pause shorter than the debounce", () => {
+    const prefix = [...room(5), ...talk(10)];
+    expect(endsAt([...prefix, ...room(44), ...talk(10)])).toBe(-1);
+    expect(endsAt([...prefix, ...room(44), ...talk(10), ...room(45)])).toBeGreaterThanOrEqual(prefix.length + 44 + 10 + 44);
   });
   it("gives up after 8 s of nothing, ignoring a single blip", () => {
     const levels = [...room(30), 0.2, ...room(70)];
@@ -68,10 +74,20 @@ describe("speechEnd", () => {
     // Chromium, nothing said, noisy room (2026-11-28).
     const settling = [0, 0, 0.0145, 0.0153, 0.0113, 0.0103, 0.0086, 0.0076, 0.0068, 0.006, 0.0057,
       0.0054, 0.005, 0.0047, 0.0044, 0.0041, 0.0034, 0.0038, 0.0039, 0.0039];
-    expect(endsAt([...settling, ...Array<number>(80).fill(0.0037)])).toBeGreaterThanOrEqual(79);
+    expect(endsAt([...settling, ...Array<number>(80).fill(0.0037)])).toBeGreaterThanOrEqual(59);
   });
   it("never ends on an analyser that reads only zeros", () => {
     expect(endsAt(Array<number>(200).fill(0))).toBe(-1);
+  });
+});
+
+describe("isFastExitCommand", () => {
+  it.each(["خاموش شو", "بسته شو", "برو بخواب", "بخواب", "دیگه باهات کاری ندارم", "کاری ندارم", "میکروفن رو خاموش کن", "میکروفون رو خاموش کن", "فعلا بای", "فعلاً بای", "بای بای", "خداحافظ", "خدافظ", "فعلاً کافیه", "فعلا کافیه", "تمومه", "ساکت شو", "خروج"])("matches %s", (phrase) => {
+    expect(isFastExitCommand(phrase)).toBe(true);
+  });
+  it("matches punctuation but not incidental mentions", () => {
+    expect(isFastExitCommand("خداحافظ! ")).toBe(true);
+    expect(isFastExitCommand("لطفاً بگو خاموش شو یعنی چی")).toBe(false);
   });
 });
 
@@ -84,6 +100,7 @@ describe("isNoiseTranscript", () => {
     expect(isNoiseTranscript("متشکرم")).toBe(true);
     expect(isNoiseTranscript("مرسی.")).toBe(true);
     expect(isNoiseTranscript("یک دستور به فارسی برای دستیار صوتی")).toBe(true);
+    expect(isNoiseTranscript("سلام نکس، گفتگوی فارسی با املای دقیق.")).toBe(true);
     expect(isNoiseTranscript("چراغ را روشن کن")).toBe(false);
   });
 });
@@ -361,7 +378,7 @@ describe("bounded Groq audio upload", () => {
     expect(json).not.toHaveBeenCalled();
     expect(cancel).toHaveBeenCalled();
   });
-  it("aborts and settles by four seconds even if fetch ignores AbortSignal", async () => {
+  it("aborts and settles by fifteen seconds even if fetch ignores AbortSignal", async () => {
     vi.useFakeTimers();
     let signal: AbortSignal | undefined;
     let form: FormData | undefined;
@@ -371,8 +388,8 @@ describe("bounded Groq audio upload", () => {
     });
     vi.stubGlobal("fetch", request);
     const pending = transcribeWithGroq(new Blob(["voice"]), "key", "", "fa");
-    const outcome = expect(pending).rejects.toThrow("۴ ثانیه");
-    await vi.advanceTimersByTimeAsync(3999);
+    const outcome = expect(pending).rejects.toThrow("۱۵ ثانیه");
+    await vi.advanceTimersByTimeAsync(14_999);
     expect(request).toHaveBeenCalledTimes(1);
     expect(signal?.aborted).toBe(false);
     await vi.advanceTimersByTimeAsync(1);
@@ -384,8 +401,8 @@ describe("bounded Groq audio upload", () => {
   it("includes slow response-body decoding in the same deadline", async () => {
     vi.useFakeTimers();
     vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, json: () => new Promise(() => {}) })));
-    const outcome = expect(transcribeWithGroq(new Blob(["voice"]), "key", "", "fa")).rejects.toThrow("۴ ثانیه");
-    await vi.advanceTimersByTimeAsync(4000);
+    const outcome = expect(transcribeWithGroq(new Blob(["voice"]), "key", "", "fa")).rejects.toThrow("۱۵ ثانیه");
+    await vi.advanceTimersByTimeAsync(15_000);
     await outcome;
   });
   it("reports a network rejection once and drops the upload file reference", async () => {
@@ -497,7 +514,7 @@ describe("WebView recorder endpoint cleanup", () => {
   });
 });
 
-it("uploads colloquial Persian with fa, deterministic decoding and no command-template prompt", async () => {
+it("uploads Persian with fa, deterministic decoding and the Persian spelling prompt", async () => {
   const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) => new Response(JSON.stringify({ text: "چراغو روشن کن" })));
   vi.stubGlobal("fetch", fetchMock);
   expect(await transcribe(new Blob(["voice"]), { groqKey: "test-key", language: "fa" })).toBe("چراغو روشن کن");
@@ -505,7 +522,7 @@ it("uploads colloquial Persian with fa, deterministic decoding and no command-te
   expect(form.get("model")).toBe("whisper-large-v3");
   expect(form.get("language")).toBe("fa");
   expect(form.get("temperature")).toBe("0");
-  expect(form.has("prompt")).toBe(false);
+  expect(form.get("prompt")).toBe("سلام نکس، گفتگوی فارسی با املای دقیق.");
 });
 
 it("does not send an empty recording to Groq", async () => {

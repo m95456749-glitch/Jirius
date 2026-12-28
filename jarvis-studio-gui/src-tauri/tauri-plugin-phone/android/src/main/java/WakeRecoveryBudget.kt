@@ -26,3 +26,19 @@ internal class WakeReadProgress {
         return emptyReads < 3
     }
 }
+
+/** Detects a positive-length but digitally silent startup stream after a re-arm.
+ * A single non-zero sample within the probe window is enough to prove PCM activity. */
+internal class StartupAudioSignalGuard(private val probeWindowMs: Long = 750L) {
+    private var nonZeroSeen = false
+
+    fun shouldRecreate(elapsedMs: Long, samples: ShortArray, length: Int): Boolean {
+        for (i in 0 until length.coerceIn(0, samples.size)) {
+            if (samples[i].toInt() != 0) {
+                nonZeroSeen = true
+                break
+            }
+        }
+        return elapsedMs >= probeWindowMs && !nonZeroSeen
+    }
+}

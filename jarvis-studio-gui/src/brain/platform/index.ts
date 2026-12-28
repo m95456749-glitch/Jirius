@@ -53,6 +53,8 @@ export interface SpeechOptions {
   engine?: "android" | "gemini" | "edge";
   apiKey?: string;
   language?: "fa" | "en";
+  /** TEMPORARY field breadcrumb: called once when native playback is first observed. */
+  onFirstAudio?: (at: number) => void;
   /** Native Edge voice. Persian choices are configurable; English uses Emma Multilingual. */
   voice?: "fa-IR-DilaraNeural" | "fa-IR-FaridNeural" | "en-US-EmmaMultilingualNeural";
 }

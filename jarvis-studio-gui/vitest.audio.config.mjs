@@ -3,9 +3,14 @@ import { defineConfig } from 'vitest/config';
 // without a Rust/WASM or Android SDK installation. The default suite still builds core.
 export default defineConfig({ test: { include: [
   'src/hooks/brain/useVoice.test.jsx',
+  'src/hooks/brain/__tests__/useVoice.hang.test.jsx',
+  'src/hooks/brain/__tests__/useVoice.wakeE2E.test.js',
+  'src/brain/platform/__tests__/nativeSpeech.contract.test.ts',
   'src/brain/tools/handlers/voiceTask.test.ts',
   'src/brain/platform/webspeech.test.ts',
   'src/brain/platform/stt.test.ts',
+  'src/brain/platform/sttProviderSelector.test.ts',
+  'src/brain/platform/latencyTrace.test.ts',
   'src/brain/platform/nativeSpeech.test.ts',
   'src/brain/platform/whisperAudioQuality.test.ts',
   'src/brain/tools/freeInfo.test.ts',
@@ -18,8 +23,12 @@ export default defineConfig({ test: { include: [
   'src/brain/providers/textStream.test.ts',
   'src/brain/providers/brainAvailability.test.ts',
   'src/brain/tts/sentenceBuffer.test.ts',
+  'src/brain/identity/speakerRecognition.test.ts',
+  'src/brain/conversation/context.test.ts',
+  'src/brain/audio/session.test.ts',
   'src/brain/persianCommands.test.ts',
   'src/brain/formatting.test.ts',
+  'src/brain/requests/personaEngine.test.ts',
   'src/brain/requests/systemPrompt.test.ts',
   'src/brain/requests/turnContext.test.ts',
 ] } });

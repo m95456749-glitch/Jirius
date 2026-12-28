@@ -46,6 +46,11 @@ macro_rules! mobile_command {
 
 impl<R: Runtime> Phone<R> {
     mobile_command!(native_speech(payload: NativeSpeechRequest) -> serde_json::Value, "nativeSpeech");
+    mobile_command!(start_capture(payload: AudioCaptureRequest) -> serde_json::Value, "startCapture");
+    mobile_command!(poll_capture(payload: AudioCaptureRequest) -> serde_json::Value, "pollCapture");
+    mobile_command!(stop_capture(payload: AudioCaptureRequest) -> serde_json::Value, "stopCapture");
+    mobile_command!(cancel_capture(payload: AudioCaptureRequest) -> serde_json::Value, "cancelCapture");
+    mobile_command!(companion(payload: CompanionRequest) -> serde_json::Value, "companion");
     mobile_command!(app_update(payload: AppUpdateRequest) -> serde_json::Value, "appUpdate");
     mobile_command!(start_gesture_recognition(payload: GestureStartRequest) -> ActionResponse, "startGestureRecognition");
     mobile_command!(take_gesture_photo() -> ActionResponse, "takeGesturePhoto");

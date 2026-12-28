@@ -1063,7 +1063,7 @@ function AgentMessage({ m }) {
         <span className="agentmsg-says">{agentSays(m.kind)}</span>
         {who(to)}
       </div>
-      <div className="cv-bubble agentmsg-bubble">
+      <div className="cv-bubble agentmsg-bubble" dir="auto">
         {m.text}
         {m.items?.length > 0 && (
           <ul className="agentmsg-items">
@@ -1098,7 +1098,7 @@ const ChatMessage = memo(function ChatMessage({
           NEX
         </div>
       )}
-      <div className={`cv-bubble${m.streaming ? " cv-bubble--live" : ""}`}>
+      <div className={`cv-bubble${m.streaming ? " cv-bubble--live" : ""}${m.interim ? " cv-bubble--interim" : ""}`} dir="auto">
         {user ? (
           <>
             {m.image && <img className="cv-photo" src={m.image} alt={t("Attached photo")} />}
@@ -1240,6 +1240,8 @@ export function ChatOverlay({
   continuousVoice,
   onStartContinuousVoice,
   onStopContinuousVoice,
+  liveTranscript = "",
+  liveTranscriptInterim = false,
   conversationMode,
   onConversationMode,
   agentMode = false, // the agent row (brain/agents.ts) and the header's Agents switch
@@ -1609,6 +1611,14 @@ export function ChatOverlay({
             }
           />
         ))}
+        {liveTranscript.trim() && !messages.some((m) => m.role === "user" && m.text?.trim() === liveTranscript.trim()) && (
+          <div className="cv-msg cv-msg--user cv-msg--start" aria-live="polite">
+            <span className="sp-sr">{t("You:")}</span>
+            <div className={`cv-bubble${liveTranscriptInterim ? " cv-bubble--interim" : ""}`} dir="auto">
+              {liveTranscript}
+            </div>
+          </div>
+        )}
         {/* Until you've said something — the launch greeting alone used to hide these. */}
         {!messages.some((m) => m.role === "user") && (
           <div className="cv-empty">

@@ -89,15 +89,20 @@ object AssistInbox {
      * Android allows the start from the background while app control (the accessibility
      * service) is on; otherwise it's refused and nothing changes.
      */
-    fun surfaceForWake(context: Context) {
+    fun surfaceForWake(context: Context, autoCommand: String? = null, seq: Int = 0) {
         val interactive = (context.getSystemService(Context.POWER_SERVICE) as? android.os.PowerManager)?.isInteractive == true
-        if ((shown && interactive) || NativeOperator.isRunning()) return
+        if (autoCommand.isNullOrBlank() && ((shown && interactive) || NativeOperator.isRunning())) return
         val launch = context.packageManager.getLaunchIntentForPackage(context.packageName) ?: return
         markWake(SystemClock.elapsedRealtime())
+        if (!autoCommand.isNullOrBlank()) {
+            launch.putExtra("WAKE_AUTO_COMMAND", autoCommand)
+            launch.putExtra("WAKE_AUTO_COMMAND_SEQ", seq)
+        }
         try {
             context.startActivity(launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP))
         } catch (e: RuntimeException) {
             markWake(0L)
+            android.util.Log.w("NexWake", "Wake activity launch denied; native handoff remains pollable", e)
         }
     }
 

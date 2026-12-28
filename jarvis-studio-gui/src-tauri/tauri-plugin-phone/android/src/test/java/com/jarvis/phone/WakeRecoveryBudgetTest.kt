@@ -50,4 +50,18 @@ class WakeRecoveryBudgetTest {
         }
         assertFalse(progress.accept(-6))
     }
+
+    @Test fun rearmStartupDetectsPositiveLengthAllZeroPcmAfter750ms() {
+        val guard = StartupAudioSignalGuard()
+        val silent = ShortArray(1280)
+        assertFalse(guard.shouldRecreate(500L, silent, silent.size))
+        assertTrue(guard.shouldRecreate(750L, silent, silent.size))
+    }
+
+    @Test fun anyNonZeroStartupPcmProvesTheInputPathIsAlive() {
+        val guard = StartupAudioSignalGuard()
+        val speech = ShortArray(1280).also { it[17] = 1 }
+        assertFalse(guard.shouldRecreate(800L, speech, speech.size))
+        assertFalse(guard.shouldRecreate(2_000L, ShortArray(1280), 1280))
+    }
 }

@@ -1,38 +1,118 @@
 import { invoke } from "@tauri-apps/api/core";
-import { bytesToBase64 } from "../tools/base64";
+import { base64ToBytes, bytesToBase64 } from "../tools/base64";
 import { hasCloudAudioConsent, getCloudAudioProvider, withCloudAudioRequest } from "./cloudAudioConsent";
+import { loadSttSelection } from "./sttProviderSelector";
+import { markLatency } from "./latencyTrace";
 
-type State = { ok: boolean; done: boolean; text?: string; partial?: string; error?: string };
-const call = (action: string, id: string, language = "fa", audio = "") =>
-  invoke<State>("plugin:phone|native_speech", { action, id, language, audio });
+type State = { ok: boolean; done: boolean; listening?: boolean; text?: string; partial?: string; error?: string };
+const call = (action: string, id: string, language = "fa", audio = "", followUp = false) =>
+  invoke<State>("plugin:phone|native_speech", { action, id, language, audio, followUp });
 const cancelled = () => new DOMException("Cancelled", "AbortError");
 
+type CaptureState = { ok: boolean; id: string; done: boolean; listening?: boolean; speech?: boolean; audio?: string; error?: string };
+const captureCall = (action: string, id: string) => invoke<CaptureState>(`plugin:phone|${action}_capture`, { id });
+
+/** Independent AudioRecord capture. Its bytes go only to the explicitly selected STT provider. */
+export class NativeAudioMicRecorder {
+  private id = "";
+  private timer?: ReturnType<typeof setTimeout>;
+  private cancelled = false;
+  private completed = false;
+  private finalAudio?: string;
+  private finalError = "";
+  private onEnd?: (end: { heard: boolean; silenceMs: number }) => void;
+  private pollInFlight = false;
+  async start({ onReady }: { onReady?: () => void } = {}) {
+    this.cancelled = false; this.completed = false; this.finalAudio = undefined; this.finalError = "";
+    this.id = crypto.randomUUID();
+    const state = await captureCall("start", this.id);
+    if (!state.ok || state.error) throw new Error(state.error || "AudioRecord capture could not start.");
+    onReady?.();
+    this.schedulePoll();
+  }
+  private schedulePoll() {
+    if (this.cancelled || this.completed || this.pollInFlight) return;
+    this.timer = setTimeout(async () => {
+      this.pollInFlight = true;
+      try {
+        const state = await captureCall("poll", this.id);
+        if (!state.ok || state.error) throw new Error(state.error || "AudioRecord capture failed.");
+        if (state.done) {
+          this.completed = true;
+          this.finalError = state.error || "";
+          this.onEnd?.({ heard: state.speech === true, silenceMs: 2_000 });
+          return;
+        }
+      } catch (error: unknown) {
+        this.completed = true; this.finalError = String((error as Error)?.message || error);
+        this.onEnd?.({ heard: false, silenceMs: 0 });
+        return;
+      } finally { this.pollInFlight = false; }
+      this.schedulePoll();
+    }, 100);
+  }
+  onSpeechEnd(callback: (end: { heard: boolean; silenceMs: number }) => void) {
+    this.onEnd = callback;
+    if (this.completed) callback({ heard: !this.finalError, silenceMs: this.finalError ? 0 : 2_000 });
+  }
+  async stop(): Promise<Blob> {
+    if (this.cancelled) throw cancelled();
+    if (this.timer) clearTimeout(this.timer);
+    const state = await captureCall("stop", this.id);
+    this.completed = true; this.finalAudio = state.audio || ""; this.finalError = state.error || "";
+    if (!state.ok || this.finalError) throw new Error(this.finalError || "AudioRecord capture could not stop.");
+    if (!state.speech || !this.finalAudio) return Object.assign(new Blob([], { type: "audio/wav" }), { audioRecordCapture: true });
+    return Object.assign(new Blob([base64ToBytes(this.finalAudio)], { type: "audio/wav" }), { audioRecordCapture: true });
+  }
+  async cancel() {
+    this.cancelled = true;
+    if (this.timer) clearTimeout(this.timer);
+    if (this.id) await captureCall("cancel", this.id).catch(() => {});
+    this.onEnd = undefined;
+  }
+  async release() { await this.cancel(); }
+}
+
 export async function authorizeNativeSpeech() {
-  const provider = await getCloudAudioProvider();
-  if ((provider !== "android" && provider !== "groq" && provider !== "google") || !(await hasCloudAudioConsent("android")))
+  const [provider, selection, consent] = await Promise.all([
+    getCloudAudioProvider(), loadSttSelection(), hasCloudAudioConsent("android"),
+  ]);
+  const validExplicitDestination = provider === "android" || provider === "groq" || provider === "google";
+  if ((!validExplicitDestination && selection.provider !== "android") || !consent)
     throw new Error("اجازهٔ جداگانهٔ Android Native (Google) را در تنظیمات صدا فعال کنید؛ این موتور ممکن است صوت را آنلاین پردازش کند.");
 }
 
 /** Native callbacks are exposed as both an event and this request-scoped poll state.
  * Polling works even on WebViews where plugin events are not delivered reliably. */
 async function recognize(action: "start" | "audio", language: string, audio: string,
-  signal: AbortSignal, onPartial?: (text: string) => void, onStarted?: (id: string) => void): Promise<string> {
+  signal: AbortSignal, onPartial?: (text: string) => void, onStarted?: (id: string) => void, followUp = false,
+  onReady?: () => void): Promise<string> {
   await authorizeNativeSpeech();
+  markLatency("stt_req");
   if (signal.aborted) throw cancelled();
   const id = crypto.randomUUID();
   const abort = () => { void call("cancel", id).catch(() => {}); };
   signal.addEventListener("abort", abort, { once: true });
   try {
-    let state = await call(action, id, language, audio);
+    let state = await call(action, id, language, audio, followUp);
     if (!state.ok || state.error) throw new Error(state.error || "Android STT unavailable");
     onStarted?.(id);
+    let readyNotified = false;
+    const notifyReady = () => {
+      if (readyNotified || state.listening !== true) return;
+      readyNotified = true;
+      onReady?.();
+    };
+    notifyReady();
     const deadline = Date.now() + 37_000;
     while (true) {
       if (signal.aborted) throw cancelled();
       if (!state.ok) throw new Error(state.error || "Android STT unavailable");
       if (state.error) throw new Error(state.error);
+      notifyReady();
+      if (state.partial) markLatency("vad_first_voice");
       onPartial?.(state.partial || "");
-      if (state.done) return state.text || "";
+      if (state.done) { markLatency("stt_resp"); return state.text || ""; }
       if (Date.now() > deadline) throw new Error("مهلت تشخیص گفتار Android تمام شد.");
       await new Promise<void>((resolve, reject) => {
         const done = () => { clearTimeout(timer); signal.removeEventListener("abort", stop); resolve(); };
@@ -85,17 +165,25 @@ export class NativeMicRecorder {
   private heard = false;
   private onEnd?: (end: { heard: boolean; silenceMs: number }) => void;
   constructor(private language = "fa", private partial?: (text: string) => void) {}
-  async start() {
+  async start({ followUp = false, onReady }: { followUp?: boolean; onReady?: () => void } = {}) {
     this.abort = new AbortController(); this.final = false; this.heard = false; this.stopRequested = false;
     let readyResolve!: () => void;
     let readyReject!: (error: unknown) => void;
     const ready = new Promise<void>((resolve, reject) => { readyResolve = resolve; readyReject = reject; });
     // Do not consume a pending wake until the native start command is acknowledged.
+    markLatency("stt_req");
     this.result = withCloudAudioRequest(this.abort.signal, signal => recognize("start", this.language, "", signal,
-      text => this.partial?.(text), id => { this.id = id; readyResolve(); if (this.stopRequested) void call("stop", id).catch(() => {}); }));
+      text => this.partial?.(text), id => { this.id = id; readyResolve(); if (this.stopRequested) void call("stop", id).catch(() => {}); }, followUp, onReady));
     // Attach rejection handler immediately; stop() remains the owner of the error.
-    void this.result.then(text => { this.heard = !!text; this.final = true; this.onEnd?.({ heard: !!text, silenceMs: 1000 }); },
-      error => { readyReject(error); this.final = true; this.heard = true; this.onEnd?.({ heard: true, silenceMs: 0 }); });
+    void this.result.then(text => {
+      markLatency("stt_resp");
+      markLatency("vad_endpoint");
+      this.heard = !!text; this.final = true; this.onEnd?.({ heard: !!text, silenceMs: 1000 });
+    }, error => {
+      markLatency("stt_resp");
+      markLatency("vad_endpoint");
+      readyReject(error); this.final = true; this.heard = true; this.onEnd?.({ heard: true, silenceMs: 0 });
+    });
     await ready;
   }
   onSpeechEnd(callback: (end: { heard: boolean; silenceMs: number }) => void) {
@@ -111,4 +199,10 @@ export class NativeMicRecorder {
     catch (error) { return Object.assign(new Blob(["native"]), { nativeError: error }); }
   }
   cancel() { this.onEnd = undefined; this.abort?.abort(); }
+  async release() {
+    const id = this.id;
+    this.cancel();
+    await this.result?.catch(() => {});
+    if (id) await call("cancel", id).catch(() => {});
+  }
 }

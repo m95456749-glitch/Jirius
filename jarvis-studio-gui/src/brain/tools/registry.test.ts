@@ -260,6 +260,43 @@ describe("tool groups", () => {
     expect(names(turnPalette(full, new Set(Object.keys(TOOL_GROUPS))))).not.toContain(LOAD_TOOLS);
   });
 
+  it("matches Persian cues on word boundaries, not inside longer words", () => {
+    // The words a Persian request is preloaded by — and, just as important, the chat that
+    // must NOT preload: a substring cue (`نامه` inside `برنامه`, `بازی` in small talk)
+    // loaded the create group and killed the tool-free live stream for ordinary talk.
+    for (const said of [
+      "یه برنامه بنویس",
+      "یه نامه رسمی بنویس",
+      "نامه بنویس",
+      "بازی بساز",
+      "ماشین حساب بساز",
+      "یه سایت طراحی کن",
+      "یه کد پایتون بنویس",
+      "یادداشت بردار",
+    ])
+      expect(names(turnPalette(full, groupsFor(said))), said).toContain("make_artifact");
+
+    for (const said of [
+      "برنامه تلگرام رو باز کن",
+      "یه برنامه‌ی خوب می‌خوام",
+      "یه بازی فوتبال دیدی؟",
+      "امروز حالم خوب نیست",
+      "هوا چطوره",
+      "سلام رفیق حالت چطوره",
+    ]) {
+      const groups = groupsFor(said);
+      expect(groups.has("create"), said).toBe(false);
+      expect(groups.size, said).toBe(0);
+    }
+
+    // Visual requests still preload media even when the noun and the verb are apart.
+    expect(groupsFor("عکس یه گربه بکش").has("media")).toBe(true);
+    expect(groupsFor("یه لوگو برام طراحی کن").has("media")).toBe(true);
+    // An actual agenda request still preloads planner; the noun 'برنامه' alone does not.
+    for (const said of ["برنامه ریزی هفته رو نشون بده", "برنامه‌م رو نشون بده"])
+      expect(names(turnPalette(full, groupsFor(said))), said).toContain("manage_schedule");
+  });
+
   it("offers the editor only through load_tools, never from the request's words", () => {
     expect(groupsFor("edit my document, change the second line of the essay")).not.toContain(
       "editor",

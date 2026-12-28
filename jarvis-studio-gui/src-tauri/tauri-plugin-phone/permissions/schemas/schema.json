@@ -714,6 +714,18 @@
           "const": "deny-notification-action",
           "markdownDescription": "Denies the notification_action command without any pre-configured scope."
         },
+    {
+     "description": "Enables the companion command without any pre-configured scope.",
+     "type": "string",
+     "const": "allow-companion",
+     "markdownDescription": "Enables the companion command without any pre-configured scope."
+    },
+    {
+     "description": "Denies the companion command without any pre-configured scope.",
+     "type": "string",
+     "const": "deny-companion",
+     "markdownDescription": "Denies the companion command without any pre-configured scope."
+    },
         {
           "description": "Enables the observe command without any pre-configured scope.",
           "type": "string",
