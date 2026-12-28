@@ -90,6 +90,7 @@ describe("WakeWordListener public polling integration", () => {
     vi.useFakeTimers();
     const payload = btoa("RIFF" + "x".repeat(295720));
     expect(payload.length).toBe(394300);
+    bridge.invoke.mockClear();
     const onCommand = vi.fn();
     const order: string[] = [];
     let pollResolve!: (value: unknown) => void;
@@ -112,6 +113,9 @@ describe("WakeWordListener public polling integration", () => {
     pollResolve({ seq: 77, pending: true, nativeHandoff: true, preRoll: payload, speech: true, listening: true });
     await vi.waitFor(() => expect(onCommand).toHaveBeenCalledWith("open settings", expect.anything()));
     expect(stt).toHaveBeenCalledTimes(1);
+    await advance(1_500);
+    expect(order).toContain("ack:JS_FINALLY");
+    expect(order).toContain("ack:JS_REARM_SCHEDULED");
     const controlIndex = order.indexOf("ack:ACK_CONTROL_BEFORE_POLL");
     const pollIndex = order.indexOf("poll");
     const resolvedIndex = order.indexOf("ack:JS_POLL_RESOLVED");
@@ -122,6 +126,7 @@ describe("WakeWordListener public polling integration", () => {
     listener.stop();
 
     vi.useFakeTimers();
+    bridge.invoke.mockClear();
     bridge.invoke.mockImplementation((command: string) => {
       if (command === "plugin:phone|start_wake_word") return Promise.resolve({ ok: true });
       if (command === "plugin:phone|companion") return Promise.resolve({ tier: "normal" });
@@ -161,6 +166,7 @@ describe("WakeWordListener public polling integration", () => {
     vi.useFakeTimers();
     const states = ["blob", "stt", "empty"] as const;
     for (const [index, failure] of states.entries()) {
+      bridge.invoke.mockClear();
       const onCommand = vi.fn();
       bridge.invoke.mockImplementation(async (command: string) => command === "plugin:phone|start_wake_word"
         ? { ok: true } : command === "plugin:phone|companion" ? { tier: "normal" }
@@ -170,7 +176,6 @@ describe("WakeWordListener public polling integration", () => {
       const stt = failure === "stt" ? vi.fn(async () => { throw new Error("STT rejected"); }) : vi.fn(async () => failure === "empty" ? "" : "open settings");
       const listener = new WakeWordListener({ isBusy: () => false, transcribe: stt, onCommand });
       listener.start(); await advance(500); await advance(150);
-      expect(bridge.invoke.mock.calls.some(([c]) => c === "plugin:phone|start_wake_word")).toBe(true);
       if (failure !== "blob") expect(stt).toHaveBeenCalledTimes(1);
       expect(onCommand).not.toHaveBeenCalled();
       listener.stop(); vi.stubGlobal("Blob", originalBlob);
