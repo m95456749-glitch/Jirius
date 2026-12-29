@@ -28,12 +28,24 @@ test('native repeated polls only log; Toast happens on trace entry or clip-state
   assert.match(clip, /if \(pluginPollTrace\.get\(\) != seq \|\| prior != attached\)/);
 });
 
-test('JS logs trace id and elapsed timeout, cleanup and rearm without transcript/audio payloads', () => {
-  for (const token of ['JS_POLL', 'CLIP_WAIT_START', 'CLIP_TIMEOUT', 'waitedMs=', 'STT_START', 'STT_RESULT', 'COMMAND', 'CLEANUP', 'REARM_SCHEDULED', 'REARM_EXECUTED']) {
+test('JS logs trace id and elapsed timeout, finalizes native turns without competing rearm diagnostics or transcript/audio payloads', () => {
+  for (const token of ['JS_POLL', 'CLIP_WAIT_START', 'CLIP_TIMEOUT', 'waitedMs=', 'STT_START', 'STT_RESULT', 'COMMAND', 'CLEANUP']) {
     assert.ok(js.includes(token), token);
   }
   assert.match(js, /CLIP_TIMEOUT.*waitedMs=.*timeoutMs=/s);
+  const onWakeStart = js.indexOf('private async onWake(');
+  const onWake = js.slice(onWakeStart, js.indexOf('private transcribeBlob(', onWakeStart));
+  assert.match(onWake, /action: "turn_complete", seq: diagnosticTraceId/);
+  assert.doesNotMatch(onWake, /REARM_SCHEDULED|REARM_EXECUTED/);
   assert.match(js, /emitWakeDiagnosticToast\(text:[\s\S]*?catch/);
+  const trace = js.match(/private trace\([\s\S]*?\n  \}/)?.[0] ?? '';
+  assert.doesNotMatch(trace, /transcript|base64|audio/i);
+  assert.doesNotMatch(js.match(/private nativeAck\([\s\S]*?\n  \}/)?.[0] ?? '', /transcript|base64|audio/i);
+});
+
+test('native service remains the owner and source of scheduled/executed rearm diagnostics', () => {
+  assert.match(service, /debugWakeTrace\("REARM_SCHEDULED"/);
+  assert.match(service, /debugWakeTrace\("REARM_EXECUTED"/);
 });
 
 test('single control ACK is fire-and-forget immediately before production poll; resolved ACK remains after await', () => {
