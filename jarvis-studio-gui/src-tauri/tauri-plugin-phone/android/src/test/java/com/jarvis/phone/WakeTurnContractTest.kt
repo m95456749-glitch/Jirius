@@ -19,9 +19,10 @@ class WakeTurnContractTest {
         WakeWordService::class.java.getDeclaredField(name).apply { isAccessible = true }
 
     private fun activeServiceFor(seq: Int) {
-        val unsafeField = sun.misc.Unsafe::class.java.getDeclaredField("theUnsafe").apply { isAccessible = true }
-        val unsafe = unsafeField.get(null) as sun.misc.Unsafe
-        val service = unsafe.allocateInstance(WakeWordService::class.java)
+        val unsafeClass = Class.forName("sun.misc.Unsafe")
+        val unsafeField = unsafeClass.getDeclaredField("theUnsafe").apply { isAccessible = true }
+        val service = unsafeClass.getMethod("allocateInstance", Class::class.java)
+            .invoke(unsafeField.get(null), WakeWordService::class.java) as WakeWordService
         serviceField("activeWakeTurnSeq").setInt(service, seq)
         serviceField("wakeTurnState").set(service, WakeTurnState().apply { begin(seq) })
         val companion = WakeWordService::class.java.getField("Companion").get(null)
@@ -48,7 +49,7 @@ class WakeTurnContractTest {
         val seq = 930_041
         activeServiceFor(seq)
         val companion = WakeWordService::class.java.getField("Companion").get(null)
-        val clip = WakeWordService.PreRoll(seq, "UklGRg==", true)
+        val clip = WakeWordService.Companion.PreRoll(seq, "UklGRg==", true)
         companionField("lastPreRoll").set(companion, clip)
         try {
             val lostResponse = WakeWordService.takePreRoll(seq)
