@@ -358,19 +358,19 @@ export default function App() {
     const onWakeDiagnostic = (event) => {
       try {
         const text = event?.detail?.text;
-        if (typeof text === "string") notify(text.slice(0, 180));
+        if (typeof text === "string" && !/^\[WAKE (?:PROBE|ACK)\]/i.test(text)) notify(text.slice(0, 180));
       } catch {
         // Diagnostic HUD failures must never affect app/audio processing.
       }
     };
     try {
-      window.addEventListener("nex:wake-diagnostic-toast", onWakeDiagnostic);
+      window.addEventListener("nex:voice-pipeline-toast", onWakeDiagnostic);
     } catch {
       // The HUD event target is optional in non-browser test environments.
     }
     return () => {
       try {
-        window.removeEventListener("nex:wake-diagnostic-toast", onWakeDiagnostic);
+        window.removeEventListener("nex:voice-pipeline-toast", onWakeDiagnostic);
       } catch {
         // Cleanup is best-effort; wake processing is independent of this listener.
       }

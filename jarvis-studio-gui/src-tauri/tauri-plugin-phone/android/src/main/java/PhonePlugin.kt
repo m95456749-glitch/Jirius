@@ -664,6 +664,24 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
         super.load(webView)
         nativeSpeechWebView = webView
         currentActivity = activity
+        WakeWordService.diagnosticEventSink = { stage, seq, status, reason, monotonicMs, durationMs, bytes, encodedLength ->
+            try {
+                android.os.Handler(android.os.Looper.getMainLooper()).post {
+                    PassiveDiagnosticBoundary.emitIfListening(
+                        { hasListener("voice-pipeline-diagnostic") },
+                        {
+                            val payload = JSObject().apply {
+                                put("source", "NATIVE"); put("stage", stage); put("turnId", seq.toString())
+                                put("status", status); put("reasonCode", reason); put("monotonicMs", monotonicMs.toDouble())
+                                if (durationMs >= 0) put("durationMs", durationMs.toDouble())
+                                if (bytes >= 0) put("bytes", bytes); if (encodedLength >= 0) put("encodedLength", encodedLength)
+                            }
+                            trigger("voice-pipeline-diagnostic", payload)
+                        },
+                    )
+                }
+            } catch (_: Throwable) { /* queue failure cannot affect voice operations */ }
+        }
         currentPlugin = this
         AppUpdates.initialize(activity)
         AppUpdates.listener = { trigger("app-update", JSObject()) }
@@ -1821,17 +1839,9 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
      *  detection counter; `listening` lets JS restart the engine if it ever dies. */
     @Command
     fun wakeDebugTrace(invoke: Invoke) {
-        try {
-            val args = invoke.parseArgs(WakeDebugTraceArgs::class.java)
-            val trace = args.trace.take(24).filter { it.isLetterOrDigit() || it == '-' || it == '_' }
-            val stage = args.stage.take(32).filter { it.isLetterOrDigit() || it == '_' }
-            val detail = args.detail.take(64).replace(Regex("[^A-Za-z0-9_=.,:+/-]"), "_")
-            val message = "[WAKE ACK] trace=$trace $stage${if (detail.isBlank()) "" else " | $detail"}"
-            android.os.Handler(android.os.Looper.getMainLooper()).post {
-                try { android.widget.Toast.makeText(activity.applicationContext, message, android.widget.Toast.LENGTH_SHORT).show() }
-                catch (_: Throwable) { }
-            }
-        } catch (_: Throwable) { }
+        // Legacy best-effort trace compatibility only; the single user-facing
+        // diagnostic channel is the sanitized voice-pipeline event stream.
+        try { invoke.parseArgs(WakeDebugTraceArgs::class.java) } catch (_: Throwable) { }
         invoke.resolve(result(true, "diagnostic accepted"))
     }
 
@@ -1840,11 +1850,24 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
         val control = invoke.parseArgs(WakeTurnControlArgs::class.java)
         when (control.action) {
             "clip_received" -> {
-                invoke.resolve(result(WakeWordService.acknowledgeClip(control.seq), "clip receipt accepted"))
+                val accepted = WakeWordService.acknowledgeClip(control.seq)
+                WakeWordService.emitDiagnostic(
+                    if (accepted) "CLIP_RECEIPT_ACK_OK" else "CLIP_RECEIPT_ACK_ERROR",
+                    control.seq,
+                    if (accepted) "success" else "error",
+                    if (accepted) "none" else "receipt_rejected",
+                )
+                invoke.resolve(result(accepted, "clip receipt accepted"))
                 return
             }
             "turn_complete" -> {
                 val won = WakeWordService.completeWakeTurn(control.seq, control.outcome, control.deferRearm)
+                WakeWordService.emitDiagnostic(
+                    if (won) "TURN_COMPLETE_ACK_OK" else "TURN_COMPLETE_ACK_ERROR",
+                    control.seq,
+                    if (won) "success" else "error",
+                    if (won) "none" else "turn_ack_rejected",
+                )
                 invoke.resolve(result(won, if (won) "wake turn completed" else "stale or duplicate wake turn completion"))
                 return
             }

@@ -5,6 +5,7 @@ vi.mock("@tauri-apps/api/core", () => ({ invoke: bridge.invoke, addPluginListene
 vi.mock("../../tools/httpClient", () => ({ inTauri: () => true }));
 vi.mock("../stt", () => ({ transcribe: vi.fn(), isNoiseTranscript: () => false }));
 import { WakeWordListener } from "../wakeword";
+import { getVoiceDiagnostics, resetVoiceDiagnosticsForTests, subscribeVoiceDiagnostics, summarizeLatestTurn } from "../voiceDiagnostics";
 
 const poll = "plugin:phone|poll_wake_word";
 const start = "plugin:phone|start_wake_word";
@@ -42,6 +43,40 @@ afterEach(() => {
 });
 
 describe("live wake turn contract (production WakeWordListener + bridge boundary)", () => {
+  it("keeps production invokes and turn outcomes identical with throwing/rejecting diagnostics", async () => {
+    vi.useFakeTimers();
+    const run = async (mode: "off" | "sync-subscriber" | "rejected-subscriber" | "toast-throw" | "no-native-listener") => {
+      resetVoiceDiagnosticsForTests();
+      bridge.invoke.mockReset();
+      bridge.add.mockReset();
+      bridge.add.mockImplementation(async () => ({ unregister: async () => {} }));
+      if (mode === "no-native-listener") bridge.add.mockRejectedValue(new Error("no event listener"));
+      bridge.invoke.mockImplementation(async (command: string, args?: any) => {
+        if (command === start) return { ok: true };
+        if (command === companion) return { tier: "normal" };
+        if (command === poll && args?.action) return { ok: true };
+        if (command === poll) return { seq: 410, pending: true, nativeHandoff: true, preRoll: wav, speech: true };
+        return { ok: true };
+      });
+      const stop = mode === "sync-subscriber" ? subscribeVoiceDiagnostics(() => { throw new Error("viewer throw"); })
+        : mode === "rejected-subscriber" ? subscribeVoiceDiagnostics(() => Promise.reject(new Error("viewer rejection")) as any) : () => {};
+      if (mode === "toast-throw") vi.stubGlobal("window", { dispatchEvent: () => { throw new Error("toast failure"); } });
+      const transcribe = vi.fn(async () => "Hey Nex open settings");
+      const onCommand = vi.fn(async () => true);
+      const listener = new WakeWordListener({ isBusy: () => false, transcribe, onCommand } as any);
+      listener.start();
+      await tick(700);
+      const result = { calls: bridge.invoke.mock.calls.map(([name, args]) => [name, args]), stt: transcribe.mock.calls.length, delivery: onCommand.mock.calls.length };
+      listener.stop(); stop();
+      await Promise.resolve(); await Promise.resolve();
+      return result;
+    };
+    const baseline = await run("off");
+    for (const mode of ["sync-subscriber", "rejected-subscriber", "toast-throw", "no-native-listener"] as const) {
+      expect(await run(mode)).toEqual(baseline);
+    }
+  });
+
   it("keeps ordinary polling action-free and accepts the legacy wake-state response", async () => {
     vi.useFakeTimers();
     const listener = launch();
@@ -165,5 +200,35 @@ describe("live wake turn contract (production WakeWordListener + bridge boundary
     await tick(0);
     expect(onCommand).not.toHaveBeenCalled();
     expect(calls(start)).toHaveLength(1);
+  });
+
+  it("records only observed milestones for a successful production listener turn", async () => {
+    vi.useFakeTimers(); resetVoiceDiagnosticsForTests();
+    const listener = launch();
+    await tick(600);
+    const stages = getVoiceDiagnostics().map((event) => event.stage);
+    expect(stages).toEqual(expect.arrayContaining([
+      "CLIP_POLL_ATTACHED", "CLIP_BLOB_OK", "CLIP_RECEIPT_ACK_OK", "STT_START",
+      "STT_SUCCESS", "COMMAND_DISPATCH_START", "COMMAND_DISPATCH_SUCCESS", "TURN_COMPLETE_SENT",
+    ]));
+    expect(summarizeLatestTurn().lastSuccessfulStage).toBe("TURN_COMPLETE_ACK_OK");
+    listener.stop();
+  });
+
+  it.each([
+    ["Blob", () => ({ failBlob: true }), "CLIP_BLOB_ERROR"],
+    ["STT", () => ({ transcribe: async () => { throw new Error("injected STT failure"); } }), "STT_ERROR"],
+    ["delivery", () => ({ onCommand: async () => { throw new Error("injected delivery failure"); } }), "COMMAND_DISPATCH_ERROR"],
+  ])("summarizes %s failure at its first observed failure", async (_label, options, expectedStage) => {
+    vi.useFakeTimers(); resetVoiceDiagnosticsForTests();
+    const configured = (options as () => Record<string, unknown>)();
+    const oldBlob = globalThis.Blob;
+    if (configured.failBlob) vi.stubGlobal("Blob", class { constructor() { throw new Error("injected Blob failure"); } });
+    const listener = launch(configured);
+    await tick(700);
+    expect(summarizeLatestTurn().firstFailed?.stage).toBe(expectedStage);
+    expect(summarizeLatestTurn().firstFailed?.reasonCode).not.toMatch(/injected|secret|private/i);
+    listener.stop();
+    vi.stubGlobal("Blob", oldBlob);
   });
 });

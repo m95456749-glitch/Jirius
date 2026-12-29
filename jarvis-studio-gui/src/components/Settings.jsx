@@ -10,6 +10,7 @@ import {
 import { modelClassFor } from "../brain/modelPolicy";
 import * as quota from "../brain/quota";
 import { normalizeWakeSensitivity } from "../brain/platform/wakeword";
+import { clearVoiceDiagnostics, formatSanitizedVoiceLog, getVoiceDiagnostics, subscribeVoiceDiagnostics, summarizeLatestTurn } from "../brain/platform/voiceDiagnostics";
 import {
   loadSkills,
   parseSkillFile,
@@ -1876,6 +1877,7 @@ export default function Settings({
           />
         </Group>
       )}
+      <VoiceDiagnosticsPanel />
       {IS_MOBILE && sysInfo.ecosystem_beta === true && (
         <EcosystemHealth
           sysInfo={sysInfo}
@@ -1931,7 +1933,25 @@ export default function Settings({
     </>
   );
 
-  /* ── Index: every page with its live readout ── */
+  function VoiceDiagnosticsPanel() {
+  const [events, setEvents] = useState(() => getVoiceDiagnostics());
+  useEffect(() => subscribeVoiceDiagnostics(setEvents), []);
+  const summary = summarizeLatestTurn(events);
+  const sinceFailure = summary.firstFailed ? Math.max(0, performance.now() - summary.firstFailed.monotonicMs) : null;
+  return (
+    <Group title="Voice diagnostics">
+      <p className="sp-desc">In-memory, sanitized timeline. Process restart clears this information.</p>
+      <p className="sp-desc">LAST_SUCCESSFUL_STAGE: {summary.lastSuccessfulStage ?? "none"}<br />FIRST_FAILED_STAGE: {summary.firstFailed ? `${summary.firstFailed.stage} (${summary.firstFailed.reasonCode})` : "no failure recorded"}{sinceFailure !== null ? ` · ${Math.round(sinceFailure)} ms ago` : ""}</p>
+      <div className="sp-desc" style={{ maxHeight: 220, overflow: "auto", whiteSpace: "pre-wrap", fontFamily: "monospace" }}>
+        {summary.timeline.map((event) => `${event.monotonicMs.toFixed(1)} ${event.turnId ?? "-"} ${event.source} ${event.stage} ${event.status} ${event.reasonCode}`).join("\n") || "No events recorded."}
+      </div>
+      <button type="button" className="sp-btn" onClick={() => { try { void navigator.clipboard.writeText(formatSanitizedVoiceLog(events)).catch(() => {}); } catch { /* optional clipboard */ } }}>Copy sanitized log</button>
+      <button type="button" className="sp-btn" onClick={clearVoiceDiagnostics}>Clear</button>
+    </Group>
+  );
+}
+
+/* ── Index: every page with its live readout ── */
 
   const keyFlags = IS_MOBILE
     ? [
