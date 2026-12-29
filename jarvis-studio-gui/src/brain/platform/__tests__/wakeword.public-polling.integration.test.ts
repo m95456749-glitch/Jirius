@@ -18,9 +18,10 @@ describe("WakeWordListener public polling integration", () => {
     const toast = vi.fn(); hud.addEventListener("nex:wake-diagnostic-toast", toast);
     const onCommand = vi.fn();
     let pollCount = 0;
-    bridge.invoke.mockImplementation(async (command: string) => {
+    bridge.invoke.mockImplementation(async (command: string, args?: { action?: string; seq?: number }) => {
       if (command === "plugin:phone|start_wake_word") return { ok: true };
       if (command === "plugin:phone|companion") return { tier: "normal" };
+      if (command === "plugin:phone|poll_wake_word" && args?.action) return { ok: args.seq === 9, summary: "sequence-scoped test ACK" };
       pollCount++;
       return pollCount < 3
         ? { seq: 9, pending: true, nativeHandoff: true, listening: true }
@@ -39,8 +40,9 @@ describe("WakeWordListener public polling integration", () => {
   it("keeps polling and dispatches a clip ready before first poll; one-shot native delivery is consumed once", async () => {
     vi.useFakeTimers();
     const onCommand = vi.fn();
-    bridge.invoke.mockImplementation(async (command: string) => command === "plugin:phone|start_wake_word"
+    bridge.invoke.mockImplementation(async (command: string, args?: { action?: string; seq?: number }) => command === "plugin:phone|start_wake_word"
       ? { ok: true } : command === "plugin:phone|companion" ? { tier: "normal" }
+      : args?.action ? { ok: args.seq === 4, summary: "sequence-scoped test ACK" }
       : { seq: 4, pending: true, nativeHandoff: true, preRoll: wav, speech: true });
     const listener = new WakeWordListener({ isBusy: () => false, transcribe: async () => "open settings", onCommand });
     listener.start(); await advance(500); await advance(350);
@@ -52,8 +54,9 @@ describe("WakeWordListener public polling integration", () => {
     vi.useFakeTimers(); vi.stubGlobal("window", hud);
     const toast = vi.fn(); hud.addEventListener("nex:wake-diagnostic-toast", toast);
     const stt = vi.fn(async () => "text"), onCommand = vi.fn();
-    bridge.invoke.mockImplementation(async (command: string) => command === "plugin:phone|start_wake_word"
+    bridge.invoke.mockImplementation(async (command: string, args?: { action?: string; seq?: number }) => command === "plugin:phone|start_wake_word"
       ? { ok: true } : command === "plugin:phone|companion" ? { tier: "normal" }
+      : args?.action ? { ok: args.seq === 12, summary: "sequence-scoped test ACK" }
       : { seq: 12, pending: true, nativeHandoff: true, listening: true });
     const listener = new WakeWordListener({ isBusy: () => false, transcribe: stt, onCommand });
     const startedAt = Date.now();
@@ -72,29 +75,32 @@ describe("WakeWordListener public polling integration", () => {
     vi.stubGlobal("window", { dispatchEvent: () => { throw new Error("HUD unavailable"); } });
     const info = vi.spyOn(console, "info").mockImplementation(() => {});
     const onCommand = vi.fn();
-    bridge.invoke.mockImplementation(async (command: string) => command === "plugin:phone|start_wake_word"
+    bridge.invoke.mockImplementation(async (command: string, args?: { action?: string; seq?: number }) => command === "plugin:phone|start_wake_word"
       ? { ok: true } : command === "plugin:phone|companion" ? { tier: "normal" }
+      : args?.action ? { ok: args.seq === 31, summary: "sequence-scoped test ACK" }
       : { seq: 31, pending: true, nativeHandoff: true, preRoll: wav, speech: true });
     const listener = new WakeWordListener({ isBusy: () => false, transcribe: async () => "open settings", onCommand });
     listener.start(); await advance(500);
     await vi.waitFor(() => expect(onCommand).toHaveBeenCalledTimes(1));
     await advance(1_500);
     const traceLogs = info.mock.calls.map(([line]) => String(line)).filter((line) => line.includes("trace=31"));
-    for (const stage of ["JS_POLL", "CLIP_ATTACHED", "STT_START", "STT_RESULT", "COMMAND", "CLEANUP", "REARM_SCHEDULED", "REARM_EXECUTED"])
+    for (const stage of ["JS_POLL", "CLIP_ATTACHED", "STT_START", "STT_RESULT", "COMMAND", "CLEANUP"])
       expect(traceLogs.some((line) => line.includes(`stage=${stage}`)), stage).toBe(true);
+    expect(bridge.invoke.mock.calls.some(([command, args]) => command === "plugin:phone|poll_wake_word" && args?.action === "turn_complete" && args?.seq === 31)).toBe(true);
     expect(onCommand).toHaveBeenCalledTimes(1);
     listener.stop();
   });
 
   it("continues production poll processing with a device-scale clip when debug ACK rejects or stays pending", async () => {
     vi.useFakeTimers();
-    const payload = btoa("RIFF" + "x".repeat(295720));
+    const payload = btoa("RIFFxxxxWAVE" + "x".repeat(295712));
     expect(payload.length).toBe(394300);
     bridge.invoke.mockClear();
     const onCommand = vi.fn();
     const order: string[] = [];
     let pollResolve!: (value: unknown) => void;
-    bridge.invoke.mockImplementation((command: string, args?: { stage?: string }) => {
+    bridge.invoke.mockImplementation((command: string, args?: { stage?: string; action?: string; seq?: number }) => {
+      if (command === "plugin:phone|poll_wake_word" && args?.action) { order.push(`control:${args.action}`); return Promise.resolve({ ok: args.seq === 77, summary: "sequence-scoped test ACK" }); }
       if (command === "plugin:phone|wake_debug_trace") order.push(`ack:${args?.stage}`);
       if (command === "plugin:phone|poll_wake_word") order.push("poll");
       if (command === "plugin:phone|start_wake_word") return Promise.resolve({ ok: true });
@@ -115,7 +121,8 @@ describe("WakeWordListener public polling integration", () => {
     expect(stt).toHaveBeenCalledTimes(1);
     await advance(1_500);
     expect(order).toContain("ack:JS_FINALLY");
-    expect(order).toContain("ack:JS_REARM_SCHEDULED");
+    expect(order).toContain("control:clip_received");
+    expect(order).toContain("control:turn_complete");
     const controlIndex = order.indexOf("ack:ACK_CONTROL_BEFORE_POLL");
     const pollIndex = order.indexOf("poll");
     const resolvedIndex = order.indexOf("ack:JS_POLL_RESOLVED");
@@ -127,10 +134,11 @@ describe("WakeWordListener public polling integration", () => {
 
     vi.useFakeTimers();
     bridge.invoke.mockClear();
-    bridge.invoke.mockImplementation((command: string) => {
+    bridge.invoke.mockImplementation((command: string, args?: { action?: string; seq?: number }) => {
       if (command === "plugin:phone|start_wake_word") return Promise.resolve({ ok: true });
       if (command === "plugin:phone|companion") return Promise.resolve({ tier: "normal" });
       if (command === "plugin:phone|wake_debug_trace") return new Promise(() => {});
+      if (args?.action) return Promise.resolve({ ok: args.seq === 78, summary: "sequence-scoped test ACK" });
       return Promise.resolve({ seq: 78, pending: true, nativeHandoff: true, preRoll: payload, speech: true, listening: true });
     });
     const pendingOnCommand = vi.fn();
@@ -168,8 +176,9 @@ describe("WakeWordListener public polling integration", () => {
     for (const [index, failure] of states.entries()) {
       bridge.invoke.mockClear();
       const onCommand = vi.fn();
-      bridge.invoke.mockImplementation(async (command: string) => command === "plugin:phone|start_wake_word"
+      bridge.invoke.mockImplementation(async (command: string, args?: { action?: string; seq?: number }) => command === "plugin:phone|start_wake_word"
         ? { ok: true } : command === "plugin:phone|companion" ? { tier: "normal" }
+        : args?.action ? { ok: args.seq === 80 + index, summary: "sequence-scoped test ACK" }
         : { seq: 80 + index, pending: true, nativeHandoff: true, preRoll: wav, speech: true, listening: true });
       const originalBlob = globalThis.Blob;
       if (failure === "blob") vi.stubGlobal("Blob", class { constructor() { throw new Error("blob construction failed"); } });
@@ -185,8 +194,9 @@ describe("WakeWordListener public polling integration", () => {
   it("does not transcribe speech=false; false/absent handoff follows ordinary wake filtering", async () => {
     vi.useFakeTimers();
     const stt = vi.fn(async () => "نکس فرمان"); const onCommand = vi.fn();
-    bridge.invoke.mockImplementation(async (command: string) => command === "plugin:phone|start_wake_word"
+    bridge.invoke.mockImplementation(async (command: string, args?: { action?: string; seq?: number }) => command === "plugin:phone|start_wake_word"
       ? { ok: true } : command === "plugin:phone|companion" ? { tier: "normal" }
+      : args?.action ? { ok: args.seq === 2, summary: "sequence-scoped test ACK" }
       : { seq: 2, pending: true, nativeHandoff: true, preRoll: wav, speech: false });
     const listener = new WakeWordListener({ isBusy: () => false, transcribe: stt, onCommand });
     listener.start(); await advance(150); await advance(350); await advance(100);
