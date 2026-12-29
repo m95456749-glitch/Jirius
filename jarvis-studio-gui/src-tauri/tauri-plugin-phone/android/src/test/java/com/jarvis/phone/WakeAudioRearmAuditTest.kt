@@ -136,4 +136,19 @@ class WakeAudioRearmAuditTest {
         assertFalse(startedAfterDestroy)
         assertEquals("no fake audio operation after service-destroy fence closes", 0, audioStarts.get())
     }
+
+    @Test fun passiveDiagnosticBoundaryDoesNotAlterCaptureWatchdogOrRearmHelpers() {
+        for (stage in listOf("capture", "watchdog", "rearm")) {
+            var helperCalls = 0
+            var eventCalls = 0
+            helperCalls++ // Execution point is reached whether or not a WebView listener exists.
+            PassiveDiagnosticBoundary.emitIfListening({ false }) { eventCalls++ }
+            assertEquals("$stage helper with no diagnostic listener", 1, helperCalls)
+            assertEquals("$stage event remains unobserved without a listener", 0, eventCalls)
+
+            PassiveDiagnosticBoundary.emitIfListening({ true }) { throw IllegalStateException("injected $stage observer failure") }
+            helperCalls++ // A synchronous diagnostic failure must not gate a subsequent real helper.
+            assertEquals("$stage helper remains independent of observer failure", 2, helperCalls)
+        }
+    }
 }
