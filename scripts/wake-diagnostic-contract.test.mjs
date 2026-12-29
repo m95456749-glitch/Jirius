@@ -11,7 +11,8 @@ const js = readFileSync(resolve(root, 'jarvis-studio-gui/src/brain/platform/wake
 test('native diagnostic Toast is application-context, main-looper, fire-and-forget and guarded', () => {
   assert.match(service, /Handler\(android\.os\.Looper\.getMainLooper\(\)\)\.post/);
   assert.match(service, /Toast\.makeText\(service\.applicationContext/);
-  assert.match(service, /if \(!DEBUG_WAKE_TOASTS\) return/);
+  const toastGuard = service.match(/fun debugWakeToast\(text: String\) \{([\s\S]*?)\n        \}/)?.[1] ?? '';
+  assert.ok(toastGuard.includes('if (!DEBUG_WAKE_TOASTS || text.startsWith("[WAKE PROBE]") || text.startsWith("[WAKE ACK]")) return'));
   assert.match(service, /catch \(_:\s*Throwable\)/);
   assert.doesNotMatch(service.match(/fun debugWakeToast\(text: String\) \{([\s\S]*?)\n        \}/)?.[1] ?? '', /invoke\(|trigger\(|await /);
   for (const stage of ['DETECTED', 'CAPTURE_END', 'PREROLL_OFFER']) assert.ok(service.includes(stage), stage);
