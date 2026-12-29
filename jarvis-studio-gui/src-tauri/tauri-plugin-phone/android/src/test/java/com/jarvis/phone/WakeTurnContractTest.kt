@@ -11,9 +11,11 @@ import java.util.concurrent.atomic.AtomicInteger
 
 /** Pure deterministic tests over the production turn gate/store; no Android audio/runtime. */
 class WakeTurnContractTest {
-    private fun companionField(name: String) =
-        WakeWordService::class.java.getField("Companion").get(null).javaClass
-            .getDeclaredField(name).apply { isAccessible = true }
+    private fun companionField(name: String) = runCatching {
+        WakeWordService::class.java.getDeclaredField(name)
+    }.getOrElse {
+        WakeWordService::class.java.getField("Companion").get(null).javaClass.getDeclaredField(name)
+    }.apply { isAccessible = true }
 
     private fun serviceField(name: String) =
         WakeWordService::class.java.getDeclaredField(name).apply { isAccessible = true }
