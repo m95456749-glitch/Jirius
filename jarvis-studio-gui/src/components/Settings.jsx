@@ -1943,7 +1943,7 @@ export default function Settings({
       <p className="sp-desc">In-memory, sanitized timeline. Process restart clears this information.</p>
       <p className="sp-desc">LAST_SUCCESSFUL_STAGE: {summary.lastSuccessfulStage ?? "none"}<br />FIRST_FAILED_STAGE: {summary.firstFailed ? `${summary.firstFailed.stage} (${summary.firstFailed.reasonCode})` : "no failure recorded"}{sinceFailure !== null ? ` · ${Math.round(sinceFailure)} ms ago` : ""}</p>
       <div className="sp-desc" style={{ maxHeight: 220, overflow: "auto", whiteSpace: "pre-wrap", fontFamily: "monospace" }}>
-        {summary.timeline.map((event) => `${event.monotonicMs.toFixed(1)} ${event.turnId ?? "-"} ${event.source} ${event.stage} ${event.status} ${event.reasonCode}`).join("\n") || "No events recorded."}
+        {summary.timeline.map((event) => `${event.monotonicMs.toFixed(1)} ${event.turnId ?? "-"} ${event.source} ${event.stage} ${event.status} ${event.reasonCode}${event.phase ? ` phase=${event.phase}` : ""}${event.disposition ? ` disposition=${event.disposition}` : ""}${event.outcome ? ` outcome=${event.outcome}` : ""}`).join("\n") || "No events recorded."}
       </div>
       <button type="button" className="sp-btn" onClick={() => { try { void navigator.clipboard.writeText(formatSanitizedVoiceLog(events)).catch(() => {}); } catch { /* optional clipboard */ } }}>Copy sanitized log</button>
       <button type="button" className="sp-btn" onClick={clearVoiceDiagnostics}>Clear</button>

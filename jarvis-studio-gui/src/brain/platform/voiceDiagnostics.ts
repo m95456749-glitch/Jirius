@@ -8,7 +8,15 @@ export type VoiceDiagnosticStage =
   | "STT_EMPTY" | "STT_ERROR" | "STT_TIMEOUT" | "COMMAND_DISPATCH_START"
   | "COMMAND_DISPATCH_SUCCESS" | "COMMAND_DISPATCH_ERROR" | "TURN_COMPLETE_SENT"
   | "TURN_COMPLETE_ACK_OK" | "TURN_COMPLETE_ACK_ERROR" | "WATCHDOG_FIRED"
-  | "REARM_REQUESTED" | "REARM_EXECUTED" | "REARM_SKIPPED" | "REARM_ERROR";
+  | "REARM_REQUESTED" | "REARM_EXECUTED" | "REARM_SKIPPED" | "REARM_ERROR"
+  | "HANDOFF_DISPOSITION";
+
+export type HandoffPhase = "poll" | "onwake_entry" | "early_return" | "preblob";
+export type HandoffDisposition =
+  | "dispatch" | "stopped_by_user" | "paused_for_speech"
+  | "pending_handled" | "baseline" | "sequence_not_advanced"
+  | "listener_off" | "already_handling" | "busy_cancelled" | "no_clip"
+  | "no_speech" | "listener_stopped" | "continue";
 
 export interface VoiceDiagnosticEvent {
   id: number;
@@ -22,6 +30,22 @@ export interface VoiceDiagnosticEvent {
   bytes?: number;
   encodedLength?: number;
   textLength?: number;
+  phase?: HandoffPhase;
+  disposition?: HandoffDisposition;
+  outcome?: HandoffDisposition;
+  seq?: number;
+  pending?: boolean;
+  nativeHandoff?: boolean;
+  speech?: boolean;
+  listening?: boolean;
+  pausedForSpeech?: boolean;
+  stoppedByUser?: boolean;
+  listenerOn?: boolean;
+  handling?: boolean;
+  lastSeq?: number;
+  pendingHandledSeq?: number;
+  waitingForClipSeq?: number | null;
+  hasAttachedClip?: boolean;
 }
 
 export interface VoiceDiagnosticInput {
@@ -34,11 +58,32 @@ export interface VoiceDiagnosticInput {
   bytes?: number;
   encodedLength?: number;
   textLength?: number;
+  phase?: HandoffPhase;
+  disposition?: HandoffDisposition;
+  outcome?: HandoffDisposition;
+  seq?: number;
+  pending?: boolean;
+  nativeHandoff?: boolean;
+  speech?: boolean;
+  listening?: boolean;
+  pausedForSpeech?: boolean;
+  stoppedByUser?: boolean;
+  listenerOn?: boolean;
+  handling?: boolean;
+  lastSeq?: number;
+  pendingHandledSeq?: number;
+  waitingForClipSeq?: number | null;
+  hasAttachedClip?: boolean;
   // Callers may have richer objects; the store deliberately ignores unknown fields.
   [untrustedField: string]: unknown;
 }
 
 export const VOICE_DIAGNOSTIC_LIMIT = 300;
+const HANDOFF_DISPOSITIONS = new Set<HandoffDisposition>([
+  "dispatch", "stopped_by_user", "paused_for_speech", "pending_handled",
+  "baseline", "sequence_not_advanced", "listener_off", "already_handling", "busy_cancelled",
+  "no_clip", "no_speech", "listener_stopped", "continue",
+]);
 const ALLOWED_REASONS = new Set([
   "none", "unknown", "clip_missing", "invalid_wav", "blob_create_failed", "receipt_rejected",
   "receipt_transport", "stt_empty", "stt_timeout", "stt_provider_error", "wake_phrase_missing",
@@ -79,6 +124,17 @@ function safeNumber(value: unknown): number | undefined {
     : undefined;
 }
 
+function safeSequence(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isInteger(value) && value >= -1
+    ? Math.min(value, 2_147_483_647)
+    : undefined;
+}
+
+function safeHandoffDisposition(value: unknown): HandoffDisposition | undefined {
+  return typeof value === "string" && HANDOFF_DISPOSITIONS.has(value as HandoffDisposition)
+    ? value as HandoffDisposition : undefined;
+}
+
 function safeReason(value: unknown): string {
   return typeof value === "string" && ALLOWED_REASONS.has(value) ? value : "unknown";
 }
@@ -116,6 +172,25 @@ export function recordVoiceDiagnostic(input: VoiceDiagnosticInput): VoiceDiagnos
     if (bytes !== undefined) event.bytes = bytes;
     if (encodedLength !== undefined) event.encodedLength = encodedLength;
     if (textLength !== undefined) event.textLength = textLength;
+    if (input.stage === "HANDOFF_DISPOSITION") {
+      if (input.phase === "poll" || input.phase === "onwake_entry" || input.phase === "early_return" || input.phase === "preblob") event.phase = input.phase;
+      const disposition = safeHandoffDisposition(input.disposition);
+      const outcome = safeHandoffDisposition(input.outcome);
+      if (disposition !== undefined) event.disposition = disposition;
+      if (outcome !== undefined) event.outcome = outcome;
+      for (const key of ["pending", "nativeHandoff", "speech", "listening", "pausedForSpeech", "stoppedByUser", "listenerOn", "handling", "hasAttachedClip"] as const) {
+        if (typeof input[key] === "boolean") event[key] = input[key];
+      }
+      for (const key of ["seq", "lastSeq", "pendingHandledSeq"] as const) {
+        const value = safeSequence(input[key]);
+        if (value !== undefined) event[key] = value;
+      }
+      if (input.waitingForClipSeq === null) event.waitingForClipSeq = null;
+      else {
+        const waitingForClipSeq = safeSequence(input.waitingForClipSeq);
+        if (waitingForClipSeq !== undefined) event.waitingForClipSeq = waitingForClipSeq;
+      }
+    }
     events.push(event);
     if (events.length > VOICE_DIAGNOSTIC_LIMIT) events = events.slice(-VOICE_DIAGNOSTIC_LIMIT);
     publish();
@@ -170,6 +245,7 @@ const STAGES = new Set<VoiceDiagnosticStage>([
   "STT_START", "STT_SUCCESS", "STT_EMPTY", "STT_ERROR", "STT_TIMEOUT", "COMMAND_DISPATCH_START",
   "COMMAND_DISPATCH_SUCCESS", "COMMAND_DISPATCH_ERROR", "TURN_COMPLETE_SENT", "TURN_COMPLETE_ACK_OK",
   "TURN_COMPLETE_ACK_ERROR", "WATCHDOG_FIRED", "REARM_REQUESTED", "REARM_EXECUTED", "REARM_SKIPPED", "REARM_ERROR",
+  "HANDOFF_DISPOSITION",
 ]);
 
 function maybeToast(event: VoiceDiagnosticEvent): void {
@@ -235,6 +311,22 @@ export function formatSanitizedVoiceLog(source: readonly VoiceDiagnosticEvent[] 
     event.bytes === undefined ? "" : `bytes=${event.bytes}`,
     event.encodedLength === undefined ? "" : `encodedLength=${event.encodedLength}`,
     event.textLength === undefined ? "" : `textLength=${event.textLength}`,
+    event.phase ? `phase=${event.phase}` : "",
+    event.disposition ? `disposition=${event.disposition}` : "",
+    event.outcome ? `outcome=${event.outcome}` : "",
+    event.seq === undefined ? "" : `seq=${event.seq}`,
+    event.pending === undefined ? "" : `pending=${event.pending}`,
+    event.nativeHandoff === undefined ? "" : `nativeHandoff=${event.nativeHandoff}`,
+    event.speech === undefined ? "" : `speech=${event.speech}`,
+    event.listening === undefined ? "" : `listening=${event.listening}`,
+    event.pausedForSpeech === undefined ? "" : `pausedForSpeech=${event.pausedForSpeech}`,
+    event.stoppedByUser === undefined ? "" : `stoppedByUser=${event.stoppedByUser}`,
+    event.listenerOn === undefined ? "" : `listenerOn=${event.listenerOn}`,
+    event.handling === undefined ? "" : `handling=${event.handling}`,
+    event.lastSeq === undefined ? "" : `lastSeq=${event.lastSeq}`,
+    event.pendingHandledSeq === undefined ? "" : `pendingHandledSeq=${event.pendingHandledSeq}`,
+    event.waitingForClipSeq === undefined ? "" : `waitingForClipSeq=${event.waitingForClipSeq ?? "none"}`,
+    event.hasAttachedClip === undefined ? "" : `hasAttachedClip=${event.hasAttachedClip}`,
     `reason=${event.reasonCode}`,
   ].filter(Boolean).join(" ")).join("\n");
 }

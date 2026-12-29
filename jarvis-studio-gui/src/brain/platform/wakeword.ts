@@ -491,6 +491,40 @@ export class WakeWordListener {
     this.clipWaitDiagnostics.delete(seq);
   }
 
+  private recordHandoffDisposition(input: {
+    phase: "poll" | "onwake_entry" | "early_return" | "preblob";
+    disposition?: "dispatch" | "stopped_by_user" | "paused_for_speech" | "pending_handled" | "baseline" | "sequence_not_advanced" | "listener_off" | "already_handling" | "busy_cancelled" | "no_clip" | "no_speech" | "listener_stopped";
+    outcome?: "continue" | "busy_cancelled" | "no_clip" | "no_speech" | "listener_stopped";
+    seq: number;
+    state?: {
+      pending?: boolean; nativeHandoff?: boolean; speech?: boolean; listening?: boolean;
+      pausedForSpeech?: boolean; stoppedByUser?: boolean; preRoll?: string;
+    };
+  }): void {
+    const st = input.state;
+    recordVoiceDiagnostic({
+      source: "JS", turnId: input.seq, stage: "HANDOFF_DISPOSITION",
+      status: input.phase === "poll" && input.disposition !== "dispatch" || input.phase === "early_return" || input.phase === "preblob" && input.outcome !== "continue" ? "skipped" : "success",
+      phase: input.phase,
+      ...(input.disposition ? { disposition: input.disposition } : {}),
+      ...(input.outcome ? { outcome: input.outcome } : {}),
+      seq: input.seq,
+      ...(typeof st?.pending === "boolean" ? { pending: st.pending } : {}),
+      ...(typeof st?.nativeHandoff === "boolean" ? { nativeHandoff: st.nativeHandoff } : {}),
+      ...(typeof st?.speech === "boolean" ? { speech: st.speech } : {}),
+      ...(typeof st?.listening === "boolean" ? { listening: st.listening } : {}),
+      ...(typeof st?.pausedForSpeech === "boolean" ? { pausedForSpeech: st.pausedForSpeech } : {}),
+      ...(typeof st?.stoppedByUser === "boolean" ? { stoppedByUser: st.stoppedByUser } : {}),
+      listenerOn: this.on,
+      handling: this.handling,
+      lastSeq: this.lastSeq,
+      pendingHandledSeq: this.pendingHandledSeq,
+      waitingForClipSeq: this.clipWaitDiagnostics.has(input.seq) ? input.seq : null,
+      hasAttachedClip: Boolean(st?.preRoll),
+      ...(st?.preRoll ? { encodedLength: st.preRoll.length } : {}),
+    });
+  }
+
   private async pollOnce(): Promise<void> {
     if (!this.firstPollDiagnostic) {
       this.firstPollDiagnostic = true;
@@ -536,6 +570,12 @@ export class WakeWordListener {
     }
     if (!st || !this.on) return;
     const seq = typeof st.seq === "number" ? st.seq : 0;
+    let pollDispositionRecorded = false;
+    const recordPollDisposition = (disposition: "dispatch" | "stopped_by_user" | "paused_for_speech" | "pending_handled" | "baseline" | "sequence_not_advanced") => {
+      if (!st?.preRoll || pollDispositionRecorded) return;
+      pollDispositionRecorded = true;
+      this.recordHandoffDisposition({ phase: "poll", disposition, seq, state: st });
+    };
     const clipState = `${seq}:${Boolean(st.preRoll)}`;
     if (clipState !== this.lastClipPollState) {
       this.lastClipPollState = clipState;
@@ -550,6 +590,7 @@ export class WakeWordListener {
     }
     this.trace("JS_POLL", seq, `pending=${Boolean(st.pending)} preRoll=${Boolean(st.preRoll)} nativeHandoff=${Boolean(st.nativeHandoff)}`);
     if (st.stoppedByUser) {
+      recordPollDisposition("stopped_by_user");
       // The notification Stop is authoritative. Polling must never undo it; a
       // foreground resume is the only automatic path allowed to clear this flag.
       if (this.lastSeq < 0 || seq > this.lastSeq) this.lastSeq = seq;
@@ -567,6 +608,7 @@ export class WakeWordListener {
         this.watchClipWait(seq);
         return;
       }
+      recordPollDisposition("dispatch");
       this.clearClipWait(seq);
       this.notListeningStreak = 0;
       this.lastSeq = Math.max(this.lastSeq, seq);
@@ -575,6 +617,7 @@ export class WakeWordListener {
       return;
     }
     if (st.pausedForSpeech) {
+      recordPollDisposition("paused_for_speech");
       // Ignore stale detections gathered just before playback paused the recorder;
       // they must not be transcribed as new user speech after NEX finishes.
       if (this.lastSeq < 0 || seq > this.lastSeq) this.lastSeq = seq;
@@ -588,6 +631,7 @@ export class WakeWordListener {
     // tells us there is still a clip waiting. Mark it before dispatch so repeated polls
     // cannot deliver the same detection twice.
     if (st.pending && seq > 0 && this.pendingHandledSeq !== seq) {
+      recordPollDisposition("dispatch");
       this.clearClipWait(seq);
       this.lastSeq = Math.max(this.lastSeq, seq);
       this.pendingHandledSeq = seq;
@@ -595,13 +639,18 @@ export class WakeWordListener {
       return;
     }
     if (this.lastSeq < 0) {
+      recordPollDisposition("baseline");
       this.lastSeq = seq; // first poll: baseline, don't react to consumed detections
     } else if (seq > this.lastSeq) {
+      recordPollDisposition("dispatch");
       this.clearClipWait(seq);
       this.lastSeq = seq;
       this.pendingHandledSeq = seq;
       this.dispatchWake(st.preRoll ? { wav: st.preRoll, speech: st.speech !== false, seq } : undefined, seq);
       return;
+    }
+    if (st.preRoll && !pollDispositionRecorded) {
+      recordPollDisposition(st.pending && seq > 0 && this.pendingHandledSeq === seq ? "pending_handled" : "sequence_not_advanced");
     }
     if (st.listening) {
       this.notListeningStreak = 0;
@@ -629,7 +678,15 @@ export class WakeWordListener {
   }
 
   private async onWake(clip?: Clip, diagnosticTraceId: number = clip?.seq ?? 0): Promise<void> {
-    if (!this.on || this.handling) return;
+    const entryState = { ...(clip ? { preRoll: clip.wav, speech: clip.speech } : {}) };
+    this.recordHandoffDisposition({ phase: "onwake_entry", seq: diagnosticTraceId, state: entryState });
+    if (!this.on || this.handling) {
+      this.recordHandoffDisposition({
+        phase: "early_return", disposition: !this.on ? "listener_off" : "already_handling",
+        seq: diagnosticTraceId, state: entryState,
+      });
+      return;
+    }
     this.handling = true;
     recordVoiceDiagnostic({ source: "JS", turnId: diagnosticTraceId, stage: "WAKE_DETECTED", status: "success" });
     this.trace("WAKE_HANDLING_START", diagnosticTraceId);
@@ -647,10 +704,12 @@ export class WakeWordListener {
       // just be dropped: that reads as "it heard me and ignored me" (2026-12-04). onBusy
       // says why, or makes room by cutting a spoken reply short.
       if (this.opts.isBusy() && !(await this.opts.onBusy?.())) {
+        this.recordHandoffDisposition({ phase: "preblob", outcome: "busy_cancelled", seq: diagnosticTraceId, state: entryState });
         terminalOutcome = "cancelled";
         return;
       }
       if (!this.on) {
+        this.recordHandoffDisposition({ phase: "preblob", outcome: "listener_stopped", seq: diagnosticTraceId, state: entryState });
         terminalOutcome = "cancelled";
         return;
       }
@@ -669,6 +728,11 @@ export class WakeWordListener {
       }
       // No clip (a lost reply), or nothing said after the wake: don't pay the recogniser
       // to invent a phantom command.
+      const preBlobOutcome = !c ? "no_clip" : !c.speech ? "no_speech" : !this.on ? "listener_stopped" : "continue";
+      this.recordHandoffDisposition({
+        phase: "preblob", outcome: preBlobOutcome, seq: diagnosticTraceId,
+        state: c ? { preRoll: c.wav, speech: c.speech } : undefined,
+      });
       if (!c || !c.speech || !this.on) {
         terminalOutcome = !this.on ? "cancelled" : !c ? "error" : "empty";
         this.nativeAck(diagnosticTraceId, "JS_COMMAND_DROPPED", `reason=${!c ? "clip-missing" : !c.speech ? "speech-false" : "listener-stopped"}`);
