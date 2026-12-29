@@ -1,4 +1,5 @@
 name: NEX 3020106 diagnostic ARM64 APK build
+# Release trigger timestamp (UTC): 2026-12-16
 
 on:
   workflow_dispatch:
