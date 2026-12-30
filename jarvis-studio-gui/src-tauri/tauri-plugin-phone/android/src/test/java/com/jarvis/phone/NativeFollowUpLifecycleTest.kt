@@ -102,7 +102,10 @@ class NativeFollowUpLifecycleTest {
 
     @Test
     fun followUpSpeechAfterTtsEndIsClippedWithOnsetAt0_100_500ms() {
-        for (delayMs in listOf(0L, 100L, 500L)) {
+        // 800 ms is a control: speech starts after the 8-frame VAD calibration window.
+        val outcomes = mutableListOf<String>()
+        val failures = mutableListOf<String>()
+        for (delayMs in listOf(0L, 100L, 500L, 800L)) {
             FakeMic.reset()
             events.clear()
             WakeWordService.pauseForSpeech { } // TTS starts
@@ -120,22 +123,23 @@ class NativeFollowUpLifecycleTest {
                 clip = pcm
             })
             val startMs = FakeMic.nowMs()
-            val started = capture.start("fu-$delayMs")
-            assertEquals(true, started["ok"])
+            assertEquals(true, capture.start("fu-$delayMs")["ok"])
             val done = await(15_000) { capture.poll("fu-$delayMs")["done"] == true }
             setCaptureLease(false)
             FakeMic.mark("LEASE_OFF")
             snap("A$delayMs-after")
             dumpMicTrace("A$delayMs")
-            assertTrue("follow-up capture must finish", done)
-            assertTrue("capture must not start before TTS end (start=${startMs}ms tts=${ttsEndMs}ms)", startMs >= ttsEndMs)
-            assertEquals("speech after TTS end must be clipped", 1L, clipSpeech.get())
-            val samples = pcmSamples(clip!!)
-            val onset = samples.indexOfFirst { abs(it.toInt()) > 4_000 }
-            println("NATIVE_TRACE A$delayMs clip-onset-ms=${onset * 1000 / FakeMic.RATE} clip-ms=${samples.size * 1000 / FakeMic.RATE}")
-            assertTrue("loud onset must be present in the clip", onset >= 0)
-            assertTrue("onset must not be clipped away (onset=${onset}, expected <= ${(delayMs + 400) * 16})", onset <= (delayMs + 400) * 16)
+            val onset = clip?.let { pcmSamples(it).indexOfFirst { s -> abs(s.toInt()) > 4_000 } } ?: -1
+            val outcome = "A$delayMs done=$done speech=${clipSpeech.get() == 1L} onsetMs=${if (onset >= 0) onset * 1000 / FakeMic.RATE else -1} startAfterTtsMs=${startMs - ttsEndMs}"
+            outcomes += outcome
+            println("NATIVE_TRACE $outcome")
+            if (!done) failures += "A$delayMs: capture did not finish"
+            if (startMs < ttsEndMs) failures += "A$delayMs: capture started before TTS end"
+            if (clipSpeech.get() != 1L) failures += "A$delayMs: speech not clipped"
+            else if (onset < 0 || onset > (delayMs + 400) * 16) failures += "A$delayMs: onset missing or clipped (onset=$onset)"
         }
+        println("NATIVE_TRACE A-matrix ${outcomes.joinToString(" | ")}")
+        assertTrue("follow-up speech matrix failures: ${failures.joinToString("; ")} :: ${outcomes.joinToString(" | ")}", failures.isEmpty())
     }
 
     // ---- native 5 s silence -------------------------------------------------------------------------------
