@@ -80,7 +80,7 @@ class NativeFollowUpLifecycleTest {
         println("NATIVE_TRACE $label mic-events:")
         FakeMic.trace.forEach { println("NATIVE_TRACE   $it") }
         ShadowLog.getLogs()
-            .filter { it.msg.contains("REARM") || it.msg.contains("start() failed") }
+            .filter { it.msg.contains("REARM") || it.msg.contains("start() failed") || it.msg.contains("unavailable") || it.msg.contains("Persian") || it.msg.contains("decoder") || it.msg.contains("model") }
             .forEach { println("NATIVE_TRACE log[${it.tag}] ${it.msg.take(200)}") }
     }
 
