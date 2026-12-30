@@ -249,6 +249,13 @@ jobs:
               if l not in seen:
                   seen.add(l); uniq.append(l)
           emit("error", "Failure lines (all iterations)", "\n".join(failures[-60:]) or "(none)", max_chunks=4)
+          # Diagnostics only: the cause lines Gradle prints after "What went wrong" (executor crash, JNI, etc.).
+          causes = []
+          for log in sorted(glob.glob(os.path.join(ws, "target-results", "iter-*", "gradle.log"))):
+              for l in open(log, encoding="utf-8", errors="replace").read().splitlines():
+                  if re.search(r"Caused by|exit value|Gradle Test Executor|SIGSEGV|hs_err|UnsatisfiedLink|NoClassDefFound|ExceptionInInitializer|Could not (resolve|find)|Duplicate class", l):
+                      causes.append(f"{os.path.basename(os.path.dirname(log))}: {l.strip()[:300]}")
+          emit("error", "Gradle cause lines (all iterations)", "\n".join(dict.fromkeys(causes)) or "(none)", max_chunks=4)
           tl = [l.replace("NATIVE_TRACE TL", "").strip() for l in uniq if " TL " in l or "TL " in l]
           emit("notice", "FOLLOW-UP TIMELINE iteration 1 (ms from fake-mic origin)", "\n".join(tl) or "(none)", max_chunks=10)
           emit("notice", "NATIVE_TRACE iteration 1", "\n".join(l for l in uniq if " TL " not in l and "TL " not in l), max_chunks=4)
