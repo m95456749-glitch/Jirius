@@ -7,7 +7,6 @@
  * recorded as the point where useVoice would arm its timer. Timeline entries hold state and timing only:
  * no audio bytes, transcripts or payloads are written.
  */
-import { mkdirSync, writeFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const sim = vi.hoisted(() => ({
@@ -27,7 +26,9 @@ const sim = vi.hoisted(() => ({
   invoke: null as unknown as (cmd: string, args: unknown) => Promise<unknown>,
 }));
 
-vi.mock("@tauri-apps/api/core", () => ({ invoke: (cmd: string, args: unknown) => sim.invoke(cmd, args) }));
+vi.mock("@tauri-apps/api/core", () => ({
+  invoke: (cmd: string, args: unknown) => sim.invoke(cmd, args),
+}));
 
 import { NativeAudioMicRecorder } from "../nativeSpeech";
 
@@ -40,10 +41,19 @@ function wav(samples: number): Uint8Array {
   const buf = new ArrayBuffer(44 + dataBytes);
   const v = new DataView(buf);
   const w = (o: number, s: string) => [...s].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
-  w(0, "RIFF"); v.setUint32(4, 36 + dataBytes, true); w(8, "WAVE"); w(12, "fmt ");
-  v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
-  v.setUint32(24, sampleRate, true); v.setUint32(28, sampleRate * 2, true);
-  v.setUint16(32, 2, true); v.setUint16(34, 16, true); w(36, "data"); v.setUint32(40, dataBytes, true);
+  w(0, "RIFF");
+  v.setUint32(4, 36 + dataBytes, true);
+  w(8, "WAVE");
+  w(12, "fmt ");
+  v.setUint32(16, 16, true);
+  v.setUint16(20, 1, true);
+  v.setUint16(22, 1, true);
+  v.setUint32(24, sampleRate, true);
+  v.setUint32(28, sampleRate * 2, true);
+  v.setUint16(32, 2, true);
+  v.setUint16(34, 16, true);
+  w(36, "data");
+  v.setUint32(40, dataBytes, true);
   return new Uint8Array(buf);
 }
 
@@ -55,7 +65,8 @@ function installNative() {
     sim.calls.push({ cmd, t: now() });
     if (cmd === "plugin:phone|start_capture") {
       await wait(sim.startDelayMs);
-      if (sim.startError) return { ok: false, id: (args as { id: string }).id, error: sim.startError };
+      if (sim.startError)
+        return { ok: false, id: (args as { id: string }).id, error: sim.startError };
       sim.readyAt = now();
       sim.firstFrameAt = sim.readyAt + sim.firstFrameDelayMs;
       sim.speechDetected = sim.speechFromReadyMs !== null && sim.speechMs > 0;
@@ -69,14 +80,28 @@ function installNative() {
       if (sim.readyAt < 0) return { ok: false, id: "", error: "Capture session not found." };
       const done = now() >= sim.endAt;
       if (done) sim.ended = true;
-      return { ok: true, id: (args as { id: string }).id, done, listening: !done, speech: done ? sim.speechDetected : false, error: "" };
+      return {
+        ok: true,
+        id: (args as { id: string }).id,
+        done,
+        listening: !done,
+        speech: done ? sim.speechDetected : false,
+        error: "",
+      };
     }
     if (cmd === "plugin:phone|stop_capture") {
       sim.stopCount++;
       await wait(sim.stopDelayMs);
       const samples = sim.speechDetected ? Math.round(sim.speechMs * 16) : 0;
-      const audio = sim.speechDetected ? Buffer.from(wav(samples)).toString("base64") : "";
-      return { ok: true, id: (args as { id: string }).id, done: true, speech: sim.speechDetected, audio, error: "" };
+      const audio = sim.speechDetected ? toBase64(wav(samples)) : "";
+      return {
+        ok: true,
+        id: (args as { id: string }).id,
+        done: true,
+        speech: sim.speechDetected,
+        audio,
+        error: "",
+      };
     }
     if (cmd === "plugin:phone|cancel_capture") {
       return { ok: true, id: (args as { id: string }).id, done: true };
@@ -86,33 +111,74 @@ function installNative() {
 }
 
 function resetNative() {
-  sim.calls = []; sim.startDelayMs = 0; sim.startError = ""; sim.firstFrameDelayMs = 0;
-  sim.speechFromReadyMs = null; sim.speechMs = 0; sim.stopDelayMs = 0;
-  sim.readyAt = -1; sim.firstFrameAt = -1; sim.endAt = -1; sim.speechDetected = false;
-  sim.stopCount = 0; sim.ended = false;
+  sim.calls = [];
+  sim.startDelayMs = 0;
+  sim.startError = "";
+  sim.firstFrameDelayMs = 0;
+  sim.speechFromReadyMs = null;
+  sim.speechMs = 0;
+  sim.stopDelayMs = 0;
+  sim.readyAt = -1;
+  sim.firstFrameAt = -1;
+  sim.endAt = -1;
+  sim.speechDetected = false;
+  sim.stopCount = 0;
+  sim.ended = false;
 }
 
-const outDir = process.env.JS_RESULTS_DIR || "js-results";
+// Node-only runtime access without Node typings (this tsconfig has "types": []).
+type NodeFs = {
+  mkdirSync(p: string, o: { recursive: boolean }): void;
+  writeFileSync(p: string, d: string): void;
+};
+const nodeProcess = (
+  globalThis as unknown as {
+    process?: {
+      env?: Record<string, string | undefined>;
+      getBuiltinModule?: (id: string) => unknown;
+    };
+  }
+).process;
+const nodeFs = nodeProcess?.getBuiltinModule?.("node:fs") as NodeFs | undefined;
+const outDir = nodeProcess?.env?.JS_RESULTS_DIR || "js-results";
+
+/** Standard base64 for a byte array, without Node's Buffer. */
+function toBase64(bytes: Uint8Array): string {
+  let bin = "";
+  for (let i = 0; i < bytes.length; i += 0x8000)
+    bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(bin);
+}
 const timelines: string[] = [];
 function record(label: string, lines: string[]) {
   timelines.push(`== ${label}`, ...lines, "");
-  mkdirSync(outDir, { recursive: true });
-  writeFileSync(`${outDir}/timeline.txt`, timelines.join("\n"));
+  if (!nodeFs) return;
+  nodeFs.mkdirSync(outDir, { recursive: true });
+  nodeFs.writeFileSync(`${outDir}/timeline.txt`, timelines.join("\n"));
 }
 const rel = (t: number, origin: number) => `${String(t - origin).padStart(6)}ms`;
 
-beforeEach(() => { vi.useFakeTimers(); resetNative(); installNative(); });
-afterEach(() => { vi.useRealTimers(); });
+beforeEach(() => {
+  vi.useFakeTimers();
+  resetNative();
+  installNative();
+});
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 async function startAndTrack(mic: NativeAudioMicRecorder, origin: number, lines: string[]) {
   lines.push(`${rel(now(), origin)} JS start() requested -> invoke start_capture`);
-  const started = mic.start({ onReady: () => lines.push(`${rel(now(), origin)} JS onReady callback`) });
+  const started = mic.start({
+    onReady: () => lines.push(`${rel(now(), origin)} JS onReady callback`),
+  });
   return started;
 }
 
 describe("NativeAudioMicRecorder over the native capture contract", () => {
   it("resolves start() only at native READY; the native 5 s window counts from the first frame", async () => {
-    sim.startDelayMs = 120; sim.firstFrameDelayMs = 300;
+    sim.startDelayMs = 120;
+    sim.firstFrameDelayMs = 300;
     const mic = new NativeAudioMicRecorder();
     const lines: string[] = [];
     const origin = now();
@@ -121,21 +187,29 @@ describe("NativeAudioMicRecorder over the native capture contract", () => {
     await vi.advanceTimersByTimeAsync(120);
     await started;
     const resolvedAt = now();
-    lines.push(`${rel(resolvedAt, origin)} JS start() resolved (READY observed; useVoice would arm idle timer here)`);
-    mic.onSpeechEnd((end) => { ended.push(end); lines.push(`${rel(now(), origin)} JS onEnd heard=${end.heard}`); });
+    lines.push(
+      `${rel(resolvedAt, origin)} JS start() resolved (READY observed; useVoice would arm idle timer here)`,
+    );
+    mic.onSpeechEnd((end) => {
+      ended.push(end);
+      lines.push(`${rel(now(), origin)} JS onEnd heard=${end.heard}`);
+    });
     await vi.advanceTimersByTimeAsync(10_000);
     expect(sim.readyAt).toBeGreaterThanOrEqual(origin);
     expect(resolvedAt).toBeGreaterThanOrEqual(sim.readyAt); // no JS timer before READY
     expect(ended).toHaveLength(1);
     expect(ended[0].heard).toBe(false);
     const endAfterReady = sim.endAt - sim.readyAt;
-    lines.push(`native: READY ${rel(sim.readyAt, origin)}, first frame ${rel(sim.firstFrameAt, origin)}, end ${rel(sim.endAt, origin)}`);
+    lines.push(
+      `native: READY ${rel(sim.readyAt, origin)}, first frame ${rel(sim.firstFrameAt, origin)}, end ${rel(sim.endAt, origin)}`,
+    );
     expect(endAfterReady - sim.firstFrameDelayMs).toBe(NATIVE_NO_SPEECH_MS);
     record("A silence after READY (startDelay 120ms, firstFrame +300ms)", lines);
   });
 
   it("does not poll before READY when native start is slow; poll starts only after start() resolves", async () => {
-    sim.startDelayMs = 800; sim.firstFrameDelayMs = 200;
+    sim.startDelayMs = 800;
+    sim.firstFrameDelayMs = 200;
     const mic = new NativeAudioMicRecorder();
     const lines: string[] = [];
     const origin = now();
@@ -151,7 +225,9 @@ describe("NativeAudioMicRecorder over the native capture contract", () => {
     expect(firstPoll).toBeDefined();
     expect(firstPoll!.t).toBeGreaterThanOrEqual(sim.readyAt);
     lines.push(`${rel(firstPoll!.t, origin)} first poll_capture (after READY)`);
-    mic.onSpeechEnd(() => { lines.push(`${rel(now(), origin)} JS onEnd`); });
+    mic.onSpeechEnd(() => {
+      lines.push(`${rel(now(), origin)} JS onEnd`);
+    });
     await vi.advanceTimersByTimeAsync(7_000);
     record("B slow native start (startDelay 800ms)", lines);
   });
@@ -161,7 +237,10 @@ describe("NativeAudioMicRecorder over the native capture contract", () => {
     const mic = new NativeAudioMicRecorder();
     const lines: string[] = [];
     const origin = now();
-    const firstStart = mic.start().then(() => "resolved", (e: Error) => `rejected: ${e.message}`);
+    const firstStart = mic.start().then(
+      () => "resolved",
+      (e: Error) => `rejected: ${e.message}`,
+    );
     await vi.advanceTimersByTimeAsync(10);
     const first = await firstStart;
     lines.push(`${rel(now(), origin)} first start -> ${first}`);
@@ -169,7 +248,10 @@ describe("NativeAudioMicRecorder over the native capture contract", () => {
     expect(sim.calls.filter((c) => c.cmd.endsWith("poll_capture"))).toHaveLength(0);
     sim.startError = "";
     const second = new NativeAudioMicRecorder();
-    const secondStart = second.start().then(() => "resolved", (e: Error) => `rejected: ${e.message}`);
+    const secondStart = second.start().then(
+      () => "resolved",
+      (e: Error) => `rejected: ${e.message}`,
+    );
     await vi.advanceTimersByTimeAsync(10);
     const secondResult = await secondStart;
     lines.push(`${rel(now(), origin)} fresh start -> ${secondResult}`);
@@ -179,8 +261,10 @@ describe("NativeAudioMicRecorder over the native capture contract", () => {
 
   for (const speechAtMs of [0, 100, 500]) {
     it(`speech starting ${speechAtMs} ms after READY yields one clip with a valid WAV`, async () => {
-      sim.startDelayMs = 50; sim.firstFrameDelayMs = 0;
-      sim.speechFromReadyMs = speechAtMs; sim.speechMs = 900;
+      sim.startDelayMs = 50;
+      sim.firstFrameDelayMs = 0;
+      sim.speechFromReadyMs = speechAtMs;
+      sim.speechMs = 900;
       const mic = new NativeAudioMicRecorder();
       const lines: string[] = [];
       const origin = now();
@@ -190,7 +274,9 @@ describe("NativeAudioMicRecorder over the native capture contract", () => {
       const ends: Array<{ heard: boolean }> = [];
       mic.onSpeechEnd((end) => ends.push(end));
       await vi.advanceTimersByTimeAsync(speechAtMs + 900 + TRAILING_SILENCE_MS + 500);
-      lines.push(`native: READY ${rel(sim.readyAt, origin)}, speech ${speechAtMs}ms after READY for 900ms, end ${rel(sim.endAt, origin)}`);
+      lines.push(
+        `native: READY ${rel(sim.readyAt, origin)}, speech ${speechAtMs}ms after READY for 900ms, end ${rel(sim.endAt, origin)}`,
+      );
       expect(ends).toHaveLength(1);
       expect(ends[0].heard).toBe(true);
       const stopP = mic.stop();
@@ -207,8 +293,11 @@ describe("NativeAudioMicRecorder over the native capture contract", () => {
   }
 
   it("delayed stop does not duplicate onEnd or the stop call", async () => {
-    sim.startDelayMs = 0; sim.firstFrameDelayMs = 0;
-    sim.speechFromReadyMs = 0; sim.speechMs = 500; sim.stopDelayMs = 500;
+    sim.startDelayMs = 0;
+    sim.firstFrameDelayMs = 0;
+    sim.speechFromReadyMs = 0;
+    sim.speechMs = 500;
+    sim.stopDelayMs = 500;
     const mic = new NativeAudioMicRecorder();
     const lines: string[] = [];
     const origin = now();
@@ -216,7 +305,9 @@ describe("NativeAudioMicRecorder over the native capture contract", () => {
     await vi.advanceTimersByTimeAsync(10);
     await started;
     let endCount = 0;
-    mic.onSpeechEnd(() => { endCount++; });
+    mic.onSpeechEnd(() => {
+      endCount++;
+    });
     await vi.advanceTimersByTimeAsync(3_000);
     const stopP = mic.stop();
     await vi.advanceTimersByTimeAsync(600);
