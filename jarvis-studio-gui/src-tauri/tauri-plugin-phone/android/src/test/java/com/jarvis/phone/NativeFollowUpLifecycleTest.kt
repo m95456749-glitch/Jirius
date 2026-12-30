@@ -118,6 +118,9 @@ class NativeFollowUpLifecycleTest {
         }
         val executed = events.count { it.startsWith("REARM_EXECUTED/") }
         println("NATIVE_TRACE events=${events.joinToString("|")}")
+        org.robolectric.shadows.ShadowLog.getLogs()
+            .filter { it.msg.contains("REARM") || it.msg.contains("exception") || it.msg.contains("Exception") }
+            .forEach { println("NATIVE_TRACE log[${it.tag}] ${it.msg.take(400)}") }
         assertEquals("exactly one rearm per injected TTS end; events=${events.joinToString("|")}", 3, executed)
     }
 
