@@ -1,0 +1,166 @@
+name: Validation - native follow-up lifecycle (test-only, no APK)
+
+on:
+  push:
+    branches: ["validation/native-followup-216420d"]
+
+permissions:
+  contents: read
+
+jobs:
+  native-followup-jvm:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+          cache: gradle
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+      - name: Configure Android NDK compiler for Tauri metadata generation
+        shell: bash
+        run: |
+          set -euo pipefail
+          ndk="${ANDROID_NDK_LATEST_HOME:-${ANDROID_NDK_HOME:-}}"
+          test -n "$ndk" && test -d "$ndk" || { echo '::error::Android NDK is not installed on the runner.'; exit 1; }
+          bin="$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          clang="$bin/aarch64-linux-android24-clang"
+          test -x "$clang" || { echo "::error::NDK cross-compiler is missing: $clang"; exit 1; }
+          test -x "$bin/llvm-ar" || { echo "::error::NDK llvm-ar is missing: $bin/llvm-ar"; exit 1; }
+          {
+            echo "NDK_HOME=$ndk"
+            echo "ANDROID_NDK_HOME=$ndk"
+            echo "ANDROID_NDK_LATEST_HOME=$ndk"
+            echo "CC_aarch64-linux-android=$clang"
+            echo "CC_aarch64_linux_android=$clang"
+            echo "AR_aarch64-linux-android=$bin/llvm-ar"
+            echo "AR_aarch64_linux_android=$bin/llvm-ar"
+            echo "CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER=$clang"
+          } >> "$GITHUB_ENV"
+          echo "Configured NDK compiler: $clang"
+      - name: Prepare and verify pinned Persian Vosk wake model before Android compile
+        run: |
+          set -euo pipefail
+          python3 scripts/prepare-persian-wake.py
+          assets=jarvis-studio-gui/src-tauri/tauri-plugin-phone/android/src/main/assets/wake-fa
+          for model_file in am/final.mdl conf/model.conf graph/HCLr.fst graph/Gr.fst source-sha256; do
+            test -s "$assets/$model_file" || { echo "::error title=VoskModelMissing::Required model asset missing: $assets/$model_file"; exit 1; }
+            stat -c '%n %s bytes' "$assets/$model_file"
+          done
+          echo "Prepared SHA-256-pinned Persian Vosk assets at $assets"
+      - name: Generate Tauri Gradle settings using Cargo metadata (no APK build)
+        working-directory: jarvis-studio-gui/src-tauri
+        shell: bash
+        env:
+          TAURI_ANDROID_PROJECT_PATH: ${{ github.workspace }}/jarvis-studio-gui/src-tauri/gen/android
+          TAURI_ANDROID_PACKAGE_UNESCAPED: com.arvo.app
+          WRY_ANDROID_PACKAGE: com.arvo.app
+          WRY_ANDROID_LIBRARY: jirius_studio_gui_lib
+          WRY_ANDROID_KOTLIN_FILES_OUT_DIR: ${{ github.workspace }}/jarvis-studio-gui/src-tauri/gen/android/app/src/main/java/com/arvo/app/generated
+        run: |
+          set +e
+          mkdir -p "$WRY_ANDROID_KOTLIN_FILES_OUT_DIR"
+          cargo check --target aarch64-linux-android --lib 2>&1 | tee tauri-codegen.log
+          CODEGEN_EXIT_CODE=${PIPESTATUS[0]}
+          echo "TAURI_CODEGEN_EXIT_CODE=$CODEGEN_EXIT_CODE"
+          if [ "$CODEGEN_EXIT_CODE" -ne 0 ]; then
+            python3 - tauri-codegen.log <<'PY' > "$RUNNER_TEMP/tauri-codegen-annotation.txt"
+          import pathlib, sys
+          lines = pathlib.Path(sys.argv[1]).read_text(errors="replace").splitlines()
+          selected = [line.strip() for line in lines if any(token in line for token in ("error:", "failed to", "could not", "panicked at"))]
+          summary = " | ".join((selected or lines[-8:])[-8:])
+          summary = summary.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+          print(f"::error title=Tauri Gradle settings generation failed::{summary}")
+          PY
+            cat "$RUNNER_TEMP/tauri-codegen-annotation.txt"
+            cat tauri-codegen.log
+            exit "$CODEGEN_EXIT_CODE"
+          fi
+      - name: Verify generated settings and every included project path
+        working-directory: jarvis-studio-gui/src-tauri/gen/android
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re, sys
+          settings = Path("tauri.settings.gradle")
+          app_gradle = Path("app/tauri.build.gradle.kts")
+          if not settings.is_file():
+              sys.exit("::error::Tauri did not generate tauri.settings.gradle")
+          if not app_gradle.is_file():
+              sys.exit("::error::Tauri did not generate app/tauri.build.gradle.kts")
+          text = settings.read_text()
+          included = re.findall(r"(?m)^include ':(.+)'$", text)
+          projects = dict(re.findall(r"(?m)^project\(':(.+)'\)\.projectDir = new File\(\"([^\"]+)\"\)$", text))
+          if not included:
+              sys.exit("::error::Generated Tauri settings contain no included Android modules")
+          missing_mapping = sorted(set(included) - set(projects))
+          if missing_mapping:
+              sys.exit("::error::Missing projectDir mapping(s): " + ", ".join(missing_mapping))
+          if "tauri-plugin-phone" not in included:
+              sys.exit("::error::Generated settings omit the local tauri-plugin-phone Android module")
+          for name in included:
+              path = Path(projects[name]).resolve()
+              if not path.is_dir():
+                  sys.exit(f"::error::Included Android project {name} does not exist: {path}")
+              if not any((path / filename).is_file() for filename in ("build.gradle", "build.gradle.kts")):
+                  sys.exit(f"::error::Included Android project {name} has no Gradle build file: {path}")
+              print(f"VERIFIED_PROJECT {name} {path}")
+          print("=== GENERATED tauri.settings.gradle ===")
+          print(text, end="")
+          escaped = text.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+          print(f"::notice title=Generated Tauri settings::{escaped}")
+          print("=== VERIFIED app/tauri.build.gradle.kts ===")
+          print(app_gradle.read_text(), end="")
+          PY
+      - name: Run native lifecycle JVM tests (test-only; testDebugUnitTest only, no assemble/package/sign/upload)
+        working-directory: jarvis-studio-gui/src-tauri/gen/android
+        shell: bash
+        run: |
+          set +e
+          bash ./gradlew :tauri-plugin-phone:testDebugUnitTest --no-daemon --stacktrace \
+            -I "$GITHUB_WORKSPACE/validation/robolectric-test-init.gradle.kts" 2>&1 | tee gradle-test.log
+          GRADLE_RC=${PIPESTATUS[0]}
+          echo "GRADLE_EXIT_CODE=$GRADLE_RC" >> gradle-test.log
+          exit "$GRADLE_RC"
+
+      - name: Summarize native lifecycle results (step summary and log)
+        if: always()
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import os, glob, html
+          import xml.etree.ElementTree as ET
+          out = []
+          reports = glob.glob("jarvis-studio-gui/src-tauri/tauri-plugin-phone/android/build/test-results/testDebugUnitTest/*.xml")
+          mine = [r for r in reports if r.endswith("TEST-com.jarvis.phone.NativeFollowUpLifecycleTest.xml")]
+          out.append("## Native follow-up lifecycle (real WakeWordService + NativeAudioCapture, Robolectric)")
+          out.append("")
+          out.append(f"JUnit XML files found: {len(reports)}; native lifecycle report present: {bool(mine)}")
+          for r in mine:
+              root = ET.parse(r).getroot()
+              out.append(f"tests={root.get('tests')} failures={root.get('failures')} errors={root.get('errors')} skipped={root.get('skipped')}")
+              for case in root.iter("testcase"):
+                  status = "PASS"
+                  for tag in ("failure", "error"):
+                      el = case.find(tag)
+                      if el is not None:
+                          status = "FAIL: " + " ".join(((el.get("message") or "") + " " + (el.text or "")).split())[:600]
+                  out.append(f"- {case.get('name')}: {status}")
+              sysout = root.find("system-out")
+              trace = [l for l in (sysout.text or "").splitlines() if "NATIVE_TRACE" in l] if sysout is not None else []
+              out.append("")
+              out.append("### NATIVE_TRACE")
+              out.extend("    " + l.strip() for l in trace)
+          else_msg = "" if mine else "NO native lifecycle XML report: the test did not run."
+          if else_msg: out.append(else_msg)
+          text = "\n".join(out) + "\n"
+          print(text)
+          summary = os.environ.get("GITHUB_STEP_SUMMARY")
+          if summary:
+              with open(summary, "a", encoding="utf-8") as fh: fh.write(text)
+          PY
