@@ -21,42 +21,15 @@ internal class NativeAudioCapture(
     private var transcriptBytes: ByteArray? = null
     private var error = ""
 
-    fun start(id: String, seed: ShortArray = shortArrayOf()): Map<String, Any> {
-        var failure: Throwable? = null
-        val result = synchronized(lock) {
-            require(id.isNotBlank() && id.length <= 100) { "Invalid capture session id." }
-            // A second start while active is a caller error and must NOT report a finish: that would
-            // release the pause owned by the capture that is still running.
-            check(done) { "An AudioRecord capture is already active." }
-            requestId = id
-            done = false
-            started = false
-            error = ""
-            transcriptBytes = null
-            stopRequested = AtomicBoolean(false)
-            try {
-                openAndStartLocked(id, seed)
-            } catch (t: Throwable) {
-                // Startup failure: release ownership so the next start works without cancel().
-                failure = t
-                recorder = null
-                reader = null
-                started = false
-                done = true
-                requestId = ""
-                transcriptBytes = null
-                null
-            }
-        }
-        failure?.let { t ->
-            // Report exactly once so the owner (PhonePlugin audioCapture.onFinished) ends the wake pause.
-            onFinished(id, t.message ?: t.javaClass.simpleName, false, null)
-            throw t
-        }
-        return result ?: error("Audio capture start produced no result.")
-    }
-
-    private fun openAndStartLocked(id: String, seed: ShortArray): Map<String, Any> {
+    fun start(id: String, seed: ShortArray = shortArrayOf()): Map<String, Any> = synchronized(lock) {
+        require(id.isNotBlank() && id.length <= 100) { "Invalid capture session id." }
+        check(done) { "An AudioRecord capture is already active." }
+        requestId = id
+        done = false
+        started = false
+        error = ""
+        transcriptBytes = null
+        stopRequested = AtomicBoolean(false)
         val min = AudioRecord.getMinBufferSize(
             AudioCaptureFormat.SAMPLE_RATE,
             AudioFormat.CHANNEL_IN_MONO,
@@ -70,22 +43,17 @@ internal class NativeAudioCapture(
             AudioFormat.ENCODING_PCM_16BIT,
             maxOf(min, AudioCaptureFormat.CHUNK_SAMPLES * 4),
         )
+        check(local.state == AudioRecord.STATE_INITIALIZED) { local.release(); "AudioRecord initialization failed." }
         recorder = local
-        try {
-            check(local.state == AudioRecord.STATE_INITIALIZED) { "AudioRecord initialization failed." }
-            local.startRecording()
-            check(local.recordingState == AudioRecord.RECORDSTATE_RECORDING) { "AudioRecord did not start." }
-        } catch (t: Throwable) {
-            try { local.release() } catch (_: Throwable) { }
-            throw t
-        }
+        local.startRecording()
+        check(local.recordingState == AudioRecord.RECORDSTATE_RECORDING) { local.release(); recorder = null; "AudioRecord did not start." }
         started = true
         val idAtStart = id
         reader = Thread({ recordLoop(local, idAtStart, seed) }, "NexAudioCapture").apply {
             priority = Thread.MAX_PRIORITY
             start()
         }
-        return mapOf("ok" to true, "id" to id, "done" to false, "listening" to true)
+        mapOf("ok" to true, "id" to id, "done" to false, "listening" to true)
     }
 
     private fun recordLoop(local: AudioRecord, id: String, seed: ShortArray) {
