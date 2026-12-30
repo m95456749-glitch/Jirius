@@ -239,7 +239,10 @@ class NativeFollowUpLifecycleTest {
         val busyBefore = FakeMic.trace.size
         WakeWordService.pauseForSpeech { }
         WakeWordService.resumeAfterSpeech()
-        assertTrue("startup failure must be observed by the real manager", await(5_000) { FakeMic.trace.any { it.endsWith("AR_START_BUSY") } })
+        val busyObserved = await(5_000) { FakeMic.trace.any { it.endsWith("AR_START_BUSY") } }
+        snap("E3-after-busy-wait")
+        dumpMicTrace("E3-diagnostic")
+        assertTrue("startup failure must be observed by the real manager (rearmExecuted=${rearmCount()} events=${events.takeLast(8).joinToString("|")})", busyObserved)
         val recoveredAfterBusy = await(10_000) {
             val busyIdx = FakeMic.trace.indexOfLast { it.endsWith("AR_START_BUSY") }
             busyIdx >= busyBefore && FakeMic.trace.drop(busyIdx + 1).any { it.endsWith("AR_RECORDING") }
