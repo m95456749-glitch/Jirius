@@ -128,6 +128,49 @@ jobs:
           echo "GRADLE_EXIT_CODE=$GRADLE_RC" >> gradle-test.log
           exit "$GRADLE_RC"
 
+      - name: Surface Gradle failure and test evidence as annotations (readable without log download)
+        if: always()
+        shell: bash
+        run: |
+          python3 - <<'EOPY'
+          import glob, os, re
+          import xml.etree.ElementTree as ET
+
+          def esc(text):
+              return text.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+
+          def emit(level, title, text, limit=1400):
+              chunks = [text[i:i + limit] for i in range(0, len(text), limit)] or [""]
+              for number, chunk in enumerate(chunks[:8]):
+                  print(f"::{level} title={title} ({number + 1}/{len(chunks)})::{esc(chunk)}")
+
+          log_path = "jarvis-studio-gui/src-tauri/gen/android/gradle-test.log"
+          if os.path.exists(log_path):
+              lines = open(log_path, encoding="utf-8", errors="replace").read().splitlines()
+              pattern = r"^e: |FAILED|What went wrong|Caused by|Could not|Execution failed|> Task|BUILD |GRADLE_EXIT|tests completed|NATIVE_TRACE"
+              keep = [line for line in lines if re.search(pattern, line)]
+              emit("error", "Gradle failure lines", "\n".join(keep[-120:]) or "(no matching Gradle failure lines)")
+              emit("error", "Gradle log tail", "\n".join(lines[-60:]))
+          else:
+              print("::error title=Gradle log missing::gradle-test.log was not produced")
+
+          for report in glob.glob("jarvis-studio-gui/src-tauri/tauri-plugin-phone/android/build/test-results/testDebugUnitTest/*.xml"):
+              root = ET.parse(report).getroot()
+              head = f"{os.path.basename(report)}: tests={root.get('tests')} failures={root.get('failures')} errors={root.get('errors')} skipped={root.get('skipped')}"
+              body = []
+              for case in root.iter("testcase"):
+                  status = "PASS"
+                  for tag in ("failure", "error"):
+                      element = case.find(tag)
+                      if element is not None:
+                          status = "FAIL " + " ".join(((element.get("message") or "") + " " + (element.text or "")).split())[:500]
+                  body.append(f"{case.get('classname')}.{case.get('name')}: {status}")
+              emit("notice", "JUnit results", head + "\n" + "\n".join(body))
+              system_out = root.find("system-out")
+              trace = [line for line in (system_out.text or "").splitlines() if "NATIVE_TRACE" in line] if system_out is not None else []
+              if trace:
+                  emit("notice", "NATIVE_TRACE", "\n".join(trace))
+          EOPY
       - name: Summarize native lifecycle results (step summary and log)
         if: always()
         shell: bash
