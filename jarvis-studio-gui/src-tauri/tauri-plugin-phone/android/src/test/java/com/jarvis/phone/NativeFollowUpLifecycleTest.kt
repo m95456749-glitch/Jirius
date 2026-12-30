@@ -238,12 +238,19 @@ class NativeFollowUpLifecycleTest {
         // is then a "microphone hiccup" retried by the recovery budget. Assert that real recovery path.
         FakeMic.startFailures = 1
         val busyBefore = FakeMic.trace.size
+        FakeMic.mark("TL E3_INJECT startFailures=1 rearmBefore=${rearmCount()}")
         WakeWordService.pauseForSpeech { }
         WakeWordService.resumeAfterSpeech()
+        FakeMic.mark("TL E3_RESUME_CALLED")
         val busyObserved = await(5_000) { FakeMic.trace.any { it.endsWith("AR_START_BUSY") } }
         snap("E3-after-busy-wait")
         dumpMicTrace("E3-diagnostic")
-        assertTrue("startup failure must be observed by the real manager (rearmExecuted=${rearmCount()} events=${events.takeLast(8).joinToString("|")})", busyObserved)
+        assertTrue(
+            "startup failure must be observed by the real manager (busyObserved=$busyObserved rearmExecuted=${rearmCount()} " +
+                "rearmErrors=${rearmErrors()} e3Trace=${FakeMic.trace.drop(busyBefore).takeLast(14).joinToString("|")} " +
+                "events=${events.takeLast(8).joinToString("|")})",
+            busyObserved,
+        )
         val recoveredAfterBusy = await(10_000) {
             val busyIdx = FakeMic.trace.indexOfLast { it.endsWith("AR_START_BUSY") }
             busyIdx >= busyBefore && FakeMic.trace.drop(busyIdx + 1).any { it.endsWith("AR_RECORDING") }
