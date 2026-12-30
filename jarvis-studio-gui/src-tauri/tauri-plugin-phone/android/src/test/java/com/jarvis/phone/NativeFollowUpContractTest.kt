@@ -197,6 +197,41 @@ class NativeFollowUpContractTest {
         releaseAndAwaitStandby("speech-at-ready", before)
     }
 
+    /** A0 with the READY-contract syllabic stimulus (same scene as speechExactlyAtReadyIsClipped), at 0/100/500 ms
+     *  after TTS_END (the capture starts at TTS_END here: startAfterTtsMs ~1). Onset is read from the WAV clip itself.
+     *  The stationary-tone matrix case (calibration characterisation) is kept separately and is NOT replaced by this. */
+    @Test
+    fun followUpSyllabicAfterTtsEndAt0_100_500msIsClippedWithOnsetNearSpeechStart() {
+        val report = mutableListOf<String>()
+        for (delayMs in listOf(0L, 100L, 500L)) {
+            FakeMic.reset()
+            events.clear()
+            val before = rearmExecuted()
+            val r = followUp("sy-$delayMs", firstFrameDelayMs = 0L, speechFromMs = delayMs, speechToMs = delayMs + 1_000L)
+            report += "A$delayMs done=${r.done} speech=${r.speech} onsetMs=${r.onsetFromFirstFrameMs} clipMs=${r.clipMs}"
+            assertTrue("A$delayMs: capture must end (${report.last()})", r.done)
+            assertTrue("A$delayMs: syllabic speech after TTS_END must reach a clip (${report.last()})", r.speech)
+            assertTrue(
+                "A$delayMs: clip onset must be near speech start (${report.last()})",
+                abs(r.onsetFromFirstFrameMs - delayMs) <= 100L,
+            )
+            releaseAndAwaitStandby("sy-$delayMs", before)
+        }
+        println("NATIVE_TRACE SYLLABIC-A ${report.joinToString(" | ")}")
+    }
+
+    /** Noise-only control for the same path: room noise only must not be reported as speech and must end cleanly. */
+    @Test
+    fun followUpNoiseOnlyAfterTtsEndIsNotSpeechAndEndsCleanly() {
+        FakeMic.reset()
+        events.clear()
+        val before = rearmExecuted()
+        val r = followUp("sy-noise", firstFrameDelayMs = 0L, speechFromMs = 5_000L, speechToMs = 5_000L)
+        assertTrue("noise-only capture must end", r.done)
+        assertFalse("room noise must not be reported as speech (clipMs=${r.clipMs})", r.speech)
+        releaseAndAwaitStandby("sy-noise", before)
+    }
+
     @Test
     fun speechStartingBeforeFirstFrameIsCapturedFromFirstFrame() {
         val before = rearmExecuted()

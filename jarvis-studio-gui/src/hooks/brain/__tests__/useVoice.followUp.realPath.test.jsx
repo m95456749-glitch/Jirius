@@ -8,7 +8,9 @@
  *       the barge-in and native-barge event sources, and the wake-word engine handle.
  * Timestamps are virtual (fake timers). The trace contains state and timing only: no audio
  * bytes, no transcript text, no provider payload. */
-import { createElement, useEffect } from "react";
+import { createElement, useEffect, useState } from "react";
+import { useChatActivity } from "../../useChatActivity";
+import { useChatTurns } from "../useChatTurns";
 import { act, create } from "react-test-renderer";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -255,7 +257,11 @@ vi.mock("../../../brain/platform", () => ({
   pollAssist: vi.fn(async () => ({ pressed: false, compact: false })),
 }));
 vi.mock("../../../brain/platform/webspeech", () => ({
-  webSpeechTTS: { stop: vi.fn(), speak: vi.fn(async () => {}) },
+  webSpeechTTS: {
+    stop: vi.fn(),
+    speak: vi.fn((...a) => sim.speakImpl(...a)),
+    beginStream: vi.fn(async () => null),
+  },
   speakNativeLocal: vi.fn(async () => {}),
   stopTtsForCapture: vi.fn(async () => true),
   prewarmEdgeSpeech: vi.fn(),
@@ -306,11 +312,26 @@ const { useVoice } = await import("../useVoice");
 let voice;
 let renderer;
 let props;
+let chatMessages = [];
+const stored0 = () => ({ groqKey: "gsk_test", language: "fa" });
 function App(input) {
-  const value = useVoice(input);
+  const { memoryRef, chatBase, ...voiceInput } = input;
+  const [messages, setMessages] = useState([]);
+  // REAL production chain: useChatTurns.sendMessage -> useChatActivity.begin -> React message state.
+  const activity = useChatActivity(memoryRef, setMessages, input.pushWarning);
+  const chat = useChatTurns({ ...chatBase, beginChat: activity.begin });
+  const value = useVoice({ ...voiceInput, sendMessage: chat.sendMessage });
   useEffect(() => {
     voice = value;
   });
+  useEffect(() => {
+    chatMessages = messages;
+    const users = messages.filter((m) => m.role === "user").length;
+    if (users !== sim.uiUserCount) {
+      sim.uiUserCount = users;
+      sim.ev("UI_USER_MSG", { count: users });
+    }
+  }, [messages]);
   return null;
 }
 
@@ -342,6 +363,24 @@ beforeEach(async () => {
   sim.T0 = Date.now();
   sim.assistantFailNext = 0;
   sim.ttsFailNext = 0;
+  sim.history = [];
+  sim.uiUserCount = 0;
+  sim.assistantMs = 50;
+  sim.replyMs = sim.replyMs ?? 1_500;
+  // External TTS playback boundary: the audible duration is replyMs; failure is a thrown error.
+  sim.speakImpl = async () => {
+    sim.tts = true;
+    sim.ev("TTS_START");
+    if (sim.ttsFailNext > 0) {
+      sim.ttsFailNext--;
+      sim.tts = false;
+      sim.ev("TTS_FAIL");
+      throw new Error("tts playback unavailable");
+    }
+    await sim.sleep(sim.replyMs);
+    sim.tts = false;
+    sim.ev("TTS_END");
+  };
   globalThis.localStorage = {
     getItem: (k) =>
       k === "STT_PROVIDER" ? "groq" : k === "ENABLE_EXPERIMENTAL_STT" ? "true" : null,
@@ -352,7 +391,7 @@ beforeEach(async () => {
   vi.stubGlobal("navigator", { userAgent: "Android", vibrate: vi.fn() });
   vi.stubGlobal("document", new EventTarget());
   props = {
-    stored: { groqKey: "gsk_test", language: "fa" },
+    stored: stored0(),
     setStored: vi.fn(),
     secretsReady: true,
     setStatus: vi.fn(),
@@ -362,29 +401,52 @@ beforeEach(async () => {
     listenStartingRef: { current: false },
     voiceMarksRef: { current: null },
     turnAbortRef: { current: null },
-    // assistant boundary: its duration is the TTS playback; resolve = playback finished (TTS_END)
-    sendMessage: vi.fn(async (text) => {
-      sim.ev("USER_COMMIT", { len: text.length, seq: sim.sent.length + 1 });
-      sim.sent.push(text);
-      if (sim.assistantFailNext > 0) {
-        sim.assistantFailNext--;
-        sim.ev("ASSISTANT_FAIL");
-        throw new Error("assistant unavailable");
-      }
-      sim.tts = true;
-      sim.ev("TTS_START");
-      if (sim.ttsFailNext > 0) {
-        // Reply was delivered; only the playback boundary fails (separate from the assistant failure above).
-        sim.ttsFailNext--;
-        sim.tts = false;
-        sim.ev("TTS_FAIL");
-        throw new Error("tts playback unavailable");
-      }
-      await sim.sleep(sim.replyMs);
-      sim.tts = false;
-      sim.ev("TTS_END");
-      return true;
-    }),
+    memoryRef: {
+      // Persistence boundary only: the history store. Counts the entries the real begin() writes.
+      current: {
+        beginChatTurn: vi.fn(async (user, reply) => {
+          sim.ev("USER_COMMIT", {
+            len: String(user.content || "").length,
+            seq: sim.sent.length + 1,
+          });
+          sim.sent.push(user.content);
+          sim.history.push({ user: user.uiId, reply: reply.uiId });
+          return true;
+        }),
+      },
+    },
+    chatBase: {
+      brainRef: {
+        current: {
+          // External assistant boundary. Its outcome is the reply text; failure is a thrown error.
+          ask: vi.fn(async () => {
+            sim.ev("ASSISTANT_START");
+            if (sim.assistantFailNext > 0) {
+              sim.assistantFailNext--;
+              sim.ev("ASSISTANT_FAIL");
+              throw new Error("assistant unavailable");
+            }
+            await sim.sleep(sim.assistantMs);
+            sim.ev("ASSISTANT_READY");
+            return "reply text";
+          }),
+          executeAction: vi.fn(async () => ({ ok: true, summary: "done" })),
+        },
+      },
+      busyRef: { current: false },
+      userInteractedRef: { current: false },
+      mutedRef: { current: false },
+      voiceMarksRef: { current: null },
+      companionNoteRef: { current: null },
+      phoneTaskStopRef: { current: false },
+      turnAbortRef: { current: null },
+      storedRef: { current: { ...stored0(), tts: "android", agentMode: false } },
+      pcRef: { current: null },
+      pcCommandRef: { current: false },
+      sendConfig: vi.fn(),
+      setStatus: vi.fn(),
+      pushWarning: vi.fn((m) => sim.ev("WARNING", { len: String(m || "").length })),
+    },
     pushWarning: vi.fn((m) => sim.ev("WARNING", { len: String(m || "").length })),
     warmUp: vi.fn(),
   };
@@ -736,4 +798,83 @@ describe("gate E2: TTS playback failure is separate from assistant failure", () 
       "fresh wake after TTS failure",
     );
   });
+});
+
+/** REAL chat chain: useChatTurns.sendMessage -> useChatActivity.begin -> React message state.
+ *  Only the assistant (`brain.ask`), TTS playback and the history persistence boundary are mocked. */
+describe("real chat chain: user message and history per turn", () => {
+  const standbyCount = () =>
+    sim.events.filter((e) => e.name === "LEASE" && e.captureActive === false).length;
+  const uiEvents = () => sim.events.filter((e) => e.name === "UI_USER_MSG");
+
+  it("wake + 10 follow-ups: one user message per heard turn, created only after its STT_END, one history entry each", async () => {
+    sim.plan = [{ startDelayMs: 50, speechFromReadyMs: 0, speechMs: 1000 }];
+    for (let i = 0; i < 10; i++)
+      sim.plan.push({ startDelayMs: 50, speechFromReadyMs: 0, speechMs: 800 });
+    sim.plan.push({ startDelayMs: 50, speechFromReadyMs: null });
+    void voice.startContinuousVoice(true);
+    await until(() => standbyCount() >= 1, "standby after 10 follow-ups", 120_000);
+    await flush(1_000);
+    const heard = sim.events.filter((e) => e.name === "STT_END" && e.heard);
+    expect(heard.length, trace("chat 11 turns")).toBe(11);
+    expect(count("USER_COMMIT"), trace("chat commit")).toBe(11);
+    expect(sim.history.length, trace("chat history")).toBe(11);
+    expect(uiEvents().length, trace("chat ui user messages")).toBe(11);
+    uiEvents().forEach((e, i) => {
+      expect(e.count, `ui count at turn ${i + 1}`).toBe(i + 1);
+      expect(
+        e.t >= heard[i].t,
+        `user message ${i + 1} created before its STT_END (ui=${e.t} stt=${heard[i].t})`,
+      ).toBe(true);
+    });
+    expect(count("VIOLATION_CAPTURE_DURING_TTS")).toBe(0);
+  }, 240_000);
+
+  it("assistant failure and TTS playback failure add no duplicate or ghost user message", async () => {
+    sim.plan = [
+      { startDelayMs: 50, speechFromReadyMs: 0, speechMs: 1000 },
+      { startDelayMs: 50, speechFromReadyMs: 0, speechMs: 900 },
+    ];
+    void voice.startContinuousVoice(true);
+    await until(() => count("TTS_END") >= 1, "turn 1 reply");
+    sim.assistantFailNext = 1;
+    await until(() => standbyCount() >= 1, "standby after assistant failure", 120_000);
+    await flush(1_000);
+    expect(count("ASSISTANT_FAIL")).toBe(1);
+    expect(sim.history.length, trace("assistant failure history")).toBe(2);
+    expect(uiEvents().at(-1)?.count, trace("assistant failure ui")).toBe(2);
+
+    const before = { heard: count("STT_END"), hist: sim.history.length, ui: uiEvents().length };
+    sim.plan.push(
+      { startDelayMs: 50, speechFromReadyMs: 0, speechMs: 1000 },
+      { startDelayMs: 50, speechFromReadyMs: 0, speechMs: 900 },
+    );
+    void voice.startContinuousVoice(true);
+    await until(() => count("TTS_END") >= 2, "fresh wake turn reply");
+    sim.ttsFailNext = 1;
+    await until(() => standbyCount() >= 2, "standby after TTS failure", 120_000);
+    await flush(1_000);
+    expect(count("TTS_FAIL")).toBe(1);
+    const heardDelta = count("STT_END") - before.heard;
+    expect(sim.history.length - before.hist, trace("tts failure history")).toBe(heardDelta);
+    expect(uiEvents().length - before.ui, trace("tts failure ui")).toBe(heardDelta);
+  }, 240_000);
+
+  it("10 independent wake turns: each adds exactly one user message and one history entry", async () => {
+    for (let i = 1; i <= 10; i++) {
+      const hist = sim.history.length;
+      const ui = uiEvents().length;
+      const stby = standbyCount();
+      sim.plan.push(
+        { startDelayMs: 50, speechFromReadyMs: 0, speechMs: 900 },
+        { startDelayMs: 50, speechFromReadyMs: null },
+      );
+      void voice.startContinuousVoice(true);
+      await until(() => standbyCount() > stby, `wake turn ${i} standby`, 120_000);
+      await flush(1_000);
+      expect(sim.history.length - hist, `wake turn ${i} history`).toBe(1);
+      expect(uiEvents().length - ui, `wake turn ${i} ui user message`).toBe(1);
+    }
+    expect(uiEvents().at(-1)?.count).toBe(sim.uiUserCount);
+  }, 360_000);
 });
