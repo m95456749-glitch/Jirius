@@ -20,6 +20,7 @@ export default defineConfig({ test: { include: [
   'src/brain/platform/__tests__/voiceDiagnostics.test.ts',
   'src/brain/platform/__tests__/wakeword.handoff-disposition.test.ts',
   'src/brain/platform/__tests__/wakeword.missing-state.test.ts',
+  'src/brain/platform/__tests__/wakeword.exact-device-sequence.test.ts',
   'src/hooks/brain/useChatTurns.test.jsx',
   'src/hooks/brain/useConversations.test.jsx',
   'src/brain/platform/edgeTtsConsent.test.ts',

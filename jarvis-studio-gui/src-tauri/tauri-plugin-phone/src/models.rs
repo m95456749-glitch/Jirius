@@ -197,6 +197,10 @@ pub struct WakeStateResponse {
     /// JS reads it for the HUD and the final command only; it never starts a second one.
     #[serde(default, rename = "nativeSpeech", skip_serializing_if = "Option::is_none")]
     pub native_speech: Option<serde_json::Value>,
+    /// Kotlin reports whether this detection's clip was captured on the app-owned AudioRecord
+    /// (native handoff). Without this field serde drops the key and JS never sees it.
+    #[serde(default, rename = "nativeHandoff", skip_serializing_if = "Option::is_none")]
+    pub native_handoff: Option<bool>,
 }
 
 /// Polled TTS state so JS can hold "speaking" (and anything gated on it, like the

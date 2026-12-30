@@ -637,12 +637,15 @@ export class WakeWordListener {
       this.dispatchWake({ wav: st.preRoll, speech: st.speech !== false, nativeHandoff: true, seq });
       return;
     }
-    if (st.pausedForSpeech) {
+    // A paused poll with a captured clip for a still-unhandled pending sequence falls
+    // through to the pending-clip dispatch below (same handoff path, once per seq). A paused
+    // poll without that clip never marks the sequence handled: the clip may still arrive.
+    const pausedClipForPendingSeq = Boolean(st.pausedForSpeech && st.pending && st.preRoll && seq > 0 && this.pendingHandledSeq !== seq);
+    if (st.pausedForSpeech && !pausedClipForPendingSeq) {
       recordPollDisposition("paused_for_speech");
       // Ignore stale detections gathered just before playback paused the recorder;
       // they must not be transcribed as new user speech after NEX finishes.
       if (this.lastSeq < 0 || seq > this.lastSeq) this.lastSeq = seq;
-      if (st.pending && seq > 0) this.pendingHandledSeq = seq;
       this.notListeningStreak = 0;
       return;
     }

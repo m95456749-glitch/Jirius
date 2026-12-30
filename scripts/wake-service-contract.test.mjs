@@ -242,3 +242,13 @@ test('manual-path STT retries audio-busy errors once without dropping the sessio
   assert.match(speech, /RECOGNIZER_BUSY_RETRY_DELAY_MS/);
   assert.doesNotMatch(speech, /EXTRA_PREFER_OFFLINE/);
 });
+
+test('poll_wake_word response serializes nativeHandoff so JS receives the native handoff flag', () => {
+  const models = readFileSync('jarvis-studio-gui/src-tauri/tauri-plugin-phone/src/models.rs', 'utf8');
+  const desktop = readFileSync('jarvis-studio-gui/src-tauri/tauri-plugin-phone/src/desktop.rs', 'utf8');
+  const struct = models.slice(models.indexOf('pub struct WakeStateResponse'));
+  const body = struct.slice(0, struct.indexOf('\n}\n'));
+  assert.match(body, /rename = "nativeHandoff"/);
+  assert.match(body, /pub native_handoff: Option<bool>/);
+  assert.match(desktop, /native_speech: None, native_handoff: None \}/);
+});
