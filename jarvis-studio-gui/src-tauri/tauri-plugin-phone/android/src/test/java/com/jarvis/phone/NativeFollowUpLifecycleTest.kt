@@ -104,6 +104,20 @@ class NativeFollowUpLifecycleTest {
         snap("3-tts-end")
         assertTrue("rearm must follow TTS completion once speechActive clears", rearmed)
     }
+    @Test
+    fun ttsEndInjectedAt0_100_500msAfterLeaseReleaseRearmsExactlyOnce() {
+        for (delayMs in listOf(0L, 100L, 500L)) {
+            WakeWordService.pauseForSpeech { }
+            setCaptureLease(true)
+            setCaptureLease(false) // follow-up released the lease while TTS still owns the flag
+            Thread.sleep(delayMs)
+            WakeWordService.resumeAfterSpeech() // TTS end injected at delayMs after the release
+            val rearmed = await(5_000) { !WakeWordService.isPausedForSpeech }
+            snap("tts-end-at-${delayMs}ms")
+            assertTrue("rearm must follow TTS end at ${delayMs} ms", rearmed)
+        }
+        assertEquals("exactly one rearm per injected TTS end", 3, events.count { it.startsWith("REARM_EXECUTED/") })
+    }
 
     @Test
     fun nativeStartIsReadyWithoutFirstFrameAndCancelsCleanly() {
