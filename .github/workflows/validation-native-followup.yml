@@ -139,44 +139,44 @@ jobs:
           def esc(text):
               return text.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
 
-          def emit(level, title, text, limit=1400, max_chunks=40):
+          def emit(level, title, text, limit=1400, max_chunks=12):
               chunks = [text[i:i + limit] for i in range(0, len(text), limit)] or [""]
               for number, chunk in enumerate(chunks[:max_chunks]):
                   print(f"::{level} title={title} ({number + 1}/{len(chunks)})::{esc(chunk)}")
 
-          trace = []
+          trace, lifecycle, failures, others = [], [], [], []
           log_path = "jarvis-studio-gui/src-tauri/gen/android/gradle-test.log"
           if os.path.exists(log_path):
               lines = open(log_path, encoding="utf-8", errors="replace").read().splitlines()
-              pattern = r"^e: |FAILED|AssertionError|Exception|What went wrong|Caused by|Could not|Execution failed|BUILD |GRADLE_EXIT|tests completed|expected"
-              keep = [line for line in lines if re.search(pattern, line)]
-              emit("error", "Gradle failure lines", "\n".join(keep[-120:]) or "(no matching Gradle failure lines)")
-              emit("error", "Gradle log tail", "\n".join(lines[-40:]))
               trace += [line.strip() for line in lines if "NATIVE_TRACE" in line]
-          else:
-              print("::error title=Gradle log missing::gradle-test.log was not produced")
+              failures += [line for line in lines if re.search(r"^e: |FAILED|AssertionError|What went wrong|Caused by|Could not|Execution failed|BUILD |expected", line)][-60:]
 
-          for report in glob.glob("jarvis-studio-gui/src-tauri/tauri-plugin-phone/android/build/test-results/testDebugUnitTest/*.xml"):
+          for report in sorted(glob.glob("jarvis-studio-gui/src-tauri/tauri-plugin-phone/android/build/test-results/testDebugUnitTest/*.xml")):
               root = ET.parse(report).getroot()
-              head = f"{os.path.basename(report)}: tests={root.get('tests')} failures={root.get('failures')} errors={root.get('errors')} skipped={root.get('skipped')}"
-              body = []
-              for case in root.iter("testcase"):
-                  status = "PASS"
-                  for tag in ("failure", "error"):
-                      element = case.find(tag)
-                      if element is not None:
-                          status = "FAIL " + " ".join(((element.get("message") or "") + " " + (element.text or "")).split())[:500]
-                  body.append(f"{case.get('classname')}.{case.get('name')}: {status}")
-              emit("notice", "JUnit results", head + "\n" + "\n".join(body))
+              name = os.path.basename(report)
               system_out = root.find("system-out")
               if system_out is not None and system_out.text:
                   trace += [line.strip() for line in system_out.text.splitlines() if "NATIVE_TRACE" in line]
+              if "NativeFollowUpLifecycleTest" in name:
+                  lifecycle.append(f"{name}: tests={root.get('tests')} failures={root.get('failures')} errors={root.get('errors')}")
+                  for case in root.iter("testcase"):
+                      status = "PASS"
+                      for tag in ("failure", "error"):
+                          element = case.find(tag)
+                          if element is not None:
+                              status = "FAIL " + " ".join(((element.get("message") or "") + " " + (element.text or "")).split())[:400]
+                      lifecycle.append(f"{case.get('name')}: {status}")
+              else:
+                  others.append(f"{name}:{root.get('tests')}/{root.get('failures')}/{root.get('errors')}")
 
           seen = []
           for line in trace:
               if line not in seen:
                   seen.append(line)
-          emit("notice", "NATIVE_TRACE", "\n".join(seen), max_chunks=60)
+          emit("notice", "NATIVE_TRACE", "\n".join(seen), max_chunks=30)
+          emit("notice", "Lifecycle JUnit", "\n".join(lifecycle) or "(no lifecycle report)", max_chunks=6)
+          emit("error", "Failure lines", "\n".join(failures) or "(none)", max_chunks=4)
+          emit("notice", "Other JUnit reports", "; ".join(others) or "(none)", max_chunks=2)
           EOPY
       - name: Summarize native lifecycle results (step summary and log)
         if: always()
