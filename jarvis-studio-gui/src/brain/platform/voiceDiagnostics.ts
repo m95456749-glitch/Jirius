@@ -46,6 +46,7 @@ export interface VoiceDiagnosticEvent {
   pendingHandledSeq?: number;
   waitingForClipSeq?: number | null;
   hasAttachedClip?: boolean;
+  nativeHandoffType?: string;
 }
 
 export interface VoiceDiagnosticInput {
@@ -135,6 +136,27 @@ function safeHandoffDisposition(value: unknown): HandoffDisposition | undefined 
     ? value as HandoffDisposition : undefined;
 }
 
+const VALUE_TYPES = new Set(["boolean", "undefined", "string", "number", "object", "function", "bigint", "symbol"]);
+function safeValueType(value: unknown): string {
+  return typeof value === "string" && VALUE_TYPES.has(value) ? value : "other";
+}
+
+/** Allow-listed booleans and sequence numbers only; absent or wrong-typed values stay undefined. */
+function copyNativeStateFields(event: VoiceDiagnosticEvent, input: VoiceDiagnosticInput): void {
+  for (const key of ["pending", "nativeHandoff", "speech", "listening", "pausedForSpeech", "stoppedByUser", "listenerOn", "handling", "hasAttachedClip"] as const) {
+    if (typeof input[key] === "boolean") event[key] = input[key];
+  }
+  for (const key of ["seq", "lastSeq", "pendingHandledSeq"] as const) {
+    const value = safeSequence(input[key]);
+    if (value !== undefined) event[key] = value;
+  }
+  if (input.waitingForClipSeq === null) event.waitingForClipSeq = null;
+  else {
+    const waitingForClipSeq = safeSequence(input.waitingForClipSeq);
+    if (waitingForClipSeq !== undefined) event.waitingForClipSeq = waitingForClipSeq;
+  }
+}
+
 function safeReason(value: unknown): string {
   return typeof value === "string" && ALLOWED_REASONS.has(value) ? value : "unknown";
 }
@@ -178,18 +200,12 @@ export function recordVoiceDiagnostic(input: VoiceDiagnosticInput): VoiceDiagnos
       const outcome = safeHandoffDisposition(input.outcome);
       if (disposition !== undefined) event.disposition = disposition;
       if (outcome !== undefined) event.outcome = outcome;
-      for (const key of ["pending", "nativeHandoff", "speech", "listening", "pausedForSpeech", "stoppedByUser", "listenerOn", "handling", "hasAttachedClip"] as const) {
-        if (typeof input[key] === "boolean") event[key] = input[key];
-      }
-      for (const key of ["seq", "lastSeq", "pendingHandledSeq"] as const) {
-        const value = safeSequence(input[key]);
-        if (value !== undefined) event[key] = value;
-      }
-      if (input.waitingForClipSeq === null) event.waitingForClipSeq = null;
-      else {
-        const waitingForClipSeq = safeSequence(input.waitingForClipSeq);
-        if (waitingForClipSeq !== undefined) event.waitingForClipSeq = waitingForClipSeq;
-      }
+      copyNativeStateFields(event, input);
+    }
+    // Pre-gate native state rides on the existing CLIP_POLL_MISSING event only (no extra event per poll).
+    if (input.stage === "CLIP_POLL_MISSING") {
+      copyNativeStateFields(event, input);
+      if (input.nativeHandoffType !== undefined) event.nativeHandoffType = safeValueType(input.nativeHandoffType);
     }
     events.push(event);
     if (events.length > VOICE_DIAGNOSTIC_LIMIT) events = events.slice(-VOICE_DIAGNOSTIC_LIMIT);
@@ -328,7 +344,17 @@ export function formatSanitizedVoiceLog(source: readonly VoiceDiagnosticEvent[] 
     event.waitingForClipSeq === undefined ? "" : `waitingForClipSeq=${event.waitingForClipSeq ?? "none"}`,
     event.hasAttachedClip === undefined ? "" : `hasAttachedClip=${event.hasAttachedClip}`,
     `reason=${event.reasonCode}`,
+    ...preGateTokens(event),
   ].filter(Boolean).join(" ")).join("\n");
+}
+
+/** Pre-gate CLIP_POLL_MISSING state: print explicit absent/type markers so absence is never shown as false. */
+function preGateTokens(event: VoiceDiagnosticEvent): string[] {
+  if (event.nativeHandoffType === undefined) return [];
+  const absent = (["pending", "nativeHandoff", "speech", "listening", "pausedForSpeech", "stoppedByUser"] as const)
+    .filter((key) => event[key] === undefined)
+    .map((key) => `${key}=absent`);
+  return [...absent, `nativeHandoffType=${event.nativeHandoffType}`];
 }
 
 /** Test-only reset helper also documents that the store is process-local, not persistent. */

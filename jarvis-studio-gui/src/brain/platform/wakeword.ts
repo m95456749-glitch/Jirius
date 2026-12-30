@@ -491,6 +491,26 @@ export class WakeWordListener {
     this.clipWaitDiagnostics.delete(seq);
   }
 
+  /** Safe, boolean/sequence-only snapshot of the native poll state, read before any gate mutates JS state. */
+  private missingPreGateState(seq: number, st: { pending?: unknown; nativeHandoff?: unknown; speech?: unknown; listening?: unknown; pausedForSpeech?: unknown; stoppedByUser?: unknown }) {
+    if (seq <= 0) return {};
+    const bool = (value: unknown) => typeof value === "boolean" ? value : undefined;
+    return {
+      pending: bool(st.pending),
+      nativeHandoff: bool(st.nativeHandoff),
+      nativeHandoffType: typeof st.nativeHandoff,
+      speech: bool(st.speech),
+      listening: bool(st.listening),
+      pausedForSpeech: bool(st.pausedForSpeech),
+      stoppedByUser: bool(st.stoppedByUser),
+      listenerOn: this.on,
+      handling: this.handling,
+      lastSeq: this.lastSeq,
+      pendingHandledSeq: this.pendingHandledSeq,
+      waitingForClipSeq: this.clipWaitDiagnostics.has(seq) ? seq : null,
+    };
+  }
+
   private recordHandoffDisposition(input: {
     phase: "poll" | "onwake_entry" | "early_return" | "preblob";
     disposition?: "dispatch" | "stopped_by_user" | "paused_for_speech" | "pending_handled" | "baseline" | "sequence_not_advanced" | "listener_off" | "already_handling" | "busy_cancelled" | "no_clip" | "no_speech" | "listener_stopped";
@@ -579,7 +599,8 @@ export class WakeWordListener {
     const clipState = `${seq}:${Boolean(st.preRoll)}`;
     if (clipState !== this.lastClipPollState) {
       this.lastClipPollState = clipState;
-      recordVoiceDiagnostic({ source: "JS", turnId: seq, stage: st.preRoll ? "CLIP_POLL_ATTACHED" : "CLIP_POLL_MISSING", status: st.preRoll ? "success" : "empty", reasonCode: st.preRoll ? "none" : "clip_missing", encodedLength: st.preRoll?.length });
+      // Pre-gate snapshot: taken before any handoff gate, dedupe or sequence mutation below.
+      recordVoiceDiagnostic({ source: "JS", turnId: seq, stage: st.preRoll ? "CLIP_POLL_ATTACHED" : "CLIP_POLL_MISSING", status: st.preRoll ? "success" : "empty", reasonCode: st.preRoll ? "none" : "clip_missing", encodedLength: st.preRoll?.length, ...(st.preRoll ? {} : this.missingPreGateState(seq, st)) });
     }
     if (!this.firstPollDiagnostic || st.pending || st.preRoll) {
       const ackKey = `${seq}:${Boolean(st.preRoll)}`;
