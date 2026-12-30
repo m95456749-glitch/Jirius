@@ -5,7 +5,7 @@ import kotlin.math.sqrt
 /** Pure PCM/VAD policy, kept Android-free for deterministic JVM tests. */
 internal class AudioCaptureVad(
     private val sampleRate: Int = 16_000,
-    private val trailingSilenceMs: Long = 2_000L,
+    private val trailingSilenceMs: Long = 1_500L,
     private val minimumRms: Float = 0.0025f,
     private val noiseMultiplier: Float = 1.5f,
     private val calibrationFrames: Int = 8,
@@ -86,5 +86,5 @@ internal object AudioCaptureFormat {
     const val BITS_PER_SAMPLE = 16
     const val CHUNK_SAMPLES = 1_280 // 80 ms
     const val PRE_ROLL_MS = 1_500
-    const val TRAILING_SILENCE_MS = 2_000L
+    const val TRAILING_SILENCE_MS = 1_500L
 }

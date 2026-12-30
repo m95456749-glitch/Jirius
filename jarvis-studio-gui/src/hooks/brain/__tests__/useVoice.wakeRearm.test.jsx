@@ -239,6 +239,28 @@ async function runTurn(seq, { fail = false, holdMs = 3000 } = {}) {
   return events;
 }
 
+describe("follow-up window after a wake reply (real useVoice + WakeWordListener)", () => {
+  it("keeps the mic open after the reply, dispatches speech without the wake word, and returns to wake standby after silence", async () => {
+    expect(native.detect(1)).toBe(true);
+    expect(await until(() => sent.length === 1), "command reaches chat").toBe(true);
+    assistant(); // reply and TTS complete: the production completion path runs from here
+    // The follow-up mic opens right after the reply and holds the conversation lease.
+    expect(await until(() => native.turn?.terminal === true && Boolean(stt.mic?.done)), "follow-up mic opens after the reply").toBe(true);
+    expect(native.paused, "native stays paused while the follow-up mic is open").toBe(true);
+    expect(native.armed, "no wake-word standby while the follow-up window is open").toBe(false);
+    // The user keeps talking without saying the wake word.
+    stt.text = "کار دیگری بکن";
+    stt.mic.done({ heard: true, silenceMs: 1000 }); // the recorder hands over the end descriptor
+    expect(await until(() => sent.length === 2), "follow-up speech is dispatched without the wake word").toBe(true);
+    expect(sent[1]).toBe("کار دیگری بکن");
+    assistant(); // second reply completes; no further speech arrives
+    // Silence beyond the follow-up window releases the lease and returns to wake standby.
+    expect(await until(() => native.armed), "silence returns to wake standby").toBe(true);
+    expect(sent, "silence adds no chat turn").toHaveLength(2);
+    expect(stt.transcribed, "one STT attempt per spoken turn, none for silence").toBe(2);
+  });
+});
+
 describe("wake → chat → TTS → rearm (real useVoice + WakeWordListener)", () => {
   it("E1 regression: assistant/TTS error and the follow-up mic cannot reopen → the lease is released and the mic rearms", async () => {
     vi.mocked(ensureMicrophonePermission).mockResolvedValue({ ok: false, summary: "microphone denied" });

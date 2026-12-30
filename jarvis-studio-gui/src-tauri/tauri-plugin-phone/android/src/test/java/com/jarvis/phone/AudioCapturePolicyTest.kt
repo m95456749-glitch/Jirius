@@ -28,16 +28,17 @@ class AudioCapturePolicyTest {
         assertTrue(vad.speechStarted)
     }
 
-    @Test fun endpointRequiresTwoSecondsOfTrailingSilenceAndToleratesShortPause() {
+    @Test fun endpointRequiresOneAndAHalfSecondsOfTrailingSilenceAndToleratesShortPause() {
         val vad = AudioCaptureVad()
         repeat(8) { vad.accept(tone(30)) }
         vad.accept(tone(900)); vad.accept(tone(900))
         assertTrue(vad.speechStarted)
         repeat(12) { assertFalse(vad.accept(tone(0))) } // 960 ms pause
         assertFalse(vad.ended)
-        repeat(13) { if (it < 12) assertFalse(vad.accept(tone(0))) else assertTrue(vad.accept(tone(0))) }
+        // 1.5 s endpoint: 19 silent frames of 80 ms (1520 ms); 18 frames (1440 ms) must not end it.
+        repeat(7) { if (it < 6) assertFalse(vad.accept(tone(0))) else assertTrue(vad.accept(tone(0))) }
         assertTrue(vad.ended)
-        assertEquals(2_000L, vad.trailingSilenceMillis())
+        assertEquals(1_520L, vad.trailingSilenceMillis())
     }
 
     @Test fun maxDurationClosesEvenWhenSpeechContinues() {
