@@ -65,12 +65,19 @@ export function useWhatsApp({
       }
       busyRef.current = true;
       setStatus("thinking");
-      const chat = await beginChat(
-        c.text,
-        `💬 WhatsApp from ${c.sender}: ${c.text}`,
-        undefined,
-        true,
-      );
+      let chat;
+      try {
+        chat = await beginChat(
+          c.text,
+          `💬 WhatsApp from ${c.sender}: ${c.text}`,
+          undefined,
+          true,
+        );
+      } catch (error) {
+        busyRef.current = false;
+        setStatus("idle");
+        throw error;
+      }
       phoneTaskStopRef.current = false;
       let reply;
       try {

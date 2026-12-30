@@ -24,6 +24,7 @@ export default defineConfig({ test: { include: [
   'src/hooks/brain/__tests__/useVoice.wakeRearm.test.jsx',
   'src/hooks/brain/__tests__/useChatTranscript.ordering.test.jsx',
   'src/hooks/brain/useChatTurns.test.jsx',
+  'src/hooks/brain/__tests__/useChatTurns.busyRefusal.test.jsx',
   'src/hooks/brain/useConversations.test.jsx',
   'src/brain/platform/edgeTtsConsent.test.ts',
   'src/brain/platform/geminiTtsConsent.test.ts',

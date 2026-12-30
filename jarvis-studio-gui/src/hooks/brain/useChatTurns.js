@@ -73,7 +73,9 @@ export function useChatTurns({
       voiceMarksRef.current = null;
       const spokenCue = companionNoteRef?.current || "";
       if (companionNoteRef) companionNoteRef.current = null;
-      if (!t || busyRef.current || !brainRef.current) return;
+      if (!t) return;
+      // Refused, not accepted: the caller (wake delivery) must not report success.
+      if (busyRef.current || !brainRef.current) return false;
       // Only a plain request: a routine run, a photo or a shared link has its own display.
       if (searchNextRef.current && !display && !action) {
         display = t;
@@ -106,7 +108,7 @@ export function useChatTurns({
         setStatus("idle");
         pushWarning(publicChatError(error));
         if (voice) throw error;
-        return;
+        return false;
       }
       const displayReply = async (text) => {
         if (!chat.showReply) { await chat.finish(text); return; }
@@ -342,7 +344,15 @@ export function useChatTurns({
       const stop = new AbortController();
       turnAbortRef.current = stop;
       setStatus("thinking");
-      const chat = await beginChat(`Continue saved task: ${task.goal}`);
+      let chat;
+      try {
+        chat = await beginChat(`Continue saved task: ${task.goal}`);
+      } catch (error) {
+        if (turnAbortRef.current === stop) turnAbortRef.current = null;
+        busyRef.current = false;
+        setStatus("idle");
+        throw error;
+      }
       try {
         const reply = await brainRef.current.resumeWorkflow(task.workflowId, token, {
           ...chat.request,
@@ -395,7 +405,14 @@ export function useChatTurns({
       }
       busyRef.current = true;
       setStatus("thinking");
-      const chat = await beginChat(text, `💻 From your PC: ${text}`, undefined, true);
+      let chat;
+      try {
+        chat = await beginChat(text, `💻 From your PC: ${text}`, undefined, true);
+      } catch (error) {
+        busyRef.current = false;
+        setStatus("idle");
+        throw error;
+      }
       phoneTaskStopRef.current = false;
       let ok = false;
       let reply;

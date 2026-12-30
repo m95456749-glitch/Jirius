@@ -407,7 +407,7 @@ export function useVoice({
       const ours = continuousRef.current;
       if (ours) voiceTurnRef.current = true;
       try {
-        await sendMessage(text); // appends the user bubble + asks the brain
+        return await sendMessage(text); // appends the user bubble + asks the brain; false = refused
       } finally {
         if (ours) voiceTurnRef.current = false;
       }
@@ -1138,9 +1138,11 @@ export function useVoice({
         }
         try {
           if (!chatHandlerAvailable) throw new Error("Wake command delivery handler is unavailable.");
-          await wakeHandlersRef.current.sendHeard(text, heard, true);
-          commandDelivered = true;
-          emitWakeDiagnosticToast("[WAKE 4] Command delivered to chat");
+          const accepted = await wakeHandlersRef.current.sendHeard(text, heard, true);
+          commandDelivered = accepted !== false;
+          emitWakeDiagnosticToast(commandDelivered
+            ? "[WAKE 4] Command delivered to chat"
+            : "[WAKE 4] Dropped: chat busy, command not accepted");
         } catch (error) {
           emitWakeDiagnosticToast("[WAKE 4] Dropped: chat handler rejected command");
           if (!bargePendingRef.current) throw error;

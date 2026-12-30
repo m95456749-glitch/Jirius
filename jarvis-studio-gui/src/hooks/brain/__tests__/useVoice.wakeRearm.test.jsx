@@ -151,7 +151,7 @@ const native = new FakeNative();
 bridge.invoke.mockImplementation(async (command, args) => native.handle(command, args));
 
 // ── harness ───────────────────────────────────────────────────────────────────────────
-let voice; let props; let renderer; let sent; let assistant; let assistantFail;
+let voice; let props; let renderer; let sent; let assistant; let assistantFail; let refuseNext = false;
 function App(input) { const value = useVoice(input); useEffect(() => { voice = value; }); return null; }
 const advance = async (ms) => { await act(async () => { await vi.advanceTimersByTimeAsync(ms); }); };
 
@@ -164,7 +164,7 @@ beforeEach(async () => {
   vi.stubGlobal("window", Object.assign(new EventTarget(), { __TAURI_INTERNALS__: {} }));
   vi.stubGlobal("navigator", { userAgent: "Android", vibrate: vi.fn() });
   vi.stubGlobal("document", Object.assign(new EventTarget(), { visibilityState: "visible" }));
-  sent = []; assistant = null; assistantFail = null;
+  sent = []; assistant = null; assistantFail = null; refuseNext = false;
   vi.mocked(ensureMicrophonePermission).mockReset().mockResolvedValue({ ok: true });
   const voiceMarksRef = { current: null };
   props = {
@@ -174,6 +174,7 @@ beforeEach(async () => {
     listeningRef: { current: false }, listenStartingRef: { current: false },
     voiceMarksRef, turnAbortRef: { current: null },
     sendMessage: vi.fn(async (text) => {
+      if (refuseNext) { refuseNext = false; return false; } // chat busy: nothing accepted
       sent.push(text);
       // The assistant reply + TTS playback is external: held until the test releases it.
       await new Promise((resolve, reject) => { assistant = resolve; assistantFail = reject; });
@@ -242,6 +243,15 @@ describe("wake → chat → TTS → rearm (real useVoice + WakeWordListener)", (
   it("E1 regression: assistant/TTS error and the follow-up mic cannot reopen → the lease is released and the mic rearms", async () => {
     vi.mocked(ensureMicrophonePermission).mockResolvedValue({ ok: false, summary: "microphone denied" });
     await runTurn(1, { fail: true });
+  });
+
+  it("a wake command refused by a busy chat is reported as not delivered and the lease still releases", async () => {
+    refuseNext = true;
+    expect(native.detect(1)).toBe(true);
+    expect(await until(() => native.turn?.terminal === true), "turn reaches terminal").toBe(true);
+    expect(native.log.filter((e) => /^turn_complete seq=1 outcome=error/.test(e)), "refusal is not a success").toHaveLength(1);
+    expect(sent, "nothing was accepted into chat").toHaveLength(0);
+    expect(await until(() => native.armed), "lease released; the mic rearms").toBe(true);
   });
 
   it("ten consecutive wake conversations rearm each time (turn 7: assistant/TTS failure and follow-up mic cannot reopen)", async () => {
