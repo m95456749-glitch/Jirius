@@ -139,18 +139,20 @@ jobs:
           def esc(text):
               return text.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
 
-          def emit(level, title, text, limit=1400):
+          def emit(level, title, text, limit=1400, max_chunks=40):
               chunks = [text[i:i + limit] for i in range(0, len(text), limit)] or [""]
-              for number, chunk in enumerate(chunks[:8]):
+              for number, chunk in enumerate(chunks[:max_chunks]):
                   print(f"::{level} title={title} ({number + 1}/{len(chunks)})::{esc(chunk)}")
 
+          trace = []
           log_path = "jarvis-studio-gui/src-tauri/gen/android/gradle-test.log"
           if os.path.exists(log_path):
               lines = open(log_path, encoding="utf-8", errors="replace").read().splitlines()
-              pattern = r"^e: |FAILED|AssertionError|Exception|What went wrong|Caused by|Could not|Execution failed|BUILD |GRADLE_EXIT|tests completed|NATIVE_TRACE|expected"
+              pattern = r"^e: |FAILED|AssertionError|Exception|What went wrong|Caused by|Could not|Execution failed|BUILD |GRADLE_EXIT|tests completed|expected"
               keep = [line for line in lines if re.search(pattern, line)]
               emit("error", "Gradle failure lines", "\n".join(keep[-120:]) or "(no matching Gradle failure lines)")
-              emit("error", "Gradle log tail", "\n".join(lines[-60:]))
+              emit("error", "Gradle log tail", "\n".join(lines[-40:]))
+              trace += [line.strip() for line in lines if "NATIVE_TRACE" in line]
           else:
               print("::error title=Gradle log missing::gradle-test.log was not produced")
 
@@ -167,9 +169,14 @@ jobs:
                   body.append(f"{case.get('classname')}.{case.get('name')}: {status}")
               emit("notice", "JUnit results", head + "\n" + "\n".join(body))
               system_out = root.find("system-out")
-              trace = [line for line in (system_out.text or "").splitlines() if "NATIVE_TRACE" in line] if system_out is not None else []
-              if trace:
-                  emit("notice", "NATIVE_TRACE", "\n".join(trace))
+              if system_out is not None and system_out.text:
+                  trace += [line.strip() for line in system_out.text.splitlines() if "NATIVE_TRACE" in line]
+
+          seen = []
+          for line in trace:
+              if line not in seen:
+                  seen.append(line)
+          emit("notice", "NATIVE_TRACE", "\n".join(seen), max_chunks=60)
           EOPY
       - name: Summarize native lifecycle results (step summary and log)
         if: always()

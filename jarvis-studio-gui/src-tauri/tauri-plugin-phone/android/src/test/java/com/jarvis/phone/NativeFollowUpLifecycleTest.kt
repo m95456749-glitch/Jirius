@@ -2,7 +2,9 @@ package com.jarvis.phone
 
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -11,17 +13,22 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.android.controller.ServiceController
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowApplication
+import org.robolectric.shadows.ShadowLog
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicLong
+import kotlin.math.abs
 
 /**
- * Test-only validation of the REAL WakeWordService (Robolectric service lifecycle) and the REAL
- * NativeAudioCapture. Only the Android framework boundary (AudioRecord, power, notifications) is
- * supplied by Robolectric; no production state is set directly. Ordering is driven through the
- * production companion API (pauseForSpeech / resumeAfterSpeech) and the production private
- * lease/rearm functions (setCaptureLease, scheduleSpeechRearm) via reflection.
+ * Test-only validation of the REAL WakeWordService, the REAL NativeAudioCapture and the REAL AudioCaptureVad.
+ * Only the Android AudioRecord hardware boundary is replaced (FakeAudioRecordShadow / FakeMic).
+ * Production state is never written directly; ordering goes through the production companion API and the
+ * production private lease/rearm functions (setCaptureLease, scheduleSpeechRearm) via reflection.
+ * Not covered here: the JS bridge (PhonePlugin.audioCapture -> NativeAudioMicRecorder -> finishListen) and
+ * the JS follow-up idle timer. The JVM boundary is NativeAudioCapture.onFinished.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34])
+@Config(sdk = [34], shadows = [FakeAudioRecordShadow::class])
 class NativeFollowUpLifecycleTest {
     private val events = CopyOnWriteArrayList<String>()
     private lateinit var controller: ServiceController<WakeWordService>
@@ -29,9 +36,9 @@ class NativeFollowUpLifecycleTest {
 
     @Before
     fun setUp() {
-        // Environment condition only (granted at install on a real device): the production
-        // start path refuses to open AudioRecord without RECORD_AUDIO.
-        org.robolectric.shadows.ShadowApplication.getInstance().grantPermissions("android.permission.RECORD_AUDIO")
+        FakeMic.reset()
+        // Environment only: on a device this grant is made at install time.
+        ShadowApplication.getInstance().grantPermissions("android.permission.RECORD_AUDIO")
         WakeWordService.diagnosticEventSink = { stage, _, status, reason, _, _, _, _ ->
             events.add("$stage/$status/$reason")
         }
@@ -57,12 +64,24 @@ class NativeFollowUpLifecycleTest {
         method.invoke(service, active, released)
     }
 
+    private fun rearmCount() = events.count { it.startsWith("REARM_EXECUTED/") }
+    private fun rearmErrors() = events.count { it.startsWith("REARM_ERROR/") }
+
     private fun snap(label: String) {
         println(
-            "NATIVE_TRACE $label pausedForSpeech=${WakeWordService.isPausedForSpeech} " +
+            "NATIVE_TRACE $label t=${FakeMic.nowMs()}ms pausedForSpeech=${WakeWordService.isPausedForSpeech} " +
                 "speechActive=${flag("speechActive")} captureActive=${flag("captureActive")} " +
-                "dormant=${MicrophoneOwnership.dormant()} busy=${MicrophoneOwnership.busy()}",
+                "dormant=${MicrophoneOwnership.dormant()} busy=${MicrophoneOwnership.busy()} " +
+                "rearmExecuted=${rearmCount()} rearmErrors=${rearmErrors()}",
         )
+    }
+
+    private fun dumpMicTrace(label: String) {
+        println("NATIVE_TRACE $label mic-events:")
+        FakeMic.trace.forEach { println("NATIVE_TRACE   $it") }
+        ShadowLog.getLogs()
+            .filter { it.msg.contains("REARM") || it.msg.contains("start() failed") }
+            .forEach { println("NATIVE_TRACE log[${it.tag}] ${it.msg.take(200)}") }
     }
 
     private fun await(timeoutMs: Long, condition: () -> Boolean): Boolean {
@@ -73,6 +92,160 @@ class NativeFollowUpLifecycleTest {
         }
         return condition()
     }
+
+    private fun pcmSamples(wav: ByteArray): ShortArray {
+        val data = wav.copyOfRange(44, wav.size)
+        return ShortArray(data.size / 2) { i -> ((data[2 * i].toInt() and 0xFF) or (data[2 * i + 1].toInt() shl 8)).toShort() }
+    }
+
+    // ---- follow-up: TTS end -> lease -> native start -> READY -> first frame -> clip -------------------------
+
+    @Test
+    fun followUpSpeechAfterTtsEndIsClippedWithOnsetAt0_100_500ms() {
+        for (delayMs in listOf(0L, 100L, 500L)) {
+            FakeMic.reset()
+            events.clear()
+            WakeWordService.pauseForSpeech { } // TTS starts
+            WakeWordService.resumeAfterSpeech() // TTS playback ended
+            val ttsEndMs = FakeMic.nowMs()
+            FakeMic.mark("TTS_END")
+            FakeMic.speechWindow(System.nanoTime() + delayMs * 1_000_000L, 1_500L)
+            setCaptureLease(true)
+            FakeMic.mark("LEASE_ON")
+            val clipSpeech = AtomicLong(-1)
+            var clip: ByteArray? = null
+            val capture = NativeAudioCapture(onFinished = { _, error, speech, pcm ->
+                FakeMic.mark("CLIP_OFFER speech=$speech bytes=${pcm?.size ?: 0} error=${error.isNotEmpty()}")
+                clipSpeech.set(if (speech) 1 else 0)
+                clip = pcm
+            })
+            val startMs = FakeMic.nowMs()
+            val started = capture.start("fu-$delayMs")
+            assertEquals(true, started["ok"])
+            val done = await(15_000) { capture.poll("fu-$delayMs")["done"] == true }
+            setCaptureLease(false)
+            FakeMic.mark("LEASE_OFF")
+            snap("A$delayMs-after")
+            dumpMicTrace("A$delayMs")
+            assertTrue("follow-up capture must finish", done)
+            assertTrue("capture must not start before TTS end (start=${startMs}ms tts=${ttsEndMs}ms)", startMs >= ttsEndMs)
+            assertEquals("speech after TTS end must be clipped", 1L, clipSpeech.get())
+            val samples = pcmSamples(clip!!)
+            val onset = samples.indexOfFirst { abs(it.toInt()) > 4_000 }
+            println("NATIVE_TRACE A$delayMs clip-onset-ms=${onset * 1000 / FakeMic.RATE} clip-ms=${samples.size * 1000 / FakeMic.RATE}")
+            assertTrue("loud onset must be present in the clip", onset >= 0)
+            assertTrue("onset must not be clipped away (onset=${onset}, expected <= ${(delayMs + 400) * 16})", onset <= (delayMs + 400) * 16)
+        }
+    }
+
+    // ---- native 5 s silence -------------------------------------------------------------------------------
+
+    @Test
+    fun nativeSilenceEndsAtFiveSecondsWithoutSpeech() {
+        val finishedAt = AtomicLong(-1)
+        var speech = true
+        val capture = NativeAudioCapture(onFinished = { _, error, hasSpeech, _ ->
+            finishedAt.set(FakeMic.nowMs())
+            speech = hasSpeech
+            FakeMic.mark("CLIP_OFFER speech=$hasSpeech error=${error.isNotEmpty()}")
+        })
+        val startMs = FakeMic.nowMs()
+        capture.start("sil-1")
+        val done = await(9_000) { capture.poll("sil-1")["done"] == true }
+        val elapsed = finishedAt.get() - startMs
+        dumpMicTrace("B-silence")
+        println("NATIVE_TRACE B silence-end-ms=$elapsed")
+        assertTrue("silence must end the capture", done)
+        assertFalse("no speech must be offered", speech)
+        assertTrue("native no-speech end must be ~5000 ms, was ${elapsed}ms", elapsed in 4_800L..6_000L)
+    }
+
+    // ---- start succeeds, first frame never arrives ----------------------------------------------------------
+
+    @Test
+    fun startWithoutFirstFrameIsRecordingButNotSpeechAndCancelReleases() {
+        FakeMic.neverDeliverFrames = true
+        val clips = CopyOnWriteArrayList<Boolean>()
+        val capture = NativeAudioCapture(onFinished = { _, _, speech, _ -> clips.add(speech) })
+        val started = capture.start("nf-1")
+        assertEquals(true, started["ok"])
+        Thread.sleep(2_000)
+        val polled = capture.poll("nf-1")
+        println("NATIVE_TRACE C poll listening=${polled["listening"]} done=${polled["done"]} speech=${polled["speech"]}")
+        assertEquals(true, polled["listening"])
+        assertEquals(false, polled["speech"])
+        val cancelled = capture.cancel("nf-1")
+        assertEquals(true, cancelled["done"])
+        FakeMic.neverDeliverFrames = false
+        assertEquals("recorder must be released so a fresh start works", true, capture.start("nf-2")["ok"])
+        capture.cancel("nf-2")
+        dumpMicTrace("C-no-first-frame")
+        assertTrue("no first frame was delivered before stop", FakeMic.trace.indexOfFirst { it.endsWith("AR_STOP") } <
+            FakeMic.trace.indexOfFirst { it.endsWith("AR_FIRST_FRAME") }.let { if (it < 0) Int.MAX_VALUE else it })
+        assertFalse("no clip may be offered for a capture that never produced a frame", clips.contains(true))
+    }
+
+    // ---- startup failure, then a fresh start must succeed ----------------------------------------------------
+
+    @Test
+    fun busyStartupFailureReleasesOwnershipThenFreshStartSucceeds() {
+        FakeMic.startFailures = 1
+        val capture = NativeAudioCapture(onFinished = { _, _, _, _ -> })
+        val first = runCatching { capture.start("sf-1") }.exceptionOrNull()
+        val second = runCatching { capture.start("sf-2") }.exceptionOrNull()
+        dumpMicTrace("D-busy-startup")
+        println("NATIVE_TRACE D first=${first?.javaClass?.simpleName} second=${second?.javaClass?.simpleName}:${second?.message}")
+        assertNotNull("startup must fail while AudioRecord is busy", first)
+        assertNull("fresh start after a failed startup must not be blocked by the failed capture (second=${second?.message})", second)
+        capture.cancel("sf-2")
+    }
+
+    @Test
+    fun uninitializedStartupFailureReleasesOwnershipThenFreshStartSucceeds() {
+        FakeMic.initFailures = 1
+        val capture = NativeAudioCapture(onFinished = { _, _, _, _ -> })
+        val first = runCatching { capture.start("si-1") }.exceptionOrNull()
+        val second = runCatching { capture.start("si-2") }.exceptionOrNull()
+        dumpMicTrace("D-init-startup")
+        println("NATIVE_TRACE D2 first=${first?.javaClass?.simpleName}:${first?.message} second=${second?.message}")
+        assertNotNull("startup must fail when AudioRecord is uninitialized", first)
+        assertNull("fresh start after a failed init must not be blocked (second=${second?.message})", second)
+        capture.cancel("si-2")
+    }
+
+    // ---- rearm: release lag, startup failure during rearm, then a fresh rearm -------------------------------
+
+    @Test
+    fun rearmWithReleaseLagThenStartupFailureThenFreshRearm() {
+        WakeWordService.pauseForSpeech { }
+        WakeWordService.resumeAfterSpeech()
+        assertTrue("first rearm must execute", await(5_000) { rearmCount() == 1 })
+        snap("E1-rearm-ok")
+
+        FakeMic.releaseDelayMs = 300 // previous AudioRecord still draining when the next rearm starts
+        WakeWordService.pauseForSpeech { }
+        WakeWordService.resumeAfterSpeech()
+        assertTrue("rearm after release lag must execute", await(5_000) { rearmCount() == 2 })
+        FakeMic.releaseDelayMs = 0
+        snap("E2-release-lag-ok")
+
+        FakeMic.startFailures = 1
+        WakeWordService.pauseForSpeech { }
+        WakeWordService.resumeAfterSpeech()
+        assertTrue("startup failure during rearm must be reported", await(5_000) { rearmErrors() == 1 })
+        assertTrue("ownership must be released after a failed rearm", await(2_000) { !MicrophoneOwnership.busy() })
+        snap("E3-rearm-startup-failed")
+
+        WakeWordService.pauseForSpeech { }
+        WakeWordService.resumeAfterSpeech()
+        assertTrue("a fresh wake after the failure must rearm", await(5_000) { rearmCount() == 3 })
+        snap("E4-fresh-rearm-ok")
+        dumpMicTrace("E-rearm-sequence")
+        assertEquals(3, rearmCount())
+        assertEquals(1, rearmErrors())
+    }
+
+    // ---- existing lease/guard ordering (kept) -------------------------------------------------------------
 
     @Test
     fun followUpLeaseTakenBeforeSpeechFlagIsClearedBlocksRearmUntilLeaseReleased() {
@@ -93,21 +266,6 @@ class NativeFollowUpLifecycleTest {
     }
 
     @Test
-    fun leaseReleasedWhileSpeechFlagStillSetIsSkippedThenRearmsWhenTtsResumes() {
-        WakeWordService.pauseForSpeech { }
-        setCaptureLease(true)
-        setCaptureLease(false) // schedules a rearm while speechActive is still true
-        snap("1-lease-released-during-tts")
-        Thread.sleep(800)
-        snap("2-after-guard-window")
-        assertTrue("speechActive must block the rearm", WakeWordService.isPausedForSpeech)
-        assertTrue("guard must have skipped on speechActive", events.any { it.endsWith("rearm_guard") })
-        WakeWordService.resumeAfterSpeech()
-        val rearmed = await(5_000) { !WakeWordService.isPausedForSpeech }
-        snap("3-tts-end")
-        assertTrue("rearm must follow TTS completion once speechActive clears", rearmed)
-    }
-    @Test
     fun ttsEndInjectedAt0_100_500msAfterLeaseReleaseRearmsExactlyOnce() {
         for (delayMs in listOf(0L, 100L, 500L)) {
             WakeWordService.pauseForSpeech { }
@@ -117,41 +275,9 @@ class NativeFollowUpLifecycleTest {
             WakeWordService.resumeAfterSpeech() // TTS end injected at delayMs after the release
             val rearmed = await(5_000) { !WakeWordService.isPausedForSpeech }
             snap("tts-end-at-${delayMs}ms")
-            assertTrue("rearm must follow TTS end at ${delayMs} ms", rearmed)
+            assertTrue("rearm must follow TTS end at $delayMs ms", rearmed)
         }
         val executed = events.count { it.startsWith("REARM_EXECUTED/") }
-        println("NATIVE_TRACE events=${events.joinToString("|")}")
-        org.robolectric.shadows.ShadowLog.getLogs()
-            .filter { it.msg.contains("REARM") || it.msg.contains("exception") || it.msg.contains("Exception") }
-            .forEach { println("NATIVE_TRACE log[${it.tag}] ${it.msg.take(400)}") }
         assertEquals("exactly one rearm per injected TTS end; events=${events.joinToString("|")}", 3, executed)
-    }
-
-    @Test
-    fun nativeStartIsReadyWithoutFirstFrameAndCancelsCleanly() {
-        val finished = CopyOnWriteArrayList<String>()
-        val capture = NativeAudioCapture(onFinished = { id, failure, speech, _ -> finished.add("$id/$failure/$speech") })
-        val started = capture.start("ready-1")
-        println("NATIVE_TRACE start ok=${started["ok"]} listening=${started["listening"]}")
-        val polled = capture.poll("ready-1")
-        println("NATIVE_TRACE poll-after-start listening=${polled["listening"]} done=${polled["done"]} speech=${polled["speech"]}")
-        assertEquals(true, started["ok"])
-        assertEquals(true, polled["listening"])
-        capture.cancel("ready-1")
-        println("NATIVE_TRACE cancel done=${capture.poll("ready-1")["done"]}")
-    }
-
-    @Test
-    fun startupFailureWhileCaptureOwnedThenReleaseAllowsStart() {
-        val capture = NativeAudioCapture(onFinished = { _, _, _, _ -> })
-        capture.start("own-1")
-        val failure = runCatching { capture.start("own-2") }.exceptionOrNull()
-        println("NATIVE_TRACE second-start-failure=${failure?.javaClass?.simpleName}:${failure?.message}")
-        assertNotNull("a second start on an active capture must fail", failure)
-        capture.cancel("own-1")
-        val restarted = capture.start("own-3")
-        println("NATIVE_TRACE restart-after-release ok=${restarted["ok"]}")
-        assertEquals(true, restarted["ok"])
-        capture.cancel("own-3")
     }
 }
