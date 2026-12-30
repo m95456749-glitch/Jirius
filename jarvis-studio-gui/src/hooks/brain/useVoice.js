@@ -1183,8 +1183,16 @@ export function useVoice({
         console.warn("Wake reply delivery failed; retaining the listening session.", error);
         if (foreground && continuousRef.current && generation === listenGenerationRef.current) {
           await new Promise(resolve => setTimeout(resolve, 150));
-          if (continuousRef.current && generation === listenGenerationRef.current)
-            await wakeHandlersRef.current?.startFollowUpListening?.();
+          if (continuousRef.current && generation === listenGenerationRef.current) {
+            // Keep the session only if its follow-up mic actually reopens. Otherwise end it
+            // here, as the success path below does, so the conversation lease is released
+            // instead of being renewed forever by the continuous-voice interval.
+            if (!(await wakeHandlersRef.current?.startFollowUpListening?.())) {
+              continuousRef.current = false;
+              setContinuousVoice(false);
+              await setVoiceCaptureLease(false).catch(() => {});
+            }
+          }
         }
         return false;
       }
