@@ -142,6 +142,24 @@ export function useVoice({
   // `autoSend`: send when the speaker stops (tap-to-talk, assistant button). Hold-to-talk
   // callers leave it off and call finishListen on release. `chain`: the first part of a
   // chain cut by a pause; finishListen sends it with what this recording hears.
+  // Ownership of the native capture lease. Acquire marks it held before the native call, since a
+  // failed acquire may still have taken it. Release clears the flag before the native call, so a
+  // second release from another path (silent end, effect cleanup, manual stop, unmount) is a no-op.
+  // A failed release re-marks it held so the next release path can retry.
+  const leaseHeldRef = useRef(false);
+  const acquireCaptureLease = () => {
+    leaseHeldRef.current = true;
+    return setVoiceCaptureLease(true);
+  };
+  const releaseCaptureLease = () => {
+    if (!leaseHeldRef.current) return Promise.resolve();
+    leaseHeldRef.current = false;
+    return setVoiceCaptureLease(false).catch((error) => {
+      leaseHeldRef.current = true;
+      throw error;
+    });
+  };
+
   const startListen = useCallback(
     async ({ autoSend, chain, nativeWake = false, followUp = false } = {}) => {
       if (busyRef.current || listeningRef.current || listenStartingRef.current) return false;
@@ -188,7 +206,7 @@ export function useVoice({
         if (!(await stopTtsForCapture())) throw new Error("Couldn't stop audio playback.");
         if (generation !== listenGenerationRef.current) return false;
         // Await actual native AudioRecord release for EVERY foreground capture.
-        await setVoiceCaptureLease(true);
+        await acquireCaptureLease();
         if (generation !== listenGenerationRef.current) return false;
         await micRef.current?.release?.();
         if (generation !== listenGenerationRef.current) return false;
@@ -307,7 +325,7 @@ export function useVoice({
                 if (micRef.current instanceof NativeAudioMicRecorder || micRef.current instanceof NativeMicRecorder) await micRef.current.cancel();
                 else await micRef.current?.stop();
               } catch { /* close is best-effort; release the lease below regardless */ }
-              await setVoiceCaptureLease(false).catch(() => {});
+              await releaseCaptureLease().catch(() => {});
             }, FOLLOW_UP_BOUNDARY_GRACE_MS);
           };
           followUpIdleTimerRef.current = setTimeout(disarmIfStillSilent, FOLLOW_UP_IDLE_MS);
@@ -319,7 +337,7 @@ export function useVoice({
         pushWarning("Couldn't access the microphone: " + (e?.message || e));
         listeningRef.current = false;
         try { await micRef.current?.release?.(); } catch { micRef.current?.cancel?.(); }
-        if (!continuousRef.current) void setVoiceCaptureLease(false).catch(() => {});
+        if (!continuousRef.current) void releaseCaptureLease().catch(() => {});
         setStatus("idle");
         return false;
       } finally {
@@ -363,7 +381,7 @@ export function useVoice({
       }
     }
     if (!continuousRef.current)
-      void setVoiceCaptureLease(false).catch(() => {});
+      void releaseCaptureLease().catch(() => {});
     if (wasListening && !busyRef.current) setStatus("idle");
   }, [listeningRef, busyRef, setStatus]);
 
@@ -544,7 +562,7 @@ export function useVoice({
         continuousRef.current = false;
         setContinuousVoice(false);
         setStatus("idle");
-        void setVoiceCaptureLease(false).catch(() => {});
+        void releaseCaptureLease().catch(() => {});
         return; // Keep the actionable Persian error; do not overwrite it or send an empty turn.
       }
       // A stop/background event during upload invalidates the result before it reaches the brain.
@@ -559,7 +577,7 @@ export function useVoice({
         setContinuousVoice(false);
         // Release the foreground capture lease so the native wake service can re-arm.
         // Its TTS-finished resume is intentionally blocked while this lease is active.
-        void setVoiceCaptureLease(false).catch(() => {});
+        void releaseCaptureLease().catch(() => {});
         setStatus("idle");
         return;
       }
@@ -581,7 +599,7 @@ export function useVoice({
         } catch {
           // Speech failure must not keep the mic lease/session alive.
         } finally {
-          await setVoiceCaptureLease(false).catch(() => {});
+          await releaseCaptureLease().catch(() => {});
           setStatus("idle");
         }
         return;
@@ -591,7 +609,7 @@ export function useVoice({
         try { await sendMessage("خدانگهدار"); } catch { /* still close and release the mic */ }
         continuousRef.current = false;
         setContinuousVoice(false);
-        void setVoiceCaptureLease(false).catch(() => {});
+        void releaseCaptureLease().catch(() => {});
         setStatus("idle");
         return;
       }
@@ -614,7 +632,7 @@ export function useVoice({
             // silence that follows. End the voice turn cleanly and let the user retry.
             continuousRef.current = false;
             setContinuousVoice(false);
-            void setVoiceCaptureLease(false).catch(() => {});
+            void releaseCaptureLease().catch(() => {});
             pushWarning("Speech stopped before the reply finished. Please retry the request.");
             if (!busyRef.current) setStatus("idle");
             return;
@@ -628,7 +646,7 @@ export function useVoice({
         }
       }
       if (!continuousRef.current || generation !== listenGenerationRef.current) {
-        if (!continuousRef.current) void setVoiceCaptureLease(false).catch(() => {});
+        if (!continuousRef.current) void releaseCaptureLease().catch(() => {});
         return;
       }
       if (failed || silent || !text.trim()) {
@@ -675,7 +693,7 @@ export function useVoice({
 
   useEffect(() => {
     if (!continuousVoice) return undefined;
-    const renew = setInterval(() => { void setVoiceCaptureLease(true).catch(() => {
+    const renew = setInterval(() => { void acquireCaptureLease().catch(() => {
       bargeMonitorRef.current?.cancel();
       bargePendingRef.current?.resolve(null);
       bargeAvailableRef.current = false;
@@ -685,7 +703,7 @@ export function useVoice({
       void (async () => {
         micRef.current?.cancel();
         await stopTtsForCapture();
-        if (!continuousRef.current) await setVoiceCaptureLease(false);
+        if (!continuousRef.current) await releaseCaptureLease();
       })().catch(() => {});
     };
   }, [continuousVoice]);
@@ -820,7 +838,7 @@ export function useVoice({
     if (!(await startListen({ autoSend: true, nativeWake }))) {
       continuousRef.current = false;
       setContinuousVoice(false);
-      await setVoiceCaptureLease(false).catch(() => {});
+      await releaseCaptureLease().catch(() => {});
       return false;
     }
     return true;
@@ -1120,7 +1138,7 @@ export function useVoice({
       // service to resume; releasing this lease below completes that handoff.
       let commandDelivered = false;
       const captureLease = foreground
-        ? setVoiceCaptureLease(true).then(() => true, (error) => {
+        ? acquireCaptureLease().then(() => true, (error) => {
             pushWarning("میکروفون مکالمه آماده نشد؛ پاسخ همین فرمان ادامه پیدا می‌کند: " + (error?.message || error));
             return false;
           })
@@ -1128,7 +1146,7 @@ export function useVoice({
       try {
         if (generation !== listenGenerationRef.current) {
           emitWakeDiagnosticToast("[WAKE 4] Dropped: listen generation changed");
-          if (foreground) void captureLease.then((ready) => ready && setVoiceCaptureLease(false)).catch(() => {});
+          if (foreground) void captureLease.then((ready) => ready && releaseCaptureLease()).catch(() => {});
           reportDelivery(false);
           return false;
         }
@@ -1155,7 +1173,7 @@ export function useVoice({
           return;
         }
         if (!continuousRef.current || generation !== listenGenerationRef.current) {
-          if (foreground && captureReady) void setVoiceCaptureLease(false).catch(() => {});
+          if (foreground && captureReady) void releaseCaptureLease().catch(() => {});
           return;
         }
         const pending = bargePendingRef.current;
@@ -1175,7 +1193,7 @@ export function useVoice({
           if (!(await wakeHandlersRef.current?.startFollowUpListening?.())) {
             continuousRef.current = false;
             setContinuousVoice(false);
-            await setVoiceCaptureLease(false);
+            await releaseCaptureLease();
           }
         }
         reportDelivery(commandDelivered);
@@ -1192,7 +1210,7 @@ export function useVoice({
             if (!(await wakeHandlersRef.current?.startFollowUpListening?.())) {
               continuousRef.current = false;
               setContinuousVoice(false);
-              await setVoiceCaptureLease(false).catch(() => {});
+              await releaseCaptureLease().catch(() => {});
             }
           }
         }
