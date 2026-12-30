@@ -178,6 +178,20 @@ class NativeCalibrationMatrixTest {
         assertTrue("capture must not end during a 400 ms pause (finish=${o.finishMs - o.startMs}ms)", o.finishMs - o.startMs >= 2_000L + 1_300L)
     }
 
+    /** Characterisation of the calibration boundary: continuous speech with 1 or 2 quiet 80 ms gaps in the first 640 ms. */
+    @Test fun continuousSpeechWithOneQuietGapIsClipped() {
+        assertOnset(run("cont-one-gap-400ms", 0.13, 0.0015, listOf(0L to 400L, 480L to 1_500L), false, 0L, 6_000L))
+    }
+
+    @Test fun continuousSpeechWithTwoQuietGapsIsClipped() {
+        assertOnset(run("cont-two-gaps", 0.13, 0.0015, listOf(0L to 200L, 280L to 400L, 480L to 1_500L), false, 0L, 6_000L))
+    }
+
+    @Test fun sustainedLoudNoise008WithoutSpeechProducesNoSpeech() {
+        val o = run("noise-only-0.08", 0.0, 0.08, emptyList(), true, -1L, 9_000L)
+        assertFalse("sustained loud background noise must not be reported as speech", o.speech)
+    }
+
     // ---- sustained background noise -----------------------------------------------------------------------
 
     @Test fun sustainedBackgroundNoiseWithoutSpeechProducesNoSpeech() {
