@@ -4,8 +4,6 @@ import android.media.AudioRecord
 import org.robolectric.annotation.Implementation
 import org.robolectric.annotation.Implements
 import java.util.concurrent.CopyOnWriteArrayList
-import kotlin.math.PI
-import kotlin.math.sin
 
 /**
  * Test-only control surface for the Android AudioRecord hardware boundary.
@@ -16,7 +14,7 @@ import kotlin.math.sin
 internal object FakeMic {
     const val RATE = 16_000
     const val FRAME_SAMPLES = 1_280          // 80 ms, matches AudioCaptureFormat.CHUNK_SAMPLES
-    private const val FRAME_NS = 80_000_000L
+    const val FRAME_NS = 80_000_000L
 
     @Volatile var initFailures = 0            // constructor leaves AudioRecord STATE_UNINITIALIZED
     @Volatile var startFailures = 0           // startRecording throws (AudioRecord busy)
@@ -78,7 +76,7 @@ class FakeAudioRecordShadow {
             while (!stopRequested) Thread.sleep(10)
             return 0
         }
-        val due = startNs + FakeMic.firstFrameDelayMs * 1_000_000L + frameIndex * FRAME_NS
+        val due = startNs + FakeMic.firstFrameDelayMs * 1_000_000L + frameIndex * FakeMic.FRAME_NS
         while (!stopRequested) {
             val wait = due - System.nanoTime()
             if (wait <= 0) break
@@ -89,7 +87,7 @@ class FakeAudioRecordShadow {
         for (j in 0 until count) {
             val tNs = due + j * 1_000_000_000L / FakeMic.RATE
             audioData[offsetInShorts + j] = if (tNs >= FakeMic.speechStartNs && tNs < FakeMic.speechEndNs) {
-                (sin(2.0 * PI * 220.0 * tNs / 1e9) * 6_000.0).toInt().toShort()
+                (java.lang.Math.sin(2.0 * java.lang.Math.PI * 220.0 * (tNs.toDouble() / 1e9)) * 6_000.0).toInt().toShort()
             } else {
                 (((j * 37L + frameIndex * 11L) % 81L) - 40L).toInt().toShort() // room noise, not speech
             }
