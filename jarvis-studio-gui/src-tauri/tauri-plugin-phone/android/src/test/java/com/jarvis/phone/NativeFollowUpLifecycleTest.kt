@@ -41,6 +41,7 @@ class NativeFollowUpLifecycleTest {
         ShadowApplication.getInstance().grantPermissions("android.permission.RECORD_AUDIO")
         WakeWordService.diagnosticEventSink = { stage, _, status, reason, _, _, _, _ ->
             events.add("$stage/$status/$reason")
+            FakeMic.mark("SVC $stage/$status/$reason")
         }
         controller = Robolectric.buildService(WakeWordService::class.java)
         service = controller.create().get()
@@ -283,17 +284,27 @@ class NativeFollowUpLifecycleTest {
     @Test
     fun ttsEndInjectedAt0_100_500msAfterLeaseReleaseRearmsExactlyOnce() {
         for (delayMs in listOf(0L, 100L, 500L)) {
+            FakeMic.mark("TL iter delay=${delayMs}ms begin")
             WakeWordService.pauseForSpeech { }
+            FakeMic.mark("TL TTS_START-paused")
             setCaptureLease(true)
+            FakeMic.mark("TL LEASE_ON")
             setCaptureLease(false) // follow-up released the lease while TTS still owns the flag
+            FakeMic.mark("TL LEASE_OFF (TTS still owns flag)")
             Thread.sleep(delayMs)
+            FakeMic.mark("TL TTS_END injected after ${delayMs}ms")
             WakeWordService.resumeAfterSpeech() // TTS end injected at delayMs after the release
             val rearmed = await(5_000) { !WakeWordService.isPausedForSpeech }
+            FakeMic.mark("TL standby-returned=$rearmed")
             snap("tts-end-at-${delayMs}ms")
             assertTrue("rearm must follow TTS end at $delayMs ms", rearmed)
         }
+        dumpMicTrace("E-ttsEnd-timeline")
         val executed = events.count { it.startsWith("REARM_EXECUTED/") }
-        assertEquals("exactly one rearm per injected TTS end; events=${events.joinToString("|")}", 3, executed)
+        assertEquals(
+            "exactly one rearm per injected TTS end; events=${events.joinToString("|")}",
+            3, executed,
+        )
     }
 
     // ---- production startCapture failure chain (PhonePlugin.startCapture / JS failure path) ------------------

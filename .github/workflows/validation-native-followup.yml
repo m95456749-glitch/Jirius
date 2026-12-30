@@ -130,6 +130,7 @@ jobs:
               --tests 'com.jarvis.phone.NativeStartupOwnershipTest' \
               --tests 'com.jarvis.phone.NativeFollowUpLifecycleTest' \
               --tests 'com.jarvis.phone.NativeCalibrationMatrixTest' \
+              --tests 'com.jarvis.phone.NativeFollowUpContractTest' \
               -I "$GITHUB_WORKSPACE/validation/robolectric-test-init.gradle.kts" > "$out/gradle.log" 2>&1
             rc=$?
             echo "GRADLE_EXIT_CODE_ITER_$i=$rc" >> "$out/gradle.log"
@@ -162,6 +163,7 @@ jobs:
               "com.jarvis.phone.NativeStartupOwnershipTest",
               "com.jarvis.phone.NativeFollowUpLifecycleTest",
               "com.jarvis.phone.NativeCalibrationMatrixTest",
+              "com.jarvis.phone.NativeFollowUpContractTest",
           ]
           iters = sorted(glob.glob(os.path.join(base, "iter-*")))
           header = [f"COMMIT {os.environ.get('GITHUB_SHA', '?')[:12]}; iterations found: {len(iters)}"]
@@ -247,7 +249,9 @@ jobs:
               if l not in seen:
                   seen.add(l); uniq.append(l)
           emit("error", "Failure lines (all iterations)", "\n".join(failures[-60:]) or "(none)", max_chunks=4)
-          emit("notice", "NATIVE_TRACE iteration 1", "\n".join(uniq), max_chunks=6)
+          tl = [l.replace("NATIVE_TRACE TL", "").strip() for l in uniq if " TL " in l or "TL " in l]
+          emit("notice", "FOLLOW-UP TIMELINE iteration 1 (ms from fake-mic origin)", "\n".join(tl) or "(none)", max_chunks=10)
+          emit("notice", "NATIVE_TRACE iteration 1", "\n".join(l for l in uniq if " TL " not in l and "TL " not in l), max_chunks=4)
           PY
 
       - name: Summarize native lifecycle results (step summary and log)
