@@ -217,4 +217,24 @@ class NativeFollowUpContractTest {
         println("NATIVE_TRACE TL measured onset-from-first-frame=${r.onsetFromFirstFrameMs}ms clip=${r.clipMs}ms")
         releaseAndAwaitStandby("speech-after-ready-before-first-frame", before)
     }
+
+    /** Live onset: poll must report speech already detected by the VAD while the capture is still running,
+     *  so the WebView follow-up timer can tell an utterance in progress from silence. Test-only. */
+    @Test
+    fun speechStartedIsVisibleToPollWhileCaptureIsStillRunning() {
+        FakeMic.firstFrameDelayMs = 0L
+        val base = System.nanoTime()
+        FakeMic.sampleBaseNs = base
+        FakeMic.sampleFn = scene(base, 200L, 1_200L)
+        val capture = NativeAudioCapture(onFinished = { _, _, _, _ -> })
+        try {
+            capture.start("ct-live-onset")
+            val seen = await(5_000L) { capture.poll("ct-live-onset")["speechStarted"] == true }
+            assertTrue("speech onset must be visible to poll before the capture finishes", seen)
+            assertEquals("capture must still be running when the onset is visible", false, capture.poll("ct-live-onset")["done"])
+        } finally {
+            capture.cancel("ct-live-onset")
+            FakeMic.sampleFn = null
+        }
+    }
 }

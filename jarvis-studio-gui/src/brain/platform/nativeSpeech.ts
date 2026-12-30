@@ -9,11 +9,13 @@ const call = (action: string, id: string, language = "fa", audio = "", followUp 
   invoke<State>("plugin:phone|native_speech", { action, id, language, audio, followUp });
 const cancelled = () => new DOMException("Cancelled", "AbortError");
 
-type CaptureState = { ok: boolean; id: string; done: boolean; listening?: boolean; speech?: boolean; audio?: string; error?: string };
+type CaptureState = { ok: boolean; id: string; done: boolean; listening?: boolean; speech?: boolean; speechStarted?: boolean; audio?: string; error?: string };
 const captureCall = (action: string, id: string) => invoke<CaptureState>(`plugin:phone|${action}_capture`, { id });
 
 /** Independent AudioRecord capture. Its bytes go only to the explicitly selected STT provider. */
 export class NativeAudioMicRecorder {
+  /** True once the native VAD has detected speech in this capture, while it is still running. */
+  heardSpeech = false;
   private id = "";
   private timer?: ReturnType<typeof setTimeout>;
   private cancelled = false;
@@ -23,7 +25,7 @@ export class NativeAudioMicRecorder {
   private onEnd?: (end: { heard: boolean; silenceMs: number }) => void;
   private pollInFlight = false;
   async start({ onReady }: { onReady?: () => void } = {}) {
-    this.cancelled = false; this.completed = false; this.finalAudio = undefined; this.finalError = "";
+    this.cancelled = false; this.completed = false; this.finalAudio = undefined; this.finalError = ""; this.heardSpeech = false;
     this.id = crypto.randomUUID();
     const state = await captureCall("start", this.id);
     if (!state.ok || state.error) throw new Error(state.error || "AudioRecord capture could not start.");
@@ -37,6 +39,7 @@ export class NativeAudioMicRecorder {
       try {
         const state = await captureCall("poll", this.id);
         if (!state.ok || state.error) throw new Error(state.error || "AudioRecord capture failed.");
+        if (state.speechStarted === true) this.heardSpeech = true;
         if (state.done) {
           this.completed = true;
           this.finalError = state.error || "";

@@ -12,6 +12,8 @@ export default defineConfig({ test: { include: [
   'src/brain/platform/sttProviderSelector.test.ts',
   'src/brain/platform/latencyTrace.test.ts',
   'src/brain/platform/nativeSpeech.test.ts',
+  'src/brain/platform/__tests__/nativeAudioMicRecorder.followUp.test.ts',
+  'src/hooks/brain/__tests__/useVoice.followUp.realPath.test.jsx',
   'src/brain/platform/whisperAudioQuality.test.ts',
   'src/brain/tools/freeInfo.test.ts',
   'src/brain/platform/wakeword.test.ts',
