@@ -20,9 +20,6 @@ internal class NativeAudioCapture(
     private var done = true
     private var transcriptBytes: ByteArray? = null
     private var error = ""
-    // Live VAD onset of the current session (set on the record thread, read by poll). Lets the
-    // WebView know that speech is already in progress before the capture finishes.
-    @Volatile private var speechLive = false
 
     fun start(id: String, seed: ShortArray = shortArrayOf()): Map<String, Any> {
         var failure: Throwable? = null
@@ -36,7 +33,6 @@ internal class NativeAudioCapture(
             started = false
             error = ""
             transcriptBytes = null
-            speechLive = false
             stopRequested = AtomicBoolean(false)
             try {
                 openAndStartLocked(id, seed)
@@ -106,7 +102,6 @@ internal class NativeAudioCapture(
                 if (n == 0) continue
                 if (isMasked()) continue // acknowledgement/playback must not enter user audio or VAD
                 val ended = vad.accept(chunk, n)
-                if (vad.speechStarted) speechLive = true
                 preRoll.add(chunk, n)
                 if (vad.speechStarted) {
                     if (!copiedPreRoll) {
@@ -147,7 +142,6 @@ internal class NativeAudioCapture(
             "done" to (owns && done),
             "listening" to (owns && started && !done),
             "speech" to (owns && transcriptBytes != null),
-            "speechStarted" to (owns && speechLive),
             "error" to if (owns) error else "Capture session not found.",
         )
     }
