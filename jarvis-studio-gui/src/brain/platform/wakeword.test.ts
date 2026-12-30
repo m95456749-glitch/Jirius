@@ -323,6 +323,98 @@ describe("commandAfterWake (Persian)", () => {
   });
 });
 
+describe("stage-aware stuck watchdog (valid long assistant turn)", () => {
+  const WAV = btoa("RIFF....WAVEfmt "); // any bytes: the recogniser is mocked
+  // busy is false at wake time (else onWake cancels the wake) and becomes true when the
+  // command is delivered: that is the assistant turn holding busy for its whole length.
+  function delivering(opts: { busy: boolean; command: () => Promise<void | boolean> }) {
+    const onError = vi.fn();
+    const state = { busy: false };
+    const onCommand = vi.fn(() => {
+      state.busy = opts.busy;
+      return opts.command();
+    });
+    const l = new WakeWordListener({
+      isBusy: () => state.busy,
+      onCommand,
+      onError,
+      transcribe: vi.fn(async () => "Hey Nex, open YouTube."),
+    });
+    (l as unknown as { on: boolean }).on = true;
+    return { l, onError, onCommand };
+  }
+  // A sequenced native clip: completion goes through turn_complete, not the legacy start path.
+  const wakeOnce = (l: WakeWordListener) =>
+    (l as unknown as { onWake: (c: unknown) => Promise<void> }).onWake({ wav: WAV, speech: true, nativeHandoff: true, seq: 9 });
+  const restarts = () => startCalls().length;
+
+  it("a valid assistant reply longer than 45 s is not reported stuck and not restarted", async () => {
+    vi.useFakeTimers();
+    let finish!: () => void;
+    const { l, onError } = delivering({
+      busy: true, // the assistant turn holds busy for its whole length
+      command: () => new Promise<void>((resolve) => { finish = resolve; }),
+    });
+    const done = wakeOnce(l);
+    await vi.advanceTimersByTimeAsync(100); // reach onCommand
+    await vi.advanceTimersByTimeAsync(46_000);
+    await pollOf(l)();
+    expect(restarts()).toBe(0);
+    expect(onError).not.toHaveBeenCalledWith(expect.stringMatching(/stuck/i));
+    expect((l as unknown as { handling: boolean }).handling).toBe(true);
+    // The delayed reply settles: the next wake works (follow-up path ready again).
+    finish();
+    await vi.advanceTimersByTimeAsync(10);
+    await done;
+    expect((l as unknown as { handling: boolean }).handling).toBe(false);
+    expect(onError).not.toHaveBeenCalledWith(expect.stringMatching(/stuck/i));
+  });
+
+  it("a delivery that never settles while nothing is busy is still recovered by the bounded restart", async () => {
+    vi.useFakeTimers();
+    const { l, onError } = delivering({ busy: false, command: () => new Promise<void>(() => {}) });
+    void wakeOnce(l);
+    await vi.advanceTimersByTimeAsync(100);
+    await vi.advanceTimersByTimeAsync(46_000);
+    await pollOf(l)();
+    expect(restarts()).toBe(1);
+    expect(onError).toHaveBeenCalledWith(expect.stringMatching(/stuck/i));
+    expect((l as unknown as { handling: boolean }).handling).toBe(false);
+  });
+
+  it("a rejected assistant delivery releases ownership once and reports no stuck state", async () => {
+    vi.useFakeTimers();
+    const { l, onError } = delivering({ busy: true, command: async () => { throw new Error("assistant failed"); } });
+    const done = wakeOnce(l).catch(() => undefined);
+    await vi.advanceTimersByTimeAsync(100);
+    await done;
+    await pollOf(l)();
+    expect((l as unknown as { handling: boolean }).handling).toBe(false);
+    expect(restarts()).toBe(0);
+    expect(onError).not.toHaveBeenCalledWith(expect.stringMatching(/stuck/i));
+  });
+
+  it("a stuck STT (never reaches onCommand) is still bounded while busy", async () => {
+    vi.useFakeTimers();
+    const onCommand = vi.fn();
+    const state = { busy: false };
+    const l = new WakeWordListener({
+      isBusy: () => state.busy,
+      onCommand,
+      onError: vi.fn(),
+      transcribe: vi.fn(() => { state.busy = true; return new Promise<string>(() => {}); }), // STT hangs
+    });
+    (l as unknown as { on: boolean }).on = true;
+    void wakeOnce(l);
+    await vi.advanceTimersByTimeAsync(100);
+    await vi.advanceTimersByTimeAsync(46_000);
+    await pollOf(l)();
+    expect(onCommand).not.toHaveBeenCalled();
+    // The existing bounded STT timeout (30 s) releases ownership; nothing is delivered.
+    expect((l as unknown as { handling: boolean }).handling).toBe(false);
+  });
+});
+
 describe("the one-clip command", () => {
   const WAV = btoa("RIFF....WAVEfmt "); // any bytes: the recogniser is mocked
   type OnWake = (clip?: { wav: string; speech: boolean; nativeHandoff?: boolean; seq?: number }) => Promise<void>;

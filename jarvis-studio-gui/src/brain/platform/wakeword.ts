@@ -190,6 +190,8 @@ export class WakeWordListener {
   private handling = false;
   private transcriptAbort: AbortController | null = null;
   private handlingSince = 0;
+  /** The transcript controller of the command currently awaiting onCommand (assistant/TTS time). */
+  private deliveringAbort: AbortController | null = null;
   private bootTimer?: ReturnType<typeof setTimeout>;
   private pollTimer?: ReturnType<typeof setTimeout>;
   /** Last thermal tier seen from the native monitor (mirrors ThermalGuard's ResourcePolicy). */
@@ -557,6 +559,11 @@ export class WakeWordListener {
     // can notice (see the stuck-listener note above).
     if (this.handling) {
       if (Date.now() - this.handlingSince < HANDLING_MAX_MS) return;
+      // Stage-aware: once the command is delivered, the time is the assistant's (its reply and
+      // TTS hold busy). Only a delivery that is pending while nothing is busy is capture/handoff
+      // stuck time; that case still falls through to the bounded restart below.
+      if (this.deliveringAbort !== null && this.deliveringAbort === this.transcriptAbort &&
+          !this.deliveringAbort.signal.aborted && this.opts.isBusy()) return;
       this.transcriptAbort?.abort();
       this.handling = false;
       this.opts.onStatus?.("idle");
@@ -870,10 +877,14 @@ export class WakeWordListener {
         this.trace("COMMAND", diagnosticTraceId, `textLength=${clean.length}`);
         recordVoiceDiagnostic({ source: "JS", turnId: diagnosticTraceId, stage: "COMMAND_DISPATCH_START", status: "success", textLength: clean.length });
         let delivered: boolean | void;
+        this.deliveringAbort = abort;
         try { delivered = await this.opts.onCommand(clean, { heardAt, transcribedAt: Date.now() }); }
         catch (error) {
           recordVoiceDiagnostic({ source: "JS", turnId: diagnosticTraceId, stage: "COMMAND_DISPATCH_ERROR", status: "error", reasonCode: "command_delivery_rejected" });
           throw error;
+        }
+        finally {
+          if (this.deliveringAbort === abort) this.deliveringAbort = null;
         }
         recordVoiceDiagnostic({ source: "JS", turnId: diagnosticTraceId, stage: delivered === false ? "COMMAND_DISPATCH_ERROR" : "COMMAND_DISPATCH_SUCCESS", status: delivered === false ? "error" : "success", reasonCode: delivered === false ? "command_delivery_rejected" : "none" });
         terminalOutcome = delivered === false ? "error" : "success";
