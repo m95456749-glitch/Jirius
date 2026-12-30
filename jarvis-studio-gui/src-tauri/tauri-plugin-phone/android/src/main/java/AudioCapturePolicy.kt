@@ -33,7 +33,8 @@ internal class AudioCaptureVad(
         }
         val rms = sqrt(sum / n).toFloat()
         elapsedSamples += n
-        if (!speechStarted && calibration.size < calibrationFrames && rms > 0f) {
+        // EXPERIMENT ONLY (trade-off measurement, reverted): ignore loud frames as floor evidence
+        if (!speechStarted && calibration.size < calibrationFrames && rms > 0f && rms <= 0.06f) {
             calibration += rms
             floor = calibration.sorted().let { it[(it.size - 1) / 4] }.coerceAtLeast(0.002f)
         }
