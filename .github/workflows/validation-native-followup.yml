@@ -147,7 +147,7 @@ jobs:
           log_path = "jarvis-studio-gui/src-tauri/gen/android/gradle-test.log"
           if os.path.exists(log_path):
               lines = open(log_path, encoding="utf-8", errors="replace").read().splitlines()
-              pattern = r"^e: |FAILED|What went wrong|Caused by|Could not|Execution failed|> Task|BUILD |GRADLE_EXIT|tests completed|NATIVE_TRACE"
+              pattern = r"^e: |FAILED|AssertionError|Exception|What went wrong|Caused by|Could not|Execution failed|BUILD |GRADLE_EXIT|tests completed|NATIVE_TRACE|expected"
               keep = [line for line in lines if re.search(pattern, line)]
               emit("error", "Gradle failure lines", "\n".join(keep[-120:]) or "(no matching Gradle failure lines)")
               emit("error", "Gradle log tail", "\n".join(lines[-60:]))

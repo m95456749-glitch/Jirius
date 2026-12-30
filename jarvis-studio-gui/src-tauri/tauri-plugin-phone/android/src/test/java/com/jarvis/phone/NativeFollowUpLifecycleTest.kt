@@ -116,7 +116,9 @@ class NativeFollowUpLifecycleTest {
             snap("tts-end-at-${delayMs}ms")
             assertTrue("rearm must follow TTS end at ${delayMs} ms", rearmed)
         }
-        assertEquals("exactly one rearm per injected TTS end", 3, events.count { it.startsWith("REARM_EXECUTED/") })
+        val executed = events.count { it.startsWith("REARM_EXECUTED/") }
+        println("NATIVE_TRACE events=${events.joinToString("|")}")
+        assertEquals("exactly one rearm per injected TTS end; events=${events.joinToString("|")}", 3, executed)
     }
 
     @Test
