@@ -91,10 +91,15 @@ class NativeFollowUpContractTest {
         return (x ushr 11).toDouble() / 9007199254740992.0 * 2.0 - 1.0
     }
 
-    /** Speech in [speechFromMs, speechToMs) relative to READY (sample clock base); room noise elsewhere. */
+    /**
+     * Speech syllables (180 ms on / 90 ms off, starting at speechFromMs) inside [speechFromMs, speechToMs),
+     * relative to READY (sample clock base); room noise elsewhere. Continuous noise is NOT used: the
+     * calibration matrix shows continuous noise from the first sample is a VAD-calibration boundary.
+     */
     private fun scene(baseNs: Long, speechFromMs: Long, speechToMs: Long): (Long) -> Double = { tNs ->
         val tMs = (tNs - baseNs) / 1_000_000L
-        val speech = if (tMs >= speechFromMs && tMs < speechToMs) hash(tNs) * (0.13 / 0.577) else 0.0
+        val inWindow = tMs >= speechFromMs && tMs < speechToMs && ((tMs - speechFromMs) % 270L) < 180L
+        val speech = if (inWindow) hash(tNs) * (0.13 / 0.577) else 0.0
         speech + hash(tNs + 1_234_567L) * (0.0015 / 0.577)
     }
 
