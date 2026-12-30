@@ -295,4 +295,48 @@ class NativeFollowUpLifecycleTest {
         val executed = events.count { it.startsWith("REARM_EXECUTED/") }
         assertEquals("exactly one rearm per injected TTS end; events=${events.joinToString("|")}", 3, executed)
     }
+
+    // ---- production startCapture failure chain (PhonePlugin.startCapture / JS failure path) ------------------
+
+    @Test
+    fun startCaptureFailureMustNotLeaveWakeStandbyPaused() {
+        // Mirrors PhonePlugin.startCapture: WakeWordService.pauseForSpeech { audioCapture.start(id) }, failure -> invoke.reject.
+        // audioCapture's onFinished mirrors PhonePlugin.audioCapture: onFinished -> WakeWordService.resumeAfterSpeech().
+        // JS failure path (useVoice.startListen catch): micRef.release/cancel, then setVoiceCaptureLease(false)
+        // which reaches WakeWordService.setCaptureActive(false).
+        FakeMic.startFailures = 1
+        val capture = NativeAudioCapture(onFinished = { _, error, speech, _ ->
+            FakeMic.mark("CAPTURE_FINISHED error=${error.isNotEmpty()} speech=$speech")
+            WakeWordService.resumeAfterSpeech()
+        })
+        var callbackRan = false
+        var startFailure: Throwable? = null
+        WakeWordService.pauseForSpeech {
+            callbackRan = true
+            startFailure = runCatching { capture.start("sc-1") }.exceptionOrNull()
+        }
+        snap("F-after-reject")
+        assertTrue("pause callback must run (start attempted)", callbackRan)
+        assertNotNull("start must fail for this scenario", startFailure)
+        capture.cancel("sc-1")
+        WakeWordService.setCaptureActive(false)
+        val standbyReturned = await(5_000) { !WakeWordService.isPausedForSpeech }
+        snap("F-after-lease-off")
+        dumpMicTrace("F-start-failure-standby")
+        assertTrue("wake standby must return after a failed follow-up start", standbyReturned)
+    }
+
+    @Test
+    fun manualStartStopStartFinishesOncePerCaptureAndRecords() {
+        val finishes = CopyOnWriteArrayList<String>()
+        val capture = NativeAudioCapture(onFinished = { id, _, _, _ -> finishes.add(id) })
+        assertEquals(true, capture.start("m-1")["ok"])
+        Thread.sleep(300)
+        capture.stop("m-1")
+        assertEquals(true, capture.start("m-2")["ok"])
+        Thread.sleep(300)
+        capture.stop("m-2")
+        dumpMicTrace("G-manual-start-stop-start")
+        assertEquals(listOf("m-1", "m-2"), finishes.toList())
+    }
 }

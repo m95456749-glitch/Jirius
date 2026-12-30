@@ -23,12 +23,15 @@ internal object FakeMic {
     @Volatile var releaseDelayMs = 0L         // release() takes this long (previous recorder still draining)
     @Volatile var speechStartNs = Long.MAX_VALUE
     @Volatile var speechEndNs = Long.MAX_VALUE
+    /** Optional scenario waveform: absolute monotonic ns -> sample in [-1, 1]. Null uses the default speech window. */
+    @Volatile var sampleFn: ((Long) -> Double)? = null
     @Volatile var originNs = System.nanoTime()
     val trace = CopyOnWriteArrayList<String>()
 
     fun reset() {
         initFailures = 0; startFailures = 0; firstFrameDelayMs = 0L; neverDeliverFrames = false
         releaseDelayMs = 0L; speechStartNs = Long.MAX_VALUE; speechEndNs = Long.MAX_VALUE
+        sampleFn = null
         originNs = System.nanoTime(); trace.clear()
     }
 
@@ -86,6 +89,11 @@ class FakeAudioRecordShadow {
         val count = minOf(sizeInShorts, FakeMic.FRAME_SAMPLES)
         for (j in 0 until count) {
             val tNs = due + j * 1_000_000_000L / FakeMic.RATE
+            val scenario = FakeMic.sampleFn
+            if (scenario != null) {
+                audioData[offsetInShorts + j] = (scenario(tNs).coerceIn(-1.0, 1.0) * 32767.0).toInt().toShort()
+                continue
+            }
             audioData[offsetInShorts + j] = if (tNs >= FakeMic.speechStartNs && tNs < FakeMic.speechEndNs) {
                 (java.lang.Math.sin(2.0 * java.lang.Math.PI * 220.0 * (tNs.toDouble() / 1e9)) * 6_000.0).toInt().toShort()
             } else {
