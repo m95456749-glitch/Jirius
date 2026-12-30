@@ -102,6 +102,10 @@ dependencies {
         implementation(files(sherpaAar))
     }
     testImplementation("junit:junit:4.13.2")
+    // JVM-only: the vosk-android AAR ships Android ABI libraries only, so org.vosk.LibVosk cannot load
+    // on the host JVM. The desktop artifact carries the linux-x86-64 libvosk; JNA is the non-AAR jar.
+    testImplementation("com.alphacephei:vosk:0.3.45")
+    testImplementation("net.java.dev.jna:jna:5.18.1")
     // android.jar's org.json is a stub on the JVM; the operator core parses JSON.
     testImplementation("org.json:json:20240303")
     androidTestImplementation("androidx.test.ext:junit:1.2.1")
