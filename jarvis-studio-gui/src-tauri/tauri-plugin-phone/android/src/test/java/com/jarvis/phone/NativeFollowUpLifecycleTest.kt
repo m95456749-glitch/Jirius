@@ -108,7 +108,7 @@ class NativeFollowUpLifecycleTest {
     @Test
     fun nativeStartIsReadyWithoutFirstFrameAndCancelsCleanly() {
         val finished = CopyOnWriteArrayList<String>()
-        val capture = NativeAudioCapture { id, failure, speech, _ -> finished.add("$id/$failure/$speech") }
+        val capture = NativeAudioCapture(onFinished = { id, failure, speech, _ -> finished.add("$id/$failure/$speech") })
         val started = capture.start("ready-1")
         println("NATIVE_TRACE start ok=${started["ok"]} listening=${started["listening"]}")
         val polled = capture.poll("ready-1")
@@ -121,7 +121,7 @@ class NativeFollowUpLifecycleTest {
 
     @Test
     fun startupFailureWhileCaptureOwnedThenReleaseAllowsStart() {
-        val capture = NativeAudioCapture { _, _, _, _ -> }
+        val capture = NativeAudioCapture(onFinished = { _, _, _, _ -> })
         capture.start("own-1")
         val failure = runCatching { capture.start("own-2") }.exceptionOrNull()
         println("NATIVE_TRACE second-start-failure=${failure?.javaClass?.simpleName}:${failure?.message}")
