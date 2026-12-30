@@ -117,67 +117,139 @@ jobs:
           print("=== VERIFIED app/tauri.build.gradle.kts ===")
           print(app_gradle.read_text(), end="")
           PY
-      - name: Run native lifecycle JVM tests (test-only; testDebugUnitTest only, no assemble/package/sign/upload)
+      - name: Run target native JVM tests 5 times (test-only; testDebugUnitTest only, no assemble/package/sign/upload)
         working-directory: jarvis-studio-gui/src-tauri/gen/android
         shell: bash
         run: |
           set +e
-          bash ./gradlew :tauri-plugin-phone:testDebugUnitTest --no-daemon --stacktrace \
-            -I "$GITHUB_WORKSPACE/validation/robolectric-test-init.gradle.kts" 2>&1 | tee gradle-test.log
-          GRADLE_RC=${PIPESTATUS[0]}
-          echo "GRADLE_EXIT_CODE=$GRADLE_RC" >> gradle-test.log
-          exit "$GRADLE_RC"
+          overall=0
+          for i in 1 2 3 4 5; do
+            out="$GITHUB_WORKSPACE/target-results/iter-$i"
+            mkdir -p "$out"
+            bash ./gradlew :tauri-plugin-phone:cleanTestDebugUnitTest :tauri-plugin-phone:testDebugUnitTest --no-daemon --stacktrace \
+              --tests 'com.jarvis.phone.NativeStartupOwnershipTest' \
+              --tests 'com.jarvis.phone.NativeFollowUpLifecycleTest' \
+              --tests 'com.jarvis.phone.NativeCalibrationMatrixTest' \
+              -I "$GITHUB_WORKSPACE/validation/robolectric-test-init.gradle.kts" > "$out/gradle.log" 2>&1
+            rc=$?
+            echo "GRADLE_EXIT_CODE_ITER_$i=$rc" >> "$out/gradle.log"
+            echo "iteration $i gradle exit=$rc"
+            cp -r "$GITHUB_WORKSPACE/jarvis-studio-gui/src-tauri/tauri-plugin-phone/android/build/test-results/testDebugUnitTest" "$out/xml" 2>/dev/null || echo "no JUnit XML directory after iteration $i"
+            if [ "$rc" -ne 0 ]; then overall=$rc; fi
+          done
+          echo "GRADLE_EXIT_CODE=$overall"
+          exit "$overall"
 
-      - name: Surface Gradle failure and test evidence as annotations (readable without log download)
+      - name: Report target test results first (per method, readable without log download)
         if: always()
         shell: bash
         run: |
-          python3 - <<'EOPY'
-          import glob, os, re
+          python3 - <<'PY'
+          import glob, os
           import xml.etree.ElementTree as ET
 
           def esc(text):
               return text.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
 
-          def emit(level, title, text, limit=1400, max_chunks=12):
+          def emit(level, title, text, limit=1400, max_chunks=8):
               chunks = [text[i:i + limit] for i in range(0, len(text), limit)] or [""]
               for number, chunk in enumerate(chunks[:max_chunks]):
                   print(f"::{level} title={title} ({number + 1}/{len(chunks)})::{esc(chunk)}")
 
-          trace, lifecycle, failures, others = [], [], [], []
-          log_path = "jarvis-studio-gui/src-tauri/gen/android/gradle-test.log"
-          if os.path.exists(log_path):
-              lines = open(log_path, encoding="utf-8", errors="replace").read().splitlines()
-              trace += [line.strip() for line in lines if "NATIVE_TRACE" in line]
-              failures += [line for line in lines if re.search(r"^e: |FAILED|AssertionError|What went wrong|Caused by|Could not|Execution failed|BUILD |expected", line)][-60:]
-
-          for report in sorted(glob.glob("jarvis-studio-gui/src-tauri/tauri-plugin-phone/android/build/test-results/testDebugUnitTest/*.xml")):
-              root = ET.parse(report).getroot()
-              name = os.path.basename(report)
-              system_out = root.find("system-out")
-              if system_out is not None and system_out.text:
-                  trace += [line.strip() for line in system_out.text.splitlines() if "NATIVE_TRACE" in line]
-              if "NativeFollowUpLifecycleTest" in name:
-                  lifecycle.append(f"{name}: tests={root.get('tests')} failures={root.get('failures')} errors={root.get('errors')}")
+          ws = os.environ["GITHUB_WORKSPACE"]
+          base = os.path.join(ws, "target-results")
+          targets = [
+              "com.jarvis.phone.NativeStartupOwnershipTest",
+              "com.jarvis.phone.NativeFollowUpLifecycleTest",
+              "com.jarvis.phone.NativeCalibrationMatrixTest",
+          ]
+          iters = sorted(glob.glob(os.path.join(base, "iter-*")))
+          header = [f"COMMIT {os.environ.get('GITHUB_SHA', '?')[:12]}; iterations found: {len(iters)}"]
+          rc_lines = []
+          per_method = {}
+          missing = []
+          for it in iters:
+              label = os.path.basename(it)
+              log = os.path.join(it, "gradle.log")
+              if os.path.isfile(log):
+                  for line in open(log, encoding="utf-8", errors="replace"):
+                      if line.startswith("GRADLE_EXIT_CODE_ITER_"):
+                          rc_lines.append(f"{label}: {line.strip()}")
+              for cls in targets:
+                  path = os.path.join(it, "xml", f"TEST-{cls}.xml")
+                  if not os.path.isfile(path):
+                      missing.append(f"{label} MISSING {cls}")
+                      continue
+                  root = ET.parse(path).getroot()
+                  header.append(f"{label} {cls.split('.')[-1]}: tests={root.get('tests')} failures={root.get('failures')} errors={root.get('errors')} time={root.get('time')}s")
                   for case in root.iter("testcase"):
-                      status = "PASS"
+                      status, msg = "PASS", ""
                       for tag in ("failure", "error"):
-                          element = case.find(tag)
-                          if element is not None:
-                              status = "FAIL " + " ".join(((element.get("message") or "") + " " + (element.text or "")).split())[:400]
-                      lifecycle.append(f"{case.get('name')}: {status}")
-              else:
-                  others.append(f"{name}:{root.get('tests')}/{root.get('failures')}/{root.get('errors')}")
+                          el = case.find(tag)
+                          if el is not None:
+                              status = "FAIL"
+                              msg = " ".join(((el.get("message") or "") + " " + (el.text or "")).split())[:240]
+                      per_method.setdefault((cls, case.get("name")), []).append((label, status, float(case.get("time") or 0), msg))
 
-          seen = []
-          for line in trace:
-              if line not in seen:
-                  seen.append(line)
-          emit("notice", "NATIVE_TRACE", "\n".join(seen), max_chunks=30)
-          emit("notice", "Lifecycle JUnit", "\n".join(lifecycle) or "(no lifecycle report)", max_chunks=6)
-          emit("error", "Failure lines", "\n".join(failures) or "(none)", max_chunks=4)
-          emit("notice", "Other JUnit reports", "; ".join(others) or "(none)", max_chunks=2)
-          EOPY
+          lines = []
+          for (cls, name), runs in sorted(per_method.items(), key=lambda kv: (kv[0][0], kv[0][1])):
+              n_pass = sum(1 for r in runs if r[1] == "PASS")
+              times = [r[2] for r in runs]
+              verdict = "PASS" if n_pass == len(runs) else "FAIL"
+              line = f"{verdict} {cls.split('.')[-1]}.{name} ({n_pass}/{len(runs)} PASS, time {min(times):.3f}-{max(times):.3f}s)"
+              failing = [r for r in runs if r[1] == "FAIL"]
+              if failing:
+                  line += f" :: first FAIL {failing[0][0]}: {failing[0][3]}"
+              lines.append(line)
+
+          discovery_ok = bool(iters) and not missing and len(per_method) > 0
+          summary = "\n".join(
+              ["=== TARGET RESULTS (read first) ==="] + lines
+              + ["=== DISCOVERY ==="] + (header[1:] or ["(none)"])
+              + ["=== GRADLE EXIT CODES ==="] + (rc_lines or ["(none)"])
+              + ["=== MISSING TARGET XML ==="] + (missing or ["(none)"])
+              + [f"DISCOVERY_OK={discovery_ok}"]
+          )
+          emit("notice", "TARGET RESULTS", header[0] + "\n" + summary, max_chunks=14)
+          if not discovery_ok:
+              print("::error title=DISCOVERY_FAILED::target JUnit XML missing or no methods discovered")
+          step = os.environ.get("GITHUB_STEP_SUMMARY")
+          if step:
+              with open(step, "a", encoding="utf-8") as fh:
+                  fh.write("## Target native JVM results\n\n```\n" + header[0] + "\n" + summary + "\n```\n")
+          PY
+
+      - name: Surface failure lines and iteration-1 trace (after target results)
+        if: always()
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import glob, os, re
+
+          def esc(text):
+              return text.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+
+          def emit(level, title, text, limit=1400, max_chunks=4):
+              chunks = [text[i:i + limit] for i in range(0, len(text), limit)] or ["(none)"]
+              for number, chunk in enumerate(chunks[:max_chunks]):
+                  print(f"::{level} title={title} ({number + 1}/{len(chunks)})::{esc(chunk)}")
+
+          ws = os.environ["GITHUB_WORKSPACE"]
+          failures, trace = [], []
+          for log in sorted(glob.glob(os.path.join(ws, "target-results", "iter-*", "gradle.log"))):
+              lines = open(log, encoding="utf-8", errors="replace").read().splitlines()
+              failures += [f"{os.path.basename(os.path.dirname(log))}: {l}" for l in lines if re.search(r"FAILED|AssertionError|What went wrong|Execution failed|BUILD ", l)]
+          first = os.path.join(ws, "target-results", "iter-1", "gradle.log")
+          if os.path.isfile(first):
+              trace = [l.strip() for l in open(first, encoding="utf-8", errors="replace") if "NATIVE_TRACE" in l]
+          seen, uniq = set(), []
+          for l in trace:
+              if l not in seen:
+                  seen.add(l); uniq.append(l)
+          emit("error", "Failure lines (all iterations)", "\n".join(failures[-60:]) or "(none)", max_chunks=4)
+          emit("notice", "NATIVE_TRACE iteration 1", "\n".join(uniq), max_chunks=6)
+          PY
+
       - name: Summarize native lifecycle results (step summary and log)
         if: always()
         shell: bash

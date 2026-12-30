@@ -26,12 +26,14 @@ internal object FakeMic {
     /** Optional scenario waveform: absolute monotonic ns -> sample in [-1, 1]. Null uses the default speech window. */
     @Volatile var sampleFn: ((Long) -> Double)? = null
     @Volatile var originNs = System.nanoTime()
+    /** When set, scenario sample times start at this instant (frame 0) instead of the wall-clock startRecording time. */
+    @Volatile var sampleBaseNs: Long? = null
     val trace = CopyOnWriteArrayList<String>()
 
     fun reset() {
         initFailures = 0; startFailures = 0; firstFrameDelayMs = 0L; neverDeliverFrames = false
         releaseDelayMs = 0L; speechStartNs = Long.MAX_VALUE; speechEndNs = Long.MAX_VALUE
-        sampleFn = null
+        sampleFn = null; sampleBaseNs = null
         originNs = System.nanoTime(); trace.clear()
     }
 
@@ -48,6 +50,7 @@ class FakeAudioRecordShadow {
     private var startNs = 0L
     private var frameIndex = 0L
     private var firstFrameMarked = false
+    private var sampleBase = 0L
 
     @Implementation
     fun __constructor__(audioSource: Int, sampleRate: Int, channelConfig: Int, audioFormat: Int, bufferSizeInBytes: Int) {
@@ -66,6 +69,7 @@ class FakeAudioRecordShadow {
         if (busy) { FakeMic.mark("AR_START_BUSY"); throw IllegalStateException("AudioRecord busy (test fake)") }
         recording = true
         startNs = System.nanoTime()
+        sampleBase = FakeMic.sampleBaseNs ?: startNs
         FakeMic.mark("AR_RECORDING")   // READY: the recorder is RECORDING; no frame has been delivered yet
     }
 
@@ -91,7 +95,8 @@ class FakeAudioRecordShadow {
             val tNs = due + j * 1_000_000_000L / FakeMic.RATE
             val scenario = FakeMic.sampleFn
             if (scenario != null) {
-                audioData[offsetInShorts + j] = (scenario(tNs).coerceIn(-1.0, 1.0) * 32767.0).toInt().toShort()
+                val sampleNs = sampleBase + FakeMic.firstFrameDelayMs * 1_000_000L + frameIndex * FakeMic.FRAME_NS + j * 1_000_000_000L / FakeMic.RATE
+                audioData[offsetInShorts + j] = (scenario(sampleNs).coerceIn(-1.0, 1.0) * 32767.0).toInt().toShort()
                 continue
             }
             audioData[offsetInShorts + j] = if (tNs >= FakeMic.speechStartNs && tNs < FakeMic.speechEndNs) {

@@ -92,6 +92,7 @@ class NativeCalibrationMatrixTest {
     ): Outcome {
         val origin = System.nanoTime()
         FakeMic.sampleFn = scene(origin, level, room, envelope(segments, cyclic))
+        FakeMic.sampleBaseNs = origin
         val finishedAt = AtomicLong(-1)
         val speechFlag = AtomicLong(-1)
         val clipRef = arrayOfNulls<ByteArray>(1)
@@ -130,6 +131,7 @@ class NativeCalibrationMatrixTest {
         )
         FakeMic.trace.forEach { println("NATIVE_TRACE   $it") }
         FakeMic.sampleFn = null
+        FakeMic.sampleBaseNs = null
         return outcome
     }
 
