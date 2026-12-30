@@ -341,6 +341,7 @@ beforeEach(async () => {
   sim.sent = [];
   sim.T0 = Date.now();
   sim.assistantFailNext = 0;
+  sim.ttsFailNext = 0;
   globalThis.localStorage = {
     getItem: (k) =>
       k === "STT_PROVIDER" ? "groq" : k === "ENABLE_EXPERIMENTAL_STT" ? "true" : null,
@@ -372,6 +373,13 @@ beforeEach(async () => {
       }
       sim.tts = true;
       sim.ev("TTS_START");
+      if (sim.ttsFailNext > 0) {
+        // Reply was delivered; only the playback boundary fails (separate from the assistant failure above).
+        sim.ttsFailNext--;
+        sim.tts = false;
+        sim.ev("TTS_FAIL");
+        throw new Error("tts playback unavailable");
+      }
       await sim.sleep(sim.replyMs);
       sim.tts = false;
       sim.ev("TTS_END");
@@ -695,5 +703,37 @@ describe("gate D/E/F: failures, delayed native events and recovery", () => {
       sim.events.filter((e) => e.name === "LEASE" && e.captureActive === false).length,
       trace("delayed stop"),
     ).toBe(1);
+  });
+});
+
+describe("gate E2: TTS playback failure is separate from assistant failure", () => {
+  it("TTS playback failure on a follow-up releases the lease once and a fresh wake reaches READY", async () => {
+    sim.plan = [
+      { startDelayMs: 50, speechFromReadyMs: 0, speechMs: 1000 },
+      { startDelayMs: 50, speechFromReadyMs: 0, speechMs: 900 },
+    ];
+    void voice.startContinuousVoice(true);
+    await until(() => count("TTS_END") >= 1, "turn 1 reply");
+    sim.ttsFailNext = 1; // arm for the follow-up's playback only
+    await until(
+      () => sim.events.some((e) => e.name === "LEASE" && e.captureActive === false),
+      "conversation end after TTS failure",
+      120_000,
+    );
+    await flush(1_000);
+    expect(count("TTS_FAIL"), trace("tts failure")).toBe(1);
+    expect(count("ASSISTANT_FAIL")).toBe(0);
+    expect(count("VIOLATION_CAPTURE_DURING_TTS"), trace("tts failure")).toBe(0);
+    expect(
+      sim.events.filter((e) => e.name === "LEASE" && e.captureActive === false).length,
+      trace("tts failure"),
+    ).toBe(1);
+    const readyBefore = count("NATIVE_READY");
+    sim.plan.push({ startDelayMs: 50, speechFromReadyMs: null });
+    void voice.startContinuousVoice(true);
+    await until(
+      () => sim.events.some((e) => e.name === "NATIVE_READY" && e.n === readyBefore + 1),
+      "fresh wake after TTS failure",
+    );
   });
 });
