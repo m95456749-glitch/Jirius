@@ -29,6 +29,9 @@ class NativeFollowUpLifecycleTest {
 
     @Before
     fun setUp() {
+        // Environment condition only (granted at install on a real device): the production
+        // start path refuses to open AudioRecord without RECORD_AUDIO.
+        org.robolectric.shadows.ShadowApplication.getInstance().grantPermissions("android.permission.RECORD_AUDIO")
         WakeWordService.diagnosticEventSink = { stage, _, status, reason, _, _, _, _ ->
             events.add("$stage/$status/$reason")
         }
