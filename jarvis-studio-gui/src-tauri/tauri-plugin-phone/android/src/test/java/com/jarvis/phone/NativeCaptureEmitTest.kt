@@ -38,8 +38,14 @@ class NativeCaptureEmitTest {
         ShadowApplication.getInstance().grantPermissions("android.permission.RECORD_AUDIO")
     }
 
+    /** Every capture this class starts is cancelled here, so a failed assertion cannot leak a reader thread into the next test. */
+    private val started = CopyOnWriteArrayList<Pair<NativeAudioCapture, String>>()
+    private fun track(capture: NativeAudioCapture, id: String): NativeAudioCapture { started.add(capture to id); return capture }
+
     @After
     fun tearDown() {
+        for ((capture, id) in started) runCatching { capture.cancel(id) }
+        started.clear()
         FakeMic.reset()
     }
 
@@ -57,7 +63,7 @@ class NativeCaptureEmitTest {
     @Test
     fun startupFailureEmitsOrderedEventsAndOneCaptureError() {
         FakeMic.startFailures = 1
-        val capture = NativeAudioCapture(onFinished = sink, emit = emit)
+        val capture = track(NativeAudioCapture(onFinished = sink, emit = emit), "emit-busy-1")
         runCatching { capture.start("emit-busy-1") }
         assertEquals(
             listOf(
@@ -74,7 +80,7 @@ class NativeCaptureEmitTest {
     @Test
     fun uninitializedAudioRecordEmitsInitErrorNotInitialized() {
         FakeMic.initFailures = 1
-        val capture = NativeAudioCapture(onFinished = sink, emit = emit)
+        val capture = track(NativeAudioCapture(onFinished = sink, emit = emit), "emit-init-1")
         runCatching { capture.start("emit-init-1") }
         val stages = stagesFor("emit-init-1")
         assertTrue("init error must be emitted", stages.contains("AUDIORECORD_INIT_ERROR"))
@@ -85,7 +91,7 @@ class NativeCaptureEmitTest {
     @Test
     fun cancelEmitsCancelledAndReaderStoppedOnceAndNoDuplicateRequest() {
         FakeMic.neverDeliverFrames = true
-        val capture = NativeAudioCapture(onFinished = sink, emit = emit)
+        val capture = track(NativeAudioCapture(onFinished = sink, emit = emit), "emit-cancel-1")
         capture.start("emit-cancel-1")
         val second = runCatching { capture.start("emit-cancel-2") }.exceptionOrNull()
         assertNotNull("a second start while active must be refused", second)
@@ -100,13 +106,19 @@ class NativeCaptureEmitTest {
 
     @Test
     fun speechCaptureEmitsOnsetFirstFrameAndWavOnceWithByteCount() {
-        FakeMic.sampleFn = { t -> 0.5 * Math.sin(2 * Math.PI * 300.0 * t / 1e9) }
-        val capture = NativeAudioCapture(onFinished = sink, emit = emit)
+        // One second of silence lets the VAD calibrate, then a tone (same pattern as NativeCalibrationMatrixTest).
+        val origin = System.nanoTime()
+        FakeMic.sampleFn = { t -> val rel = t - origin; if (rel < 1_000_000_000L) 0.0 else 0.4 * Math.sin(2 * Math.PI * 300.0 * rel / 1e9) }
+        FakeMic.sampleBaseNs = origin
+        val capture = track(NativeAudioCapture(onFinished = sink, emit = emit), "emit-speech-1")
         capture.start("emit-speech-1")
-        assertTrue(awaitTrue(2_000) { stagesFor("emit-speech-1").contains("FIRST_PCM_FRAME") })
-        assertTrue(awaitTrue(2_000) { stagesFor("emit-speech-1").contains("SPEECH_STARTED") })
-        capture.stop("emit-speech-1")
-        assertTrue(awaitTrue(2_000) { stagesFor("emit-speech-1").contains("WAV_READY") })
+        try {
+            assertTrue(awaitTrue(5_000) { stagesFor("emit-speech-1").contains("FIRST_PCM_FRAME") })
+            assertTrue(awaitTrue(5_000) { stagesFor("emit-speech-1").contains("SPEECH_STARTED") })
+        } finally {
+            runCatching { capture.stop("emit-speech-1") }
+        }
+        assertTrue(awaitTrue(5_000) { stagesFor("emit-speech-1").contains("WAV_READY") })
         val stages = stagesFor("emit-speech-1")
         assertEquals("first PCM is emitted once, never per frame", 1, stages.count { it == "FIRST_PCM_FRAME" })
         assertEquals("speech onset is emitted once", 1, stages.count { it == "SPEECH_STARTED" })
@@ -119,9 +131,9 @@ class NativeCaptureEmitTest {
     @Test
     fun emitHookDoesNotChangeFinishOutcome() {
         FakeMic.startFailures = 1
-        val withEmit = NativeAudioCapture(onFinished = sink, emit = emit)
+        val withEmit = track(NativeAudioCapture(onFinished = sink, emit = emit), "emit-same-a")
         val errWith = runCatching { withEmit.start("emit-same-a") }.exceptionOrNull()?.message
-        val withoutEmit = NativeAudioCapture(onFinished = sink)
+        val withoutEmit = track(NativeAudioCapture(onFinished = sink), "emit-same-b")
         FakeMic.startFailures = 1
         val errWithout = runCatching { withoutEmit.start("emit-same-b") }.exceptionOrNull()?.message
         assertEquals("the emit hook must not change the thrown startup error", errWithout, errWith)
