@@ -581,7 +581,9 @@ export function useVoice({
         setStatus("idle");
         return;
       }
-      if (continuousRef.current && (stored.language || "fa") === "fa") text = normalizePersianTranscript(text);
+      // Every Persian voice path maps Arabic ي/ك to ی/ک before the bubble and model see it
+      // (one-shot tap-to-talk previously skipped this; English is never touched).
+      if ((stored.language || "fa") === "fa") text = normalizePersianTranscript(text);
       const farewell = text.replace(/[ً-ٰٟ]/g, "").replace(/‌/g, " ").replace(/[.!؟?،]/g, "").trim();
       if (isFastExitCommand(farewell)) {
         // Local fast path: invalidate the conversation first, release capture, and

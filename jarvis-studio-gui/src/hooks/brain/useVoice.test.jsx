@@ -817,3 +817,22 @@ it("does not disarm when speech reaches the five-second boundary", async () => {
   expect(setVoiceCaptureLease).toHaveBeenLastCalledWith(true);
   await act(async () => { voice.stopContinuousVoice(); await Promise.resolve(); });
 });
+
+describe("Persian transcript normalization is the same on every voice path (NEX-M5-01 P0-2)", () => {
+  it("sends the Persian letters ی/ک on a one-shot tap-to-talk turn, not the Arabic ي/ك the recogniser wrote", async () => {
+    // The recogniser may write Arabic yeh/kaf. Continuous mode already maps them to
+    // Persian before the bubble and the model see them; a manual tap must match it.
+    await act(async () => voice.triggerListen());
+    heard = "تنظيمات را باز كن";
+    await speakerStops();
+    expect(sent.map((s) => s.text)).toEqual(["تنظیمات را باز کن"]);
+  });
+
+  it("leaves English transcripts untouched on the manual path", async () => {
+    props.stored = { groqKey: "gsk_test", language: "en" };
+    await act(async () => voice.triggerListen());
+    heard = "Open the settings";
+    await speakerStops();
+    expect(sent.map((s) => s.text)).toEqual(["Open the settings"]);
+  });
+});
