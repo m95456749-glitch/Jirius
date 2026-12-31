@@ -225,6 +225,21 @@ jobs:
             exit "$TEST_EXIT_CODE"
           fi
 
+      # FAIL-CLOSED coverage proof (NEX-M5-03). Runs right after the gate and before the visibility
+      # step, because the visibility run rewrites the same JUnit directory. It compares the @Test methods
+      # in the sources with the XML reports AND the Gradle PASSED/FAILED/SKIPPED event lines of the gate
+      # log. Only the four known calibration methods may be absent from the gate.
+      - name: Prove Kotlin JVM test coverage (fail-closed; before visibility overwrites XML)
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 scripts/verify_kotlin_test_coverage.py \
+            --src-root jarvis-studio-gui/src-tauri \
+            --gradle-log jarvis-studio-gui/src-tauri/gen/android/gradle-test.log \
+            --build-gradle jarvis-studio-gui/src-tauri/tauri-plugin-phone/android/build.gradle.kts \
+            --json-out "$RUNNER_TEMP/junit-gate/kotlin-coverage.json" \
+            --copy-xml-to "$RUNNER_TEMP/junit-gate"
+
       # VISIBILITY ONLY, never gates the APK: runs the four known calibration characterization tests without
       # the exclusion property and records each outcome. They characterize the calibration limit (handoff
       # section 5.8); their current failure is expected. Restoring them to the gate needs a production
@@ -322,7 +337,7 @@ jobs:
           npm --prefix jarvis-studio-gui run test:voice
           npm --prefix jarvis-studio-gui run typecheck
           npm --prefix jarvis-studio-gui run test:voice-dryrun
-          PYTHONPATH=scripts python3 -m unittest test_golden_stable test_stable_signing test_android_manifest
+          PYTHONPATH=scripts python3 -m unittest test_golden_stable test_stable_signing test_android_manifest test_kotlin_test_coverage
           python3 -m unittest discover -s scripts -p 'test*persian*wake*.py'
           node --test scripts/wake-service-contract.test.mjs scripts/wake-diagnostic-contract.test.mjs
       - name: Build signed ARM64 diagnostic APK (Gradle assembleRelease via Tauri)
@@ -484,3 +499,11 @@ jobs:
             NEX-3.2.82-3020113-conversation-candidate-arm64.apk.sha256
           if-no-files-found: error
           retention-days: 30
+      - name: Upload Kotlin JUnit evidence (small XML and coverage JSON; never the APK)
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: kotlin-junit-evidence-${{ github.run_id }}
+          path: ${{ runner.temp }}/junit-gate
+          if-no-files-found: warn
+          retention-days: 14
