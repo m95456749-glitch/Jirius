@@ -106,15 +106,20 @@ class NativeCaptureEmitTest {
 
     @Test
     fun speechCaptureEmitsOnsetFirstFrameAndWavOnceWithByteCount() {
-        // One second of silence lets the VAD calibrate, then a tone (same pattern as NativeCalibrationMatrixTest).
+        // The VAD calibrates on the first frames with rms > 0 (AudioCaptureVad), so a quiet room-noise lead-in
+        // must come first. A digital zero would never calibrate and would learn the tone as the floor.
         val origin = System.nanoTime()
-        FakeMic.sampleFn = { t -> val rel = t - origin; if (rel < 1_000_000_000L) 0.0 else 0.4 * Math.sin(2 * Math.PI * 300.0 * rel / 1e9) }
+        FakeMic.sampleFn = { t ->
+            val rel = t - origin
+            if (rel < 1_200_000_000L) 0.01 * Math.sin(2 * Math.PI * 97.0 * rel / 1e9)
+            else 0.4 * Math.sin(2 * Math.PI * 300.0 * rel / 1e9)
+        }
         FakeMic.sampleBaseNs = origin
         val capture = track(NativeAudioCapture(onFinished = sink, emit = emit), "emit-speech-1")
         capture.start("emit-speech-1")
         try {
             assertTrue(awaitTrue(5_000) { stagesFor("emit-speech-1").contains("FIRST_PCM_FRAME") })
-            assertTrue(awaitTrue(5_000) { stagesFor("emit-speech-1").contains("SPEECH_STARTED") })
+            assertTrue(awaitTrue(8_000) { stagesFor("emit-speech-1").contains("SPEECH_STARTED") })
         } finally {
             runCatching { capture.stop("emit-speech-1") }
         }
