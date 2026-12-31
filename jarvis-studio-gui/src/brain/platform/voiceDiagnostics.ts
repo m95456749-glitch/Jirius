@@ -9,7 +9,22 @@ export type VoiceDiagnosticStage =
   | "COMMAND_DISPATCH_SUCCESS" | "COMMAND_DISPATCH_ERROR" | "TURN_COMPLETE_SENT"
   | "TURN_COMPLETE_ACK_OK" | "TURN_COMPLETE_ACK_ERROR" | "WATCHDOG_FIRED"
   | "REARM_REQUESTED" | "REARM_EXECUTED" | "REARM_SKIPPED" | "REARM_ERROR"
-  | "HANDOFF_DISPOSITION" | "LATENCY_MARK";
+  | "HANDOFF_DISPOSITION" | "LATENCY_MARK"
+  | "CAPTURE_REQUESTED"
+  | "AUDIORECORD_CREATE_START"
+  | "AUDIORECORD_CREATE_END"
+  | "AUDIORECORD_INITIALIZED"
+  | "AUDIORECORD_INIT_ERROR"
+  | "START_RECORDING_START"
+  | "START_RECORDING_END"
+  | "FIRST_PCM_FRAME"
+  | "SPEECH_STARTED"
+  | "LAST_SPEECH"
+  | "STOP_REQUESTED"
+  | "READER_STOPPED"
+  | "WAV_READY"
+  | "CAPTURE_CANCELLED"
+  | "CAPTURE_ERROR";
 
 export type HandoffPhase = "poll" | "onwake_entry" | "early_return" | "preblob";
 export type HandoffDisposition =
@@ -93,6 +108,8 @@ const ALLOWED_REASONS = new Set([
   "turn_ack_transport", "capture_failed", "foreground_start_failed", "permission_denied",
   "watchdog_timeout", "lease_active", "audio_lifecycle_fence", "microphone_busy", "rearm_error",
   "cancelled", "noise_filtered", "rearm_guard", "state_changed",
+  // NEX-M7-04 native capture reasons (fixed strings only; no free text).
+  "audio_record_init_failed", "start_recording_failed", "start_failed", "read_failed",
 ]);
 const listeners = new Set<(events: readonly VoiceDiagnosticEvent[]) => void>();
 const terminalToastKeys = new Set<string>();
@@ -264,6 +281,7 @@ const STAGES = new Set<VoiceDiagnosticStage>([
   "COMMAND_DISPATCH_SUCCESS", "COMMAND_DISPATCH_ERROR", "TURN_COMPLETE_SENT", "TURN_COMPLETE_ACK_OK",
   "TURN_COMPLETE_ACK_ERROR", "WATCHDOG_FIRED", "REARM_REQUESTED", "REARM_EXECUTED", "REARM_SKIPPED", "REARM_ERROR",
   "HANDOFF_DISPOSITION", "LATENCY_MARK",
+  "CAPTURE_REQUESTED", "AUDIORECORD_CREATE_START", "AUDIORECORD_CREATE_END", "AUDIORECORD_INITIALIZED", "AUDIORECORD_INIT_ERROR", "START_RECORDING_START", "START_RECORDING_END", "FIRST_PCM_FRAME", "SPEECH_STARTED", "LAST_SPEECH", "STOP_REQUESTED", "READER_STOPPED", "WAV_READY", "CAPTURE_CANCELLED", "CAPTURE_ERROR",
 ]);
 
 function maybeToast(event: VoiceDiagnosticEvent): void {

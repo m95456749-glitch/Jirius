@@ -1,5 +1,5 @@
 import { defineConfig } from "vite";
-import { existsSync, statSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import react from "@vitejs/plugin-react";
 import { jarvisCorePlugin } from "./core/build.mjs";
@@ -35,7 +35,15 @@ function requireOfflineModel() {
   };
 }
 
+// Build identity for the turn timeline export (NEX-M7-04). CI passes GITHUB_SHA; local builds get null.
+const BUILD_SHA = process.env.GITHUB_SHA || "";
+const APP_VERSION = JSON.parse(readFileSync(new URL("./package.json", import.meta.url), "utf8")).version;
+
 export default defineConfig({
+  define: {
+    __NEX_BUILD_SHA__: JSON.stringify(BUILD_SHA),
+    __NEX_APP_VERSION__: JSON.stringify(APP_VERSION),
+  },
   // Fail before compiling the Rust core if the requested trial cannot bundle its model.
   plugins: [requireOfflineModel(), jarvisCorePlugin(), katexWoff2Only(), react()],
   clearScreen: false,

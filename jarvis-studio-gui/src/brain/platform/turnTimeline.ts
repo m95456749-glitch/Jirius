@@ -1,4 +1,10 @@
 import type { LatencyPoint, LatencySnapshot, LatencyFinishMeta } from "./latencyTrace";
+import { getVoiceDiagnostics, type VoiceDiagnosticEvent } from "./voiceDiagnostics";
+
+/** Build identity injected by vite.config.js from GITHUB_SHA / package.json. null when not injected (local). */
+declare const __NEX_BUILD_SHA__: string | undefined;
+declare const __NEX_APP_VERSION__: string | undefined;
+const NATIVE_CAPTURE_STAGES = new Set(["CAPTURE_REQUESTED","AUDIORECORD_CREATE_START","AUDIORECORD_CREATE_END","AUDIORECORD_INITIALIZED","AUDIORECORD_INIT_ERROR","START_RECORDING_START","START_RECORDING_END","FIRST_PCM_FRAME","SPEECH_STARTED","LAST_SPEECH","STOP_REQUESTED","READER_STOPPED","WAV_READY","CAPTURE_CANCELLED","CAPTURE_ERROR"]);
 
 /**
  * Per-turn timeline for the Diagnostic Build. Pure JS clock (performance.now) only.
@@ -79,12 +85,33 @@ export function appendTurnSummary(snapshot: LatencySnapshot, meta: LatencyFinish
   while (summaries.length > 1 && JSON.stringify(summaries).length > TIMELINE_BYTE_CAP) summaries.shift();
 }
 
+/** Native capture attempts grouped by attemptId. Native time is receipt-aligned (approximate); no cross-layer durations. */
+export function captureAttemptsExport(events: readonly VoiceDiagnosticEvent[] = getVoiceDiagnostics()) {
+  const attempts = new Map<string, { attemptId: string; stages: Array<{ stage: string; status: string; reason: string; durationMs: number | null; bytes: number | null }> }>();
+  for (const e of events) {
+    if (e.source !== "NATIVE" || !NATIVE_CAPTURE_STAGES.has(e.stage) || !e.turnId) continue;
+    const entry = attempts.get(e.turnId) ?? { attemptId: e.turnId, stages: [] };
+    if (entry.stages.length < 64) entry.stages.push({ stage: e.stage, status: e.status, reason: e.reasonCode, durationMs: e.durationMs ?? null, bytes: e.bytes ?? null });
+    attempts.set(e.turnId, entry);
+  }
+  return [...attempts.values()].slice(-TIMELINE_TURN_LIMIT);
+}
+
 export function turnTimelineExport() {
   const turns = summaries.slice(-TIMELINE_TURN_LIMIT);
+  const sha = typeof __NEX_BUILD_SHA__ === "string" && __NEX_BUILD_SHA__ ? __NEX_BUILD_SHA__ : null;
+  const version = typeof __NEX_APP_VERSION__ === "string" && __NEX_APP_VERSION__ ? __NEX_APP_VERSION__ : null;
   return {
-    schema: "nex.turn_timeline.v1",
-    build_sha: null,
-    build_sha_reason: "not_injected_into_js_bundle",
+    schema: "nex.turn_timeline.v2",
+    build_sha: sha,
+    build_sha_reason: sha ? "injected_from_GITHUB_SHA" : "local_build_not_injected",
+    app_version_name: version,
+    app_version_code: null,
+    app_version_code_reason: "not_injected_into_js_bundle",
+    clock: { js: "performance.now", native: "elapsedRealtime_receipt_aligned", cross_layer_durations: "not_emitted" },
+    native_capture_attempts: captureAttemptsExport(),
+    dispatch_success_linked_to_turn: null,
+    dispatch_success_reason: "dispatch_recorded_with_wake_trace_id_not_latency_turn",
     contains_transcripts: false,
     contains_audio: false,
     limits: { turns: TIMELINE_TURN_LIMIT, bytes: TIMELINE_BYTE_CAP },
@@ -94,7 +121,7 @@ export function turnTimelineExport() {
 
 export function formatTurnTimelineText(): string {
   const exported = turnTimelineExport();
-  const lines = [`turn timeline ${exported.schema} build_sha=null (${exported.build_sha_reason})`];
+  const lines = [`turn timeline ${exported.schema} build_sha=${exported.build_sha ?? "null"} (${exported.build_sha_reason}) app=${exported.app_version_name ?? "null"} versionCode=null`];
   for (const turn of exported.turns) {
     lines.push(`turn=${turn.turnId} source=${turn.source} outcome=${turn.outcome}${turn.errorCode ? ` error_code=${turn.errorCode}` : ""} duration_ms=${turn.durationMs ?? "null"}`);
     for (const i of turn.intervals) {

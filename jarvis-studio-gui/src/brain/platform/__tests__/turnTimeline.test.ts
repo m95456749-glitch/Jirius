@@ -138,3 +138,36 @@ describe("NEX-M7-02 turn timeline", () => {
     expect(snap?.turn).toBe(id);
   });
 });
+
+import { ingestNativeVoiceDiagnostic } from "../voiceDiagnostics";
+import { captureAttemptsExport } from "../turnTimeline";
+
+describe("NEX-M7-04 native capture events in the timeline", () => {
+  it("accepts native capture stages from the bridge and groups them by capture attempt", () => {
+    ingestNativeVoiceDiagnostic({ source: "NATIVE", stage: "CAPTURE_REQUESTED", status: "success", turnId: "att-1", monotonicMs: 10 });
+    ingestNativeVoiceDiagnostic({ source: "NATIVE", stage: "WAV_READY", status: "success", turnId: "att-1", monotonicMs: 20, bytes: 4096, durationMs: 800 });
+    ingestNativeVoiceDiagnostic({ source: "NATIVE", stage: "START_RECORDING_END", status: "error", reasonCode: "start_recording_failed", turnId: "att-2", monotonicMs: 30 });
+    const attempts = captureAttemptsExport();
+    const one = attempts.find((a) => a.attemptId === "att-1")!;
+    expect(one.stages.map((s) => s.stage)).toEqual(["CAPTURE_REQUESTED", "WAV_READY"]);
+    expect(one.stages[1]).toMatchObject({ bytes: 4096, durationMs: 800 });
+    expect(attempts.find((a) => a.attemptId === "att-2")!.stages[0]).toMatchObject({ status: "error", reason: "start_recording_failed" });
+  });
+
+  it("drops unknown native stages and free-text reasons instead of storing them", () => {
+    ingestNativeVoiceDiagnostic({ source: "NATIVE", stage: "TRANSCRIPT_TEXT", status: "success", turnId: "att-3", monotonicMs: 40 });
+    ingestNativeVoiceDiagnostic({ source: "NATIVE", stage: "CAPTURE_ERROR", status: "error", reasonCode: "user said hello", turnId: "att-3", monotonicMs: 41 });
+    const att = captureAttemptsExport().find((a) => a.attemptId === "att-3")!;
+    expect(att.stages.map((s) => s.stage)).toEqual(["CAPTURE_ERROR"]);
+    expect(att.stages[0].reason).toBe("unknown");
+  });
+
+  it("local build reports build_sha and versionCode as null with reasons; dispatch link is explicitly null", () => {
+    const exported = turnTimelineExport();
+    expect(exported.build_sha).toBeNull();
+    expect(exported.build_sha_reason).toBe("local_build_not_injected");
+    expect(exported.app_version_code).toBeNull();
+    expect(exported.dispatch_success_linked_to_turn).toBeNull();
+    expect(exported.clock.cross_layer_durations).toBe("not_emitted");
+  });
+});
