@@ -4,6 +4,7 @@ import { resultId } from "../brain/results";
 import { receiptOf } from "../brain/artifacts";
 import { screenshotArtifacts } from "../brain/remote/pc";
 import { finishChatToolReply, updateChatToolActivity } from "./chatToolActivity";
+import { markLatency } from "../brain/platform/latencyTrace";
 export function publicChatError(error) {
   const message = String(error?.message || "");
   if (message.startsWith("Task state changed"))
@@ -61,6 +62,8 @@ export function useChatActivity(memoryRef, setMessages, pushWarning) {
         { role: "user", id: userId, text: display || text, ...(photo ? { image: photo } : {}) },
         message,
       ]);
+      // Diagnostic only: when the user bubble is committed, relative to the STT result.
+      markLatency("user_commit");
       try {
         const memory = memoryRef.current;
         const mark = external ? { external: true } : {};

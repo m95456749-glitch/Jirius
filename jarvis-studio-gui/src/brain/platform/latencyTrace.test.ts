@@ -15,7 +15,7 @@ describe("privacy-safe latency trace", () => {
       { point: "stt_req", at: 240, deltaMs: 140 },
     ]);
     expect(trace.unavailable).toContain("dac_first_write");
-    expect(LATENCY_POINTS).toHaveLength(14);
+    expect(LATENCY_POINTS).toHaveLength(15); // 14 + user_commit (NEX-M5-01 diagnostic)
     expect(finishLatencyTrace(false)).toBeNull();
   });
 

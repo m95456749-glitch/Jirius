@@ -1,7 +1,7 @@
 export const LATENCY_POINTS = [
   "mic_open", "vad_first_voice", "vad_endpoint", "stop_complete", "stt_req", "stt_resp",
   "llm_req", "llm_first_delta", "buffer_first_emit", "tts_connect", "tts_first_frame",
-  "tts_turn_end", "decode_enqueue", "dac_first_write",
+  "tts_turn_end", "decode_enqueue", "dac_first_write", "user_commit",
 ] as const;
 export type LatencyPoint = (typeof LATENCY_POINTS)[number];
 export interface LatencySample { point: LatencyPoint; at: number; deltaMs: number }
