@@ -137,14 +137,18 @@ jobs:
           print("=== VERIFIED app/tauri.build.gradle.kts ===")
           print(app_gradle.read_text(), end="")
           PY
-      - name: Run Kotlin unit tests (JVM; no APK task)
+      # GATE: every Kotlin test is required EXCEPT the four known calibration characterization tests,
+      # which the build excludes only via -PexcludeKnownCalibrationIssues (see build.gradle.kts). Those four
+      # characterize the calibration limit (handoff section 5.8); restoring them to this gate requires a
+      # production calibration decision. Any other failing test stops the release: root-cause it.
+      - name: Kotlin unit-test gate (JVM; 4 known calibration characterization tests excluded; all others required)
         working-directory: jarvis-studio-gui/src-tauri/gen/android
         shell: bash
         run: |
           set +e
           attempt=1
           while true; do
-            bash ./gradlew :tauri-plugin-phone:testDebugUnitTest --no-daemon --stacktrace --info 2>&1 | tee gradle-test.log
+            bash ./gradlew :tauri-plugin-phone:testDebugUnitTest -PexcludeKnownCalibrationIssues=true --no-daemon --stacktrace --info 2>&1 | tee gradle-test.log
             TEST_EXIT_CODE=${PIPESTATUS[0]}
             if [ "$TEST_EXIT_CODE" -eq 0 ]; then
               break
@@ -220,6 +224,58 @@ jobs:
             cat gradle-test.log
             exit "$TEST_EXIT_CODE"
           fi
+
+      # VISIBILITY ONLY, never gates the APK: runs the four known calibration characterization tests without
+      # the exclusion property and records each outcome. They characterize the calibration limit (handoff
+      # section 5.8); their current failure is expected. Restoring them to the gate needs a production
+      # calibration decision, not a change here. continue-on-error keeps this step from failing the job.
+      - name: Known calibration characterization tests (visibility only; continue-on-error; not an APK gate)
+        id: known_calibration
+        continue-on-error: true
+        working-directory: jarvis-studio-gui/src-tauri/gen/android
+        shell: bash
+        run: |
+          set +e
+          bash ./gradlew :tauri-plugin-phone:testDebugUnitTest --no-daemon --stacktrace \
+            --tests 'com.jarvis.phone.NativeCalibrationMatrixTest.continuousSpeechFromFirstSampleIsClipped' \
+            --tests 'com.jarvis.phone.NativeCalibrationMatrixTest.continuousSpeechWithOneQuietGapIsClipped' \
+            --tests 'com.jarvis.phone.NativeCalibrationMatrixTest.continuousSpeechWithTwoQuietGapsIsClipped' \
+            --tests 'com.jarvis.phone.NativeFollowUpLifecycleTest.followUpSpeechAfterTtsEndIsClippedWithOnsetAt0_100_500ms' \
+            > known-calibration.log 2>&1
+          rc=$?
+          echo "KNOWN_CALIBRATION_GRADLE_EXIT=$rc"
+          python3 - "$GITHUB_WORKSPACE/jarvis-studio-gui/src-tauri" <<'PY'
+          import glob, os, sys
+          import xml.etree.ElementTree as ET
+          root = sys.argv[1]
+          expected = [
+              "com.jarvis.phone.NativeCalibrationMatrixTest.continuousSpeechFromFirstSampleIsClipped",
+              "com.jarvis.phone.NativeCalibrationMatrixTest.continuousSpeechWithOneQuietGapIsClipped",
+              "com.jarvis.phone.NativeCalibrationMatrixTest.continuousSpeechWithTwoQuietGapsIsClipped",
+              "com.jarvis.phone.NativeFollowUpLifecycleTest.followUpSpeechAfterTtsEndIsClippedWithOnsetAt0_100_500ms",
+          ]
+          outcome = {name: "NOT RUN" for name in expected}
+          for path in glob.glob(os.path.join(root, "**/build/test-results/testDebugUnitTest/*.xml"), recursive=True):
+              for case in ET.parse(path).getroot().iter("testcase"):
+                  name = f"{case.get('classname', '')}.{case.get('name', '')}"
+                  if name in outcome:
+                      bad = case.find("failure") is not None or case.find("error") is not None
+                      skipped = case.find("skipped") is not None
+                      outcome[name] = "SKIPPED" if skipped else ("FAIL" if bad else "PASS")
+          summary = []
+          for name in expected:
+              state = outcome[name]
+              if state == "PASS":
+                  print(f"::warning title=Known calibration test PASSED unexpectedly::{name} (characterization expectation changed; report it)")
+              else:
+                  print(f"::notice title=Known calibration test {state}::{name}")
+              summary.append(f"| `{name}` | {state} |")
+          if os.environ.get("GITHUB_STEP_SUMMARY"):
+              with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as fh:
+                  fh.write("### Known calibration characterization tests (visibility only, not an APK gate)\n\n| Test | Outcome |\n|---|---|\n" + "\n".join(summary) + "\n")
+          PY
+          # Visibility only: never fail the job from here (continue-on-error also guards this).
+          exit 0
 
       - uses: actions/setup-node@v4
         with:

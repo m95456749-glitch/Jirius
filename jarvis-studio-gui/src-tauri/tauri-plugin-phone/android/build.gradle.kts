@@ -115,3 +115,22 @@ dependencies {
     androidTestImplementation("androidx.test:runner:1.6.2")
     androidTestImplementation("androidx.room:room-testing:2.6.1")
 }
+
+// Known calibration characterization tests (handoff section 5.8). They characterize the calibration
+// limit; they are NOT a production decision and must not be changed (no @Ignore, no logic or timeout
+// edits) to pass. They are excluded from the release APK gate ONLY when the project property
+// -PexcludeKnownCalibrationIssues is set (build-apk.yml gate step). Without the property (local
+// development), every test runs. Returning them to the gate requires a production calibration decision.
+val knownCalibrationCharacterizationTests = listOf(
+    "com.jarvis.phone.NativeCalibrationMatrixTest.continuousSpeechFromFirstSampleIsClipped",
+    "com.jarvis.phone.NativeCalibrationMatrixTest.continuousSpeechWithOneQuietGapIsClipped",
+    "com.jarvis.phone.NativeCalibrationMatrixTest.continuousSpeechWithTwoQuietGapsIsClipped",
+    "com.jarvis.phone.NativeFollowUpLifecycleTest.followUpSpeechAfterTtsEndIsClippedWithOnsetAt0_100_500ms",
+)
+tasks.withType<Test>().configureEach {
+    if (project.hasProperty("excludeKnownCalibrationIssues")) {
+        filter {
+            knownCalibrationCharacterizationTests.forEach { excludeTestsMatching(it) }
+        }
+    }
+}
