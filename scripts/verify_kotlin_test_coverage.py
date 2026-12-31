@@ -1,21 +1,24 @@
 #!/usr/bin/env python3
-"""Fail-closed JVM test coverage proof for the APK release gate (NEX-M5-03).
+"""Fail-closed JVM test coverage proof for the APK release gate (NEX-M5-03, revised by NEX-M5-04).
 
-The gate's exit code only says Gradle did not fail. This script proves which test
-methods were actually executed by comparing three sources:
+Primary evidence: the JUnit XML written by this run of testDebugUnitTest. It is compared with
+the @Test methods read from the test sources:
 
-1. the expected method list, read from the test sources (every @Test method);
-2. the JUnit XML reports produced by the gate's testDebugUnitTest run;
-3. the Gradle test event lines in the gate's own log (testLogging PASSED/FAILED/SKIPPED).
+- every expected method (source minus the approved calibration exclusions) must have exactly one
+  XML testcase, and it must PASS;
+- every approved calibration exclusion must be absent from the XML and from the gate log;
+- no XML class may be outside the source test tree; every required class must be present;
+- any failure, error or skip in the XML fails the check;
+- the XML must be readable and well-formed, otherwise the check fails with one clear message.
 
-Only the methods listed in build.gradle.kts as known calibration characterization tests
-may be absent from the gate. Any other missing method, any failure, error or skip, any
-excluded method that ran, or missing evidence fails the check. Nothing is ignored.
+Secondary, informational only: the Gradle PASSED/FAILED/SKIPPED lines in the gate log. Their absence
+is reported but does not fail the check (decision NEX-M5-04). The one log condition that does fail
+is evidence that the test task was not executed freshly: UP-TO-DATE, FROM-CACHE or NO-SOURCE.
 
 Usage (from the repository root):
-  verify_kotlin_test_coverage.py --src-root jarvis-studio-gui/src-tauri \
-      --gradle-log jarvis-studio-gui/src-tauri/gen/android/gradle-test.log \
-      --build-gradle jarvis-studio-gui/src-tauri/tauri-plugin-phone/android/build.gradle.kts \
+  verify_kotlin_test_coverage.py --src-root jarvis-studio-gui/src-tauri \\
+      --gradle-log jarvis-studio-gui/src-tauri/gen/android/gradle-test.log \\
+      --build-gradle jarvis-studio-gui/src-tauri/tauri-plugin-phone/android/build.gradle.kts \\
       --json-out "$RUNNER_TEMP/kotlin-coverage.json" --copy-xml-to "$RUNNER_TEMP/junit-gate"
 """
 from __future__ import annotations
@@ -26,8 +29,8 @@ import os
 import re
 import shutil
 import sys
-from pathlib import Path
 import xml.etree.ElementTree as ET
+from pathlib import Path
 
 # Classes the brief names explicitly. Every other class with @Test methods is also required.
 MUST_APPEAR = [
@@ -42,10 +45,20 @@ MUST_APPEAR = [
 WAKE_REARM_AUDIT = "WakeAudioRearmAuditTest"
 WAKE_REARM_AUDIT_EXPECTED = 5
 
+# The four calibration characterization tests approved to stay out of the gate (handoff 5.8).
+# build.gradle.kts must list exactly this set. Changing it needs a production calibration decision.
+APPROVED_EXCLUSIONS = {
+    ("NativeCalibrationMatrixTest", "continuousSpeechFromFirstSampleIsClipped"),
+    ("NativeCalibrationMatrixTest", "continuousSpeechWithOneQuietGapIsClipped"),
+    ("NativeCalibrationMatrixTest", "continuousSpeechWithTwoQuietGapsIsClipped"),
+    ("NativeFollowUpLifecycleTest", "followUpSpeechAfterTtsEndIsClippedWithOnsetAt0_100_500ms"),
+}
+
 TEST_ANNOTATION = re.compile(r"^\s*@Test\b")
 KOTLIN_FUN = re.compile(r"\bfun\s+`?([^`(]+?)`?\s*\(")
 JAVA_VOID = re.compile(r"\bvoid\s+([A-Za-z_]\w*)\s*\(")
 LOG_EVENT = re.compile(r"^\s*([\w.$]+) > (.+?) (PASSED|FAILED|SKIPPED)\s*$")
+STALE_TASK = re.compile(r"testDebugUnitTest\s+(UP-TO-DATE|FROM-CACHE|NO-SOURCE)")
 EXCLUDED_ENTRY = re.compile(r'"com\.jarvis\.phone\.(\w+)\.(\w+)"')
 
 
@@ -58,39 +71,47 @@ def strip_comment(line: str) -> str:
     return line.split("//", 1)[0]
 
 
+def fail(message: str) -> None:
+    """One clear error line and exit 1; never a traceback."""
+    print("::error title=Kotlin test coverage::" + message.replace("%", "%25").replace("\n", "%0A"))
+    raise SystemExit(1)
+
+
 def source_tests(src_root: Path) -> dict[str, dict]:
     """Map simple class name -> {'file', 'methods': [names]} for every @Test in the test tree."""
     classes: dict[str, dict] = {}
     test_root = src_root / "tauri-plugin-phone" / "android" / "src" / "test"
+    if not test_root.is_dir():
+        fail(f"test source root not found: {test_root}")
     for path in sorted(list(test_root.rglob("*.kt")) + list(test_root.rglob("*.java"))):
         lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
         methods: list[str] = []
         for i, raw in enumerate(lines):
             if not TEST_ANNOTATION.match(strip_comment(raw)):
                 continue
-            # The method declaration is the next line that declares a fun/void.
-            # Same line (`@Test fun x()`) or the next few lines (annotations, modifiers).
-            for follow in [raw] + lines[i + 1 : i + 6]:
+            # The method declaration is the same line or the next few lines (annotations, modifiers).
+            for follow in [raw] + lines[i + 1: i + 6]:
                 match = KOTLIN_FUN.search(follow) or JAVA_VOID.search(follow)
                 if match:
                     methods.append(match.group(1).strip())
                     break
             else:
-                raise SystemExit(f"::error::cannot find the method name after @Test in {path}:{i + 1}")
+                fail(f"cannot find the method name after @Test in {path}:{i + 1}")
         if methods:
             classes[path.stem] = {"file": str(path), "methods": methods}
+    if not classes:
+        fail(f"no @Test methods found under {test_root}")
     return classes
 
 
 def excluded_methods(build_gradle: Path) -> set[tuple[str, str]]:
+    if not build_gradle.is_file():
+        fail(f"build.gradle.kts not found: {build_gradle}")
     text = build_gradle.read_text(encoding="utf-8")
     block = re.search(r"knownCalibrationCharacterizationTests\s*=\s*listOf\((.*?)\)\s*\n", text, re.S)
     if not block:
-        raise SystemExit("::error::knownCalibrationCharacterizationTests list not found in build.gradle.kts")
-    entries = {(cls, meth) for cls, meth in EXCLUDED_ENTRY.findall(block.group(1))}
-    if len(entries) != 4:
-        raise SystemExit(f"::error::expected exactly 4 known calibration exclusions, found {len(entries)}")
-    return entries
+        fail("knownCalibrationCharacterizationTests list not found in build.gradle.kts")
+    return {(cls, meth) for cls, meth in EXCLUDED_ENTRY.findall(block.group(1))}
 
 
 def xml_results(src_root: Path, problems: list[str]) -> tuple[list[Path], dict[str, list[dict]]]:
@@ -99,8 +120,8 @@ def xml_results(src_root: Path, problems: list[str]) -> tuple[list[Path], dict[s
     for report in reports:
         try:
             cases = list(ET.parse(report).getroot().iter("testcase"))
-        except ET.ParseError as error:
-            problems.append(f"unreadable JUnit XML {report.name}: {error}")
+        except (ET.ParseError, OSError) as error:
+            problems.append(f"unreadable or malformed JUnit XML {report.name}: {error}")
             continue
         for case in cases:
             cls = case.get("classname", "").rsplit(".", 1)[-1]
@@ -134,6 +155,15 @@ def diagnose_log(gradle_log: Path) -> str:
             f"passed_or_failed_substr={len(passed_like)} lifecycle={lifecycle[-4:]} shapes={shapes}")
 
 
+def parse_exclusions(text: str) -> set[tuple[str, str]]:
+    pairs = set()
+    for item in text.split(","):
+        if item.strip():
+            cls, meth = item.strip().split(".", 1)
+            pairs.add((cls, meth))
+    return pairs
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--src-root", required=True, type=Path)
@@ -142,34 +172,45 @@ def main() -> int:
     parser.add_argument("--json-out", required=True, type=Path)
     parser.add_argument("--copy-xml-to", type=Path)
     parser.add_argument("--required", help="comma list overriding the default MUST_APPEAR classes (tests only)")
+    parser.add_argument("--approved-exclusions", help="Class.method list overriding APPROVED_EXCLUSIONS (tests only)")
     args = parser.parse_args()
     required = [c for c in args.required.split(",") if c] if args.required else MUST_APPEAR
+    approved = parse_exclusions(args.approved_exclusions) if args.approved_exclusions else APPROVED_EXCLUSIONS
 
     errors: list[str] = []
+    info: list[str] = []
     expected = source_tests(args.src_root)
     excluded = excluded_methods(args.build_gradle)
+    if excluded != approved:
+        errors.append(f"gate exclusions differ from the approved four: extra={sorted(excluded - approved)} "
+                      f"missing={sorted(approved - excluded)}")
     reports, xml = xml_results(args.src_root, errors)
-    events = log_events(args.gradle_log) if args.gradle_log.exists() else {}
 
+    if not args.gradle_log.is_file():
+        errors.append(f"gate log missing: {args.gradle_log}")
+        events: dict[tuple[str, str], list[str]] = {}
+    else:
+        text = args.gradle_log.read_text(encoding="utf-8", errors="replace")
+        if STALE_TASK.search(text):
+            errors.append("testDebugUnitTest was UP-TO-DATE, FROM-CACHE or NO-SOURCE: the gate must execute the tests fresh")
+        events = log_events(args.gradle_log)
+        if not events:
+            info.append("gate log has no Gradle PASSED/FAILED/SKIPPED lines (informational; XML is the proof): "
+                        + diagnose_log(args.gradle_log))
     if not reports:
         errors.append("no JUnit XML produced by testDebugUnitTest (no evidence)")
-    if not args.gradle_log.exists():
-        errors.append(f"gate log missing: {args.gradle_log}")
-    elif not events:
-        errors.append("gate log has no Gradle test event lines (PASSED/FAILED/SKIPPED): cannot prove execution")
-        print("::notice title=Gate log diagnostics::" + diagnose_log(args.gradle_log))
 
     rows = []
-    log_only_missing: list[str] = []
     for cls in sorted(expected):
-        info = expected[cls]
+        info_src = expected[cls]
         ex = {m for c, m in excluded if c == cls}
-        want = [m for m in info["methods"] if m not in ex]
+        want = [m for m in info_src["methods"] if m not in ex]
         got = xml.get(cls, [])
         got_norm = sorted(norm(r["name"]) for r in got)
         want_norm = sorted(norm(m) for m in want)
-        row = {"class": cls, "declared": len(info["methods"]), "excluded": len(ex),
-               "expected": len(want), "xml": len(got), "log_passed": 0, "problems": []}
+        row = {"class": cls, "declared": len(info_src["methods"]), "excluded": len(ex),
+               "expected": len(want), "xml": len(got), "passed": 0, "failed": 0, "skipped": 0,
+               "log_passed": 0, "problems": []}
         if got_norm != want_norm:
             missing = sorted(set(want_norm) - set(got_norm))
             extra = sorted(set(got_norm) - set(want_norm))
@@ -178,14 +219,13 @@ def main() -> int:
             if extra:
                 row["problems"].append(f"unexpected in XML: {extra}")
         for r in got:
+            key = r["outcome"].lower()
+            row[key] = row.get(key, 0) + 1
             if r["outcome"] != "PASSED":
                 row["problems"].append(f"{r['outcome']}: {r['name']}")
         for m in want:
-            statuses = events.get((cls, norm(m)), [])
-            if statuses == ["PASSED"]:
+            if events.get((cls, norm(m))) == ["PASSED"]:
                 row["log_passed"] += 1
-            else:
-                log_only_missing.append(f"{cls}.{m}")
         for m in ex:
             if events.get((cls, norm(m))) or any(norm(r["name"]) == norm(m) for r in got):
                 row["problems"].append(f"excluded calibration test '{m}' executed in the gate")
@@ -197,28 +237,29 @@ def main() -> int:
         for problem in row["problems"]:
             errors.append(f"{cls}: {problem}")
 
-    # One aggregated line so GitHub's per-step error cap cannot hide XML-level findings above.
-    if log_only_missing:
-        errors.append(f"{len(log_only_missing)} methods have no exactly-one PASSED line in the gate log "
-                      f"(first: {log_only_missing[0]})")
-    xml_problems = sum(len(r["problems"]) for r in rows)
-    print(f"::notice title=Kotlin coverage counts::classes={len(rows)} expected_methods={sum(r['expected'] for r in rows)} "
-          f"xml_testcases={sum(r['xml'] for r in rows)} xml_problem_rows={xml_problems} "
-          f"log_only_missing={len(log_only_missing)} xml_reports={len(reports)}")
-
     for cls in required:
         if cls not in expected:
             errors.append(f"required class {cls} not found in test sources")
-
     orphan_xml = sorted(set(xml) - set(expected))
+    for cls in orphan_xml:
+        errors.append(f"XML class {cls} has no @Test methods in the test sources")
+
+    totals = {key: sum(r[key] for r in rows) for key in
+              ("declared", "excluded", "expected", "xml", "passed", "failed", "skipped", "log_passed")}
+    totals["xml_reports"] = len(reports)
+    totals["gate_log_events"] = sum(len(v) for v in events.values())
+    totals["unexpected_xml_classes"] = len(orphan_xml)
+    print("::notice title=Kotlin coverage totals::" + " ".join(f"{k}={v}" for k, v in totals.items()))
+    for message in info:
+        print("::notice title=Kotlin coverage (informational)::" + message.replace("\n", " "))
+
     summary = {
         "xml_reports": [str(p.relative_to(args.src_root)) for p in reports],
-        "xml_report_count": len(reports),
-        "xml_testcases": sum(len(v) for v in xml.values()),
-        "log_events": sum(len(v) for v in events.values()),
+        "totals": totals,
         "classes": rows,
         "excluded": sorted(f"{c}.{m}" for c, m in excluded),
         "orphan_xml_classes": orphan_xml,
+        "informational": info,
         "errors": errors,
         "passed": not errors,
     }
@@ -229,19 +270,18 @@ def main() -> int:
         args.copy_xml_to.mkdir(parents=True, exist_ok=True)
         for report in reports:
             shutil.copy2(report, args.copy_xml_to / report.name)  # class names are unique
-        # The JSON is already written to json_out; copying it onto itself raises SameFileError
-        # when json_out lives in copy_xml_to (the workflow does exactly that).
+        # The JSON is already written to json_out; do not copy it onto itself (SameFileError).
 
     lines = ["### Kotlin JVM test coverage (gate, before visibility)", "",
-             f"XML reports: {len(reports)} | testcases: {summary['xml_testcases']} | gate events: {summary['log_events']}",
-             "", "| Class | Declared | Excluded | Expected | XML | Log PASSED | Status |",
-             "|---|---:|---:|---:|---:|---:|---|"]
+             " | ".join(f"{k}: {v}" for k, v in totals.items()), "",
+             "| Class | Declared | Excluded | Expected | XML | Passed | Failed | Skipped | Status |",
+             "|---|---:|---:|---:|---:|---:|---:|---:|---|"]
     for row in rows:
         status = "OK" if not row["problems"] else "FAIL"
         lines.append(f"| `{row['class']}` | {row['declared']} | {row['excluded']} | {row['expected']} | "
-                     f"{row['xml']} | {row['log_passed']} | {status} |")
+                     f"{row['xml']} | {row['passed']} | {row['failed']} | {row['skipped']} | {status} |")
     if orphan_xml:
-        lines += ["", f"XML classes with no source @Test (info): {', '.join(orphan_xml)}"]
+        lines += ["", f"XML classes with no source @Test (error): {', '.join(orphan_xml)}"]
     lines += ["", f"Result: {'PASSED' if not errors else 'FAILED'} ({len(errors)} problem(s))"]
     text = "\n".join(lines) + "\n"
     print(text)
@@ -258,6 +298,6 @@ if __name__ == "__main__":
         sys.exit(main())
     except SystemExit:
         raise
-    except Exception as error:  # a crash must never look like a silent exit code
-        print(f"::error title=Kotlin test coverage checker crashed::{type(error).__name__}: {error}")
-        raise
+    except Exception as error:  # never let an unexpected crash look like a silent exit code
+        print(f"::error title=Kotlin test coverage checker error::{type(error).__name__}: {error}")
+        sys.exit(1)

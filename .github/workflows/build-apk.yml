@@ -1,7 +1,6 @@
 name: NEX 3020113 diagnostic ARM64 APK build
 # Release trigger timestamp (UTC): 2026-12-16
 
-# NEX-M5-03: comment-only re-run marker for checker report 2 (no trigger or step change).
 on:
   workflow_dispatch:
     inputs:
@@ -231,6 +230,7 @@ jobs:
       # in the sources with the XML reports AND the Gradle PASSED/FAILED/SKIPPED event lines of the gate
       # log. Only the four known calibration methods may be absent from the gate.
       - name: Prove Kotlin JVM test coverage (fail-closed; before visibility overwrites XML)
+        if: always()
         shell: bash
         run: |
           set -euo pipefail
