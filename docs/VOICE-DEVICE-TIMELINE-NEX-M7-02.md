@@ -52,3 +52,13 @@ Status of each gate: **NOT RUN**. No consented corpus, device run, or real-audio
 - No device run, no 5-minute device protocol, no signed `device-diagnostics` APK. Version stays 3.2.82 / no version bump.
 
 Final status: `NO_APK__VALIDATION_INCOMPLETE`.
+
+## 7. NEX-M7-04 status (instrumentation pass)
+
+- CI statistics (step 10) now print declared/expected/xml/passed/failed/skipped in the notice title and the WakeAudioRearmAuditTest counts in a second notice. The fail-closed checks are unchanged.
+- Native capture emits (NativeAudioCapture, emit-only, default no-op): CAPTURE_REQUESTED, AUDIORECORD_CREATE_START/END, AUDIORECORD_INITIALIZED or AUDIORECORD_INIT_ERROR, START_RECORDING_START/END, FIRST_PCM_FRAME (once), SPEECH_STARTED (once), LAST_SPEECH, STOP_REQUESTED, READER_STOPPED, WAV_READY (bytes, duration), CAPTURE_CANCELLED, CAPTURE_ERROR. Attempt ids are sanitized; no PCM or text.
+- Not emitted (null, no emit point in this pass): capture_lease acquire/release, local_ack, vad_calibration start/end, follow_up_* events, wake_standby_restored, and source classification (wake, follow-up, manual). Native capture cannot classify its caller.
+- dispatch_success is recorded with the wake trace id, not the latency turn id, so it is not linked to a turn (explicit null in the export).
+- build_sha is injected from GITHUB_SHA through vite define. CI verifies the SHA is in the bundle. versionCode is not injected into JS (explicit null).
+- Track W (word-loss audit) is not done in this pass.
+- Status: BLOCKED. The APK conditions in NEX-M7-04 are not met.
