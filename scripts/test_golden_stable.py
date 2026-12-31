@@ -52,7 +52,7 @@ class GoldenStableTests(unittest.TestCase):
 
     def test_exact_release_designation_and_order(self):
         config = json.loads((ROOT / 'jarvis-studio-gui/src-tauri/tauri.conf.json').read_text())
-        self.assertEqual((config['version'], config['bundle']['android']['versionCode']), ('3.2.81', 3020112))
+        self.assertEqual((config['version'], config['bundle']['android']['versionCode']), ('3.2.82', 3020113))
         workflow = (ROOT / '.github/workflows/build-apk.yml').read_text()
         self.assertIn("bash ./gradlew :tauri-plugin-phone:testDebugUnitTest", workflow)
         self.assertIn("Gradle assembleRelease via Tauri", workflow)
@@ -88,11 +88,11 @@ class GoldenStableTests(unittest.TestCase):
         self.assertIn('--v1-signing-enabled true --v2-signing-enabled true', workflow)
         self.assertIn('--v3-signing-enabled true', workflow)
         self.assertIn('keytool -printcert -jarfile "$NEX_APK"', workflow)
-        self.assertIn('Compare prior release and 3.2.81 diagnostic APK signing certificate fingerprints', workflow)
+        self.assertIn('Compare prior release and 3.2.82 diagnostic APK signing certificate fingerprints', workflow)
         self.assertIn('gh release download nex-arm64-3020095-52043027580', workflow)
         self.assertIn('old_cert" = "$new_cert', workflow)
-        self.assertIn('NEX-3.2.81-3020112-stability-candidate-arm64.apk', workflow)
-        self.assertIn("versionCode='3020112' versionName='3\\\\.2\\\\.81'", workflow)
+        self.assertIn('NEX-3.2.82-3020113-conversation-candidate-arm64.apk', workflow)
+        self.assertIn("versionCode='3020113' versionName='3\\\\.2\\\\.82'", workflow)
         self.assertIn('uses: actions/upload-artifact@v4', workflow)
         self.assertIn('npm --prefix jarvis-studio-gui run test:audio', workflow)
         self.assertIn('npm --prefix jarvis-studio-gui run test:voice', workflow)

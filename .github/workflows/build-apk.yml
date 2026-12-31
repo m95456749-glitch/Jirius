@@ -1,4 +1,4 @@
-name: NEX 3020112 diagnostic ARM64 APK build
+name: NEX 3020113 diagnostic ARM64 APK build
 # Release trigger timestamp (UTC): 2026-12-16
 
 on:
@@ -253,8 +253,8 @@ jobs:
           from pathlib import Path
           c=json.loads(Path('jarvis-studio-gui/src-tauri/tauri.conf.json').read_text())
           assert c['identifier']=='com.arvo.app'
-          assert c['version']=='3.2.81'
-          assert c['bundle']['android']['versionCode']==3020112
+          assert c['version']=='3.2.82'
+          assert c['bundle']['android']['versionCode']==3020113
           g=Path('jarvis-studio-gui/src-tauri/gen/android/app/build.gradle.kts').read_text()
           assert 'compileSdk = 34' in g and 'targetSdk = 34' in g and 'minSdk = 24' in g
           PY
@@ -286,7 +286,7 @@ jobs:
             printf '%s\n' "${apks[@]}"
             exit 1
           fi
-          apk='NEX-3.2.81-3020112-stability-candidate-arm64.apk'
+          apk='NEX-3.2.82-3020113-conversation-candidate-arm64.apk'
           cp "${apks[0]}" "$apk"
           echo "NEX_APK=$apk" >> "$GITHUB_ENV"
           echo "Staged ${apks[0]} as $apk"
@@ -361,7 +361,7 @@ jobs:
           python3 scripts/verify-stable-signing.py --apk "$NEX_APK" --apksigner "$apksigner"
           keytool -printcert -jarfile "$NEX_APK" | tee keytool-certificate.log
           grep -Eqi 'SHA256: 47:3F:64:02:9E:4A:3D:32:67:2F:8A:D6:16:58:CD:C0:CF:7E:A7:3B:4D:AD:2C:CB:69:39:95:5F:14:48:3F:12' keytool-certificate.log
-      - name: Compare prior release and 3.2.81 diagnostic APK signing certificate fingerprints
+      - name: Compare prior release and 3.2.82 diagnostic APK signing certificate fingerprints
         if: ${{ (github.event_name == 'push' && !contains(github.event.head_commit.message, '[verify-only]')) || (github.event_name == 'workflow_dispatch' && !inputs.verification_only) }}
         shell: bash
         env:
@@ -392,7 +392,7 @@ jobs:
           version_code=$("$analyzer" manifest version-code "$NEX_APK")
           echo "APK applicationId=$app_id versionCode=$version_code"
           test "$app_id" = com.arvo.app || { echo "::error::Unexpected package ID: $app_id"; exit 1; }
-          test "$version_code" = 3020112 || { echo "::error::Unexpected versionCode: $version_code"; exit 1; }
+          test "$version_code" = 3020113 || { echo "::error::Unexpected versionCode: $version_code"; exit 1; }
           echo "ANALYZER_PATH=$analyzer" >> "$GITHUB_ENV"
       - name: Validate merged Android 14 manifest
         if: ${{ (github.event_name == 'push' && !contains(github.event.head_commit.message, '[verify-only]')) || (github.event_name == 'workflow_dispatch' && !inputs.verification_only) }}
@@ -410,7 +410,7 @@ jobs:
           aapt2="$ANDROID_HOME/build-tools/35.0.0/aapt2"
           test -x "$aapt2" || { echo "::error::aapt2 is missing: $aapt2"; exit 1; }
           "$aapt2" dump badging "$NEX_APK" | tee aapt2-badging.txt
-          grep -E "^package: name='com\\.arvo\\.app' versionCode='3020112' versionName='3\\.2\\.81'([[:space:]]|$)" aapt2-badging.txt || { echo "::error::APK badging does not match expected package/version"; exit 1; }
+          grep -E "^package: name='com\\.arvo\\.app' versionCode='3020113' versionName='3\\.2\\.82'([[:space:]]|$)" aapt2-badging.txt || { echo "::error::APK badging does not match expected package/version"; exit 1; }
           # API compatibility is enforced by verify_android_manifest.py against
           # apkanalyzer's decoded merged manifest above; retain aapt2 output as an
           # independent human-readable package/SDK diagnostic.
@@ -422,9 +422,9 @@ jobs:
         if: ${{ (github.event_name == 'push' && !contains(github.event.head_commit.message, '[verify-only]')) || (github.event_name == 'workflow_dispatch' && !inputs.verification_only) }}
         uses: actions/upload-artifact@v4
         with:
-          name: NEX-3.2.81-3020112-stability-candidate-arm64
+          name: NEX-3.2.82-3020113-conversation-candidate-arm64
           path: |
-            NEX-3.2.81-3020112-stability-candidate-arm64.apk
-            NEX-3.2.81-3020112-stability-candidate-arm64.apk.sha256
+            NEX-3.2.82-3020113-conversation-candidate-arm64.apk
+            NEX-3.2.82-3020113-conversation-candidate-arm64.apk.sha256
           if-no-files-found: error
           retention-days: 30
