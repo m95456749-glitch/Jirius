@@ -124,6 +124,16 @@ def log_events(gradle_log: Path) -> dict[tuple[str, str], list[str]]:
     return events
 
 
+def diagnose_log(gradle_log: Path) -> str:
+    """Counts and Gradle lifecycle lines only. Never prints test stdout or transcripts."""
+    lines = gradle_log.read_text(encoding="utf-8", errors="replace").splitlines()
+    lifecycle = [l.strip()[:120] for l in lines if re.search(r"BUILD |tests completed|testDebugUnitTest|Task :tauri-plugin-phone", l)]
+    passed_like = [re.sub(r"\x1b\[[0-9;]*m", "", l) for l in lines if "PASSED" in l or "FAILED" in l]
+    shapes = [re.sub(r"[A-Za-z_]\w*", "w", l.strip())[:100] for l in passed_like[:2]]
+    return (f"lines={len(lines)} gt_sep={sum(' > ' in l for l in lines)} "
+            f"passed_or_failed_substr={len(passed_like)} lifecycle={lifecycle[-4:]} shapes={shapes}")
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--src-root", required=True, type=Path)
@@ -147,6 +157,7 @@ def main() -> int:
         errors.append(f"gate log missing: {args.gradle_log}")
     elif not events:
         errors.append("gate log has no Gradle test event lines (PASSED/FAILED/SKIPPED): cannot prove execution")
+        print("::notice title=Gate log diagnostics::" + diagnose_log(args.gradle_log))
 
     rows = []
     for cls in sorted(expected):
