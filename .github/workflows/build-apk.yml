@@ -304,6 +304,16 @@ jobs:
       - name: Build frontend assets for Android
         working-directory: jarvis-studio-gui
         run: npm run build
+      # NEX-M7-04: the diagnostic APK must carry its commit SHA in the bundle (build_sha is never null in CI).
+      - name: Verify build SHA is embedded in the frontend bundle
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "${GITHUB_SHA:-}"
+          if ! grep -rqF "$GITHUB_SHA" jarvis-studio-gui/dist; then
+            echo "::error title=build_sha::GITHUB_SHA not found in the frontend bundle"; exit 1
+          fi
+          echo "::notice title=build_sha::embedded ${GITHUB_SHA}"
       - name: Generate Tauri Android project metadata
         working-directory: jarvis-studio-gui/src-tauri
         env:
