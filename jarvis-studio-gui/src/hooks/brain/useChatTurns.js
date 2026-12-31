@@ -138,7 +138,7 @@ export function useChatTurns({
         // Native status-poll observation is a lower-precision proxy for DAC start;
         // protected Kotlin internals do not expose the actual AudioTrack write edge.
         markLatency("dac_first_write");
-        finishLatencyTrace();
+        // The trace closes at real playback end (below), not at first audio, so playback_end is kept.
         const sttMs = Number.isFinite(voice.transcribedAt) && Number.isFinite(voice.heardAt)
           ? Math.max(0, voice.transcribedAt - voice.heardAt) : null;
         // The streaming route overlaps model generation and Edge synthesis. Report the
@@ -213,6 +213,7 @@ export function useChatTurns({
                 ...(file ? { file } : {}) },
             );
         const out = await settleOrStop(work, stop.signal);
+        markLatency("llm_done");
         if (out.stopped) work.catch(() => {}); // still winding down; its answer is dropped
         spoken = out.stopped ? "Stopped." : out.value;
         await displayReply(spoken);
@@ -296,6 +297,9 @@ export function useChatTurns({
         } catch (error) {
           if (voice) throw error; // foreground voice session must stop rather than re-open silently
           pushWarning("Speech playback failed: " + (error?.message || error));
+        } finally {
+          // Diagnostics only: close the per-turn trace when this turn's speech really ends.
+          if (speech) { markLatency("playback_end"); finishLatencyTrace(); }
         }
       } finally {
         if (!preparationUsed) await (await preparedEdge)?.cancel();

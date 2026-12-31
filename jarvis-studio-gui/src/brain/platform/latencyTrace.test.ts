@@ -15,7 +15,10 @@ describe("privacy-safe latency trace", () => {
       { point: "stt_req", at: 240, deltaMs: 140 },
     ]);
     expect(trace.unavailable).toContain("dac_first_write");
-    expect(LATENCY_POINTS).toHaveLength(15); // 14 + user_commit (NEX-M5-01 diagnostic)
+    // 14 + user_commit (NEX-M5-01) + llm_done, playback_end (NEX-M6-01). Dispatch end stays on the
+    // existing COMMAND_DISPATCH_SUCCESS diagnostic: it covers the whole turn, not the per-turn trace.
+    expect(LATENCY_POINTS).toHaveLength(17);
+    expect(LATENCY_POINTS).toEqual(expect.arrayContaining(["llm_done", "playback_end"]));
     expect(finishLatencyTrace(false)).toBeNull();
   });
 
