@@ -85,6 +85,9 @@ class WakeWordService : Service() {
     companion object {
         private const val TAG = "JarvisWW"
         private const val DEBUG_WAKE_TOASTS = true
+        /** Test seam for the wake decoder. Production default: the on-device Persian Vosk spotter. */
+        @androidx.annotation.VisibleForTesting
+        @Volatile internal var wakeEngineFactory: (android.content.Context) -> WakeEngine = { PersianWakeSpotter(it) }
         @Volatile var diagnosticEventSink: ((String, Int, String, String, Long, Long, Int, Int) -> Unit)? = null
         fun emitDiagnostic(stage: String, seq: Int, status: String = "success", reasonCode: String = "none", durationMs: Long = -1, bytes: Int = -1, encodedLength: Int = -1) {
             try { diagnosticEventSink?.invoke(stage, seq, status, reasonCode, android.os.SystemClock.elapsedRealtime(), durationMs, bytes, encodedLength) } catch (_: Throwable) { }
@@ -745,6 +748,7 @@ class WakeWordService : Service() {
                 }
             },
             onAudioStage = { stage -> android.util.Log.d(TAG, "wake audio stage=$stage") },
+            engineFactory = wakeEngineFactory,
             onFailure = { reason ->
                 if (instance === this && generation == engineGeneration && !pausedForSpeech) {
                     lastError = reason

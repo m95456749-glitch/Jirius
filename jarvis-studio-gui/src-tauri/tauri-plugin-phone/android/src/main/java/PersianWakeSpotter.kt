@@ -9,7 +9,7 @@ import java.io.File
 
 /** One local decoder fed by the EXISTING 16 kHz AudioRecord, never a second mic,
  * network recognizer or polling loop. Owned exclusively by the inference coroutine. */
-internal class PersianWakeSpotter(context: Context) : AutoCloseable {
+internal class PersianWakeSpotter(context: Context) : WakeEngine {
     private val model: Model
     private val recognizer: Recognizer
 
@@ -42,14 +42,14 @@ internal class PersianWakeSpotter(context: Context) : AutoCloseable {
         }
     }
 
-    fun accept(chunk: ShortArray): Boolean {
+    override fun accept(chunk: ShortArray): Boolean {
         val final = recognizer.acceptWaveForm(chunk, chunk.size)
         val json = JSONObject(if (final) recognizer.result else recognizer.partialResult)
         val text = json.optString(if (final) "text" else "partial")
         return PersianWakePhrases.matches(text)
     }
 
-    fun reset() = recognizer.reset()
+    override fun reset() = recognizer.reset()
     override fun close() {
         try { recognizer.close() } finally { model.close() }
     }

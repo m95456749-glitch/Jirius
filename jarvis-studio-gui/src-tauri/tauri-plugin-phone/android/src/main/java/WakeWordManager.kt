@@ -27,7 +27,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 /** Local Nex keyword decoding, sharing one 16 kHz microphone with command capture.
  * No English/Jarvis acoustic detector, cloud polling or second audio recorder. */
-class WakeWordManager(
+class WakeWordManager internal constructor(
     private val context: Context,
     private val onDetected: (score: Float, preRoll: ShortArray) -> Unit,
     /** The latest detection's clip: up to 3 s before it plus the command that followed,
@@ -41,6 +41,8 @@ class WakeWordManager(
     private val onAudioStage: (String) -> Unit = {},
     /** Probe initial PCM only for a post-speech re-arm; leave first-wake startup unchanged. */
     private val verifyStartupAudio: Boolean = false,
+    /** Decoder factory; production default is the on-device Persian Vosk spotter. */
+    private val engineFactory: (Context) -> WakeEngine = { PersianWakeSpotter(it) },
 ) {
     companion object {
         private const val TAG = "JarvisWW"
@@ -152,7 +154,7 @@ class WakeWordManager(
                 // Load/copy off the UI thread. The same PCM stream drives both engines.
                 val persian = try {
                     WakeModelReadiness.initialize(
-                        factory = { PersianWakeSpotter(context.applicationContext) },
+                        factory = { engineFactory(context.applicationContext) },
                         ready = onModelReady,
                     )
                 }
