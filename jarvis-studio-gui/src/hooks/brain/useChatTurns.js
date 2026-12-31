@@ -16,7 +16,15 @@ import { PC_COMMAND_WAIT_MS, settleOrStop } from "./shared";
 import { CompanionMemoryStore } from "../../brain/conversation/longTermMemory";
 import { makeKV } from "../../brain/memory/store";
 
+/** Track W: wake the queued-utterance drain when a busy turn ends (event-driven; no timer). */
+function notifyTurnIdle(turnIdleRef) {
+  for (const listener of [...(turnIdleRef?.current ?? [])]) {
+    try { listener(); } catch { /* a drain failure must not affect turn cleanup */ }
+  }
+}
+
 export function useChatTurns({
+  turnIdleRef,
   brainRef,
   busyRef,
   userInteractedRef,
@@ -105,6 +113,7 @@ export function useChatTurns({
       } catch (error) {
         if (turnAbortRef.current === stop) turnAbortRef.current = null;
         busyRef.current = false;
+notifyTurnIdle(turnIdleRef);
         setStatus("idle");
         pushWarning(publicChatError(error));
         if (voice) throw error;
@@ -310,10 +319,12 @@ export function useChatTurns({
         if (!preparationUsed) await (await preparedEdge)?.cancel();
         if (turnAbortRef.current === stop) turnAbortRef.current = null;
         busyRef.current = false;
+notifyTurnIdle(turnIdleRef);
         setStatus("idle");
       }
     },
     [
+      turnIdleRef,
       beginChat,
       setSearchNext,
       voiceMarksRef,
@@ -339,9 +350,10 @@ export function useChatTurns({
         return await brainRef.current.checkWorkflow(task.workflowId);
       } finally {
         busyRef.current = false;
+notifyTurnIdle(turnIdleRef);
       }
     },
-    [busyRef, brainRef],
+    [turnIdleRef, busyRef, brainRef],
   );
 
   const resumeWorkflowTask = useCallback(
@@ -359,6 +371,7 @@ export function useChatTurns({
       } catch (error) {
         if (turnAbortRef.current === stop) turnAbortRef.current = null;
         busyRef.current = false;
+notifyTurnIdle(turnIdleRef);
         setStatus("idle");
         throw error;
       }
@@ -375,10 +388,11 @@ export function useChatTurns({
       } finally {
         if (turnAbortRef.current === stop) turnAbortRef.current = null;
         busyRef.current = false;
+notifyTurnIdle(turnIdleRef);
         setStatus("idle");
       }
     },
-    [beginChat, busyRef, brainRef, phoneTaskStopRef, turnAbortRef, setStatus],
+    [turnIdleRef, beginChat, busyRef, brainRef, phoneTaskStopRef, turnAbortRef, setStatus],
   );
 
   // ── Commands from the paired PC (desktop phone_link.py) ────────────────────────
@@ -419,6 +433,7 @@ export function useChatTurns({
         chat = await beginChat(text, `💻 From your PC: ${text}`, undefined, true);
       } catch (error) {
         busyRef.current = false;
+notifyTurnIdle(turnIdleRef);
         setStatus("idle");
         throw error;
       }
@@ -433,12 +448,13 @@ export function useChatTurns({
         reply = publicChatError(err);
       } finally {
         busyRef.current = false;
+notifyTurnIdle(turnIdleRef);
         setStatus("idle");
       }
       await chat.finish(reply);
       answer(ok, reply);
     },
-    [beginChat, pcRef, storedRef, busyRef, brainRef, setStatus, phoneTaskStopRef],
+    [turnIdleRef, beginChat, pcRef, storedRef, busyRef, brainRef, setStatus, phoneTaskStopRef],
   );
   useEffect(() => {
     pcCommandRef.current = runPcCommand;

@@ -79,6 +79,8 @@ export function useBrain() {
 
   // ── Shared refs ─────────────────────────────────────────────────────────────
   const memoryRef = useRef(null);
+  // Track W: idle listeners (queued utterance drain). Shared by chat turns and voice.
+  const turnIdleRef = useMemo(() => new Set(), []);
   if (memoryRef.current == null) memoryRef.current = createStore();
   // The brain uses a config getter so it always reads the latest credentials without needing recreation.
   const brainRef = useRef(null);
@@ -178,6 +180,7 @@ export function useBrain() {
   ]);
 
   const chat = useChatTurns({
+    turnIdleRef,
     brainRef,
     busyRef,
     userInteractedRef,
@@ -257,6 +260,7 @@ export function useBrain() {
     }
   }, [storedRef]);
   const voice = useVoice({
+    turnIdleRef,
     status,
     stored,
     setStored,

@@ -30,6 +30,7 @@ import { CompanionMemoryStore, extractDurableFacts } from "../../brain/conversat
 import { makeKV } from "../../brain/memory/store";
 import { inTauri } from "../../brain/tools/httpClient";
 import { watchNativeBarge } from "../../brain/platform/nativeBarge";
+import { createUtteranceQueue, drainUtteranceQueue } from "../../brain/platform/utteranceQueue";
 
 // Longest a single push-to-talk recording may run before it sends itself. Without
 // a ceiling a forgotten second tap leaves listeningRef true, and isBusy() reads it,
@@ -112,8 +113,12 @@ export function useVoice({
   sendMessage,
   pushWarning,
   warmUp,
+  turnIdleRef,
 }) {
   const [privacyRevision, setPrivacyRevision] = useState(0);
+  // Track W: utterances refused while a turn was busy. Drained on idle, never dropped silently.
+  const utteranceQueueRef = useRef(null);
+  if (utteranceQueueRef.current === null) utteranceQueueRef.current = createUtteranceQueue();
   const [liveTranscript, setLiveTranscript] = useState("");
   const [liveTranscriptInterim, setLiveTranscriptInterim] = useState(false);
   const [audioLevel, setAudioLevel] = useState(0);
@@ -392,6 +397,23 @@ export function useVoice({
   // (2026-12-04, "chained commands hardly work"): the mic opens again at once, as for
   // tap-to-talk, and finishListen sends both parts as one request. A second tap or a
   // released hold is the user's own end and isn't second-guessed.
+  const drainQueuedUtterances = useCallback(async () => {
+    const status = await drainUtteranceQueue(utteranceQueueRef.current, async (queued) => {
+      voiceMarksRef.current = queued.heard;
+      if (companionNoteRef) companionNoteRef.current = queued.companionNote;
+      return await sendMessage(queued.text);
+    });
+    if (status === "error") pushWarning?.("A queued voice message could not be sent. It is still waiting.");
+  }, [sendMessage, voiceMarksRef, companionNoteRef, pushWarning]);
+
+  useEffect(() => {
+    const listeners = turnIdleRef?.current;
+    if (!listeners) return undefined;
+    const onIdle = () => { void drainQueuedUtterances(); };
+    listeners.add(onIdle);
+    return () => { listeners.delete(onIdle); };
+  }, [turnIdleRef, drainQueuedUtterances]);
+
   const sendHeard = useCallback(
     async (text, heard, cut) => {
       if (cut && endsOnJoiner(text)) {
@@ -620,11 +642,14 @@ export function useVoice({
       // A chain's first part goes with what came after it, or alone without its joiner.
       if (chain) text = joinChain(chain, text);
       try {
-        await sendHeard(
-          text,
-          { heardAt, transcribedAt: Date.now(), silenceMs: end?.silenceMs ?? 0 },
-          auto,
-        );
+        const heardMeta = { heardAt, transcribedAt: Date.now(), silenceMs: end?.silenceMs ?? 0 };
+        const accepted = await sendHeard(text, heardMeta, auto);
+        // Track W: a busy-refused utterance is queued and sent when the busy turn ends. Never silently dropped.
+        if (accepted === false && text) {
+          const outcome = utteranceQueueRef.current.enqueue({ text, heard: heardMeta, companionNote: null });
+          if (outcome === "queued") pushWarning?.("Your voice message is waiting and will be sent when the current reply finishes.");
+          else if (outcome === "overflow") pushWarning?.("Too many voice messages are waiting. Please repeat this one after the reply.");
+        }
       } catch (error) {
         // A confirmed barge-in intentionally stops AudioTrack. Preserve its PCM
         // command instead of treating that expected playback interruption as STOP.
