@@ -9,7 +9,7 @@ export type VoiceDiagnosticStage =
   | "COMMAND_DISPATCH_SUCCESS" | "COMMAND_DISPATCH_ERROR" | "TURN_COMPLETE_SENT"
   | "TURN_COMPLETE_ACK_OK" | "TURN_COMPLETE_ACK_ERROR" | "WATCHDOG_FIRED"
   | "REARM_REQUESTED" | "REARM_EXECUTED" | "REARM_SKIPPED" | "REARM_ERROR"
-  | "HANDOFF_DISPOSITION";
+  | "HANDOFF_DISPOSITION" | "LATENCY_MARK";
 
 export type HandoffPhase = "poll" | "onwake_entry" | "early_return" | "preblob";
 export type HandoffDisposition =
@@ -47,6 +47,7 @@ export interface VoiceDiagnosticEvent {
   waitingForClipSeq?: number | null;
   hasAttachedClip?: boolean;
   nativeHandoffType?: string;
+  mark?: string;
 }
 
 export interface VoiceDiagnosticInput {
@@ -186,6 +187,7 @@ export function recordVoiceDiagnostic(input: VoiceDiagnosticInput): VoiceDiagnos
       status: input.status,
       reasonCode: safeReason(input.reasonCode ?? "none"),
     };
+    if (input.stage === "LATENCY_MARK" && typeof input.mark === "string" && /^[a-z_]{1,32}$/.test(input.mark)) event.mark = input.mark;
     const durationMs = safeNumber(input.durationMs);
     const bytes = safeNumber(input.bytes);
     const encodedLength = safeNumber(input.encodedLength);
@@ -261,7 +263,7 @@ const STAGES = new Set<VoiceDiagnosticStage>([
   "STT_START", "STT_SUCCESS", "STT_EMPTY", "STT_ERROR", "STT_TIMEOUT", "COMMAND_DISPATCH_START",
   "COMMAND_DISPATCH_SUCCESS", "COMMAND_DISPATCH_ERROR", "TURN_COMPLETE_SENT", "TURN_COMPLETE_ACK_OK",
   "TURN_COMPLETE_ACK_ERROR", "WATCHDOG_FIRED", "REARM_REQUESTED", "REARM_EXECUTED", "REARM_SKIPPED", "REARM_ERROR",
-  "HANDOFF_DISPOSITION",
+  "HANDOFF_DISPOSITION", "LATENCY_MARK",
 ]);
 
 function maybeToast(event: VoiceDiagnosticEvent): void {
@@ -323,6 +325,7 @@ export function summarizeLatestTurn(source: readonly VoiceDiagnosticEvent[] = ev
 export function formatSanitizedVoiceLog(source: readonly VoiceDiagnosticEvent[] = events): string {
   return source.map((event) => [
     event.monotonicMs.toFixed(1), event.turnId ?? "-", event.source, event.stage, event.status,
+    event.mark ? `mark=${event.mark}` : "",
     event.durationMs === undefined ? "" : `durationMs=${event.durationMs}`,
     event.bytes === undefined ? "" : `bytes=${event.bytes}`,
     event.encodedLength === undefined ? "" : `encodedLength=${event.encodedLength}`,
