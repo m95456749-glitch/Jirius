@@ -239,3 +239,22 @@ class CoverageTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CiNoticeTest(unittest.TestCase):
+    """NEX-M7-04 step 0: counts must be visible in the annotation title itself."""
+
+    def test_title_carries_counts_and_rearm_line_is_present(self):
+        import verify_kotlin_test_coverage as v
+        totals = {k: 0 for k in ("declared", "excluded", "expected", "xml", "passed", "failed", "skipped", "log_passed")}
+        totals.update(declared=378, excluded=4, expected=374, xml=374, passed=374, failed=0, skipped=0)
+        rows = [{"class": v.WAKE_REARM_AUDIT, "xml": 5, "passed": 5, "failed": 0}]
+        lines = v.ci_notice_lines(totals, rows)
+        self.assertIn("::notice title=Kotlin tests declared=378 excluded=4 expected=374 xml=374 passed=374 failed=0 skipped=0::", lines[0])
+        self.assertIn("rearm_passed=5 rearm_failed=0", lines[1])
+        self.assertIn("tests=5 failures=0 expected=5", lines[1])
+
+    def test_missing_rearm_class_is_reported_not_green_by_default(self):
+        import verify_kotlin_test_coverage as v
+        lines = v.ci_notice_lines({"declared": 0, "excluded": 0, "expected": 0, "xml": 0, "passed": 0, "failed": 0, "skipped": 0}, [])
+        self.assertIn("rearm class not present in XML", lines[1])

@@ -164,6 +164,21 @@ def parse_exclusions(text: str) -> set[tuple[str, str]]:
     return pairs
 
 
+def ci_notice_lines(totals: dict, rows: list) -> list[str]:
+    """Readable CI annotations (NEX-M7-04 step 0). The title carries the counts so the numbers are visible
+    without downloading the artifact. Presentation only; the fail-closed checks are unchanged."""
+    title = " ".join(f"{k}={totals[k]}" for k in ("declared", "excluded", "expected", "xml", "passed", "failed", "skipped"))
+    lines = [f"::notice title=Kotlin tests {title}::" + " ".join(f"{k}={v}" for k, v in totals.items())]
+    rearm = [r for r in rows if r["class"] == WAKE_REARM_AUDIT]
+    if rearm:
+        r = rearm[0]
+        lines.append(f"::notice title=WakeAudioRearmAuditTest tests={r['xml']} failures={r['failed']} expected={WAKE_REARM_AUDIT_EXPECTED}::"
+                     f"rearm_xml={r['xml']} rearm_passed={r['passed']} rearm_failed={r['failed']}")
+    else:
+        lines.append("::notice title=WakeAudioRearmAuditTest tests=0 failures=0::rearm class not present in XML")
+    return lines
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--src-root", required=True, type=Path)
@@ -249,7 +264,8 @@ def main() -> int:
     totals["xml_reports"] = len(reports)
     totals["gate_log_events"] = sum(len(v) for v in events.values())
     totals["unexpected_xml_classes"] = len(orphan_xml)
-    print("::notice title=Kotlin coverage totals::" + " ".join(f"{k}={v}" for k, v in totals.items()))
+    for line in ci_notice_lines(totals, rows):
+        print(line)
     for message in info:
         print("::notice title=Kotlin coverage (informational)::" + message.replace("\n", " "))
 
