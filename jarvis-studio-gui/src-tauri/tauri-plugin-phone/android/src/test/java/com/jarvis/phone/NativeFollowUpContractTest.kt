@@ -44,9 +44,12 @@ class NativeFollowUpContractTest {
         val clipMs: Long,
     )
 
+    private val originalEngineFactory = WakeWordService.wakeEngineFactory
+
     @Before
     fun setUp() {
         FakeMic.reset()
+        WakeWordService.wakeEngineFactory = { FakeWakeEngine(it) }
         ShadowApplication.getInstance().grantPermissions("android.permission.RECORD_AUDIO")
         WakeWordService.diagnosticEventSink = { stage, _, status, reason, _, _, _, _ ->
             events.add("$stage/$status/$reason")
@@ -58,6 +61,7 @@ class NativeFollowUpContractTest {
 
     @After
     fun tearDown() {
+        WakeWordService.wakeEngineFactory = originalEngineFactory
         WakeWordService.diagnosticEventSink = null
         FakeMic.sampleFn = null
         FakeMic.sampleBaseNs = null

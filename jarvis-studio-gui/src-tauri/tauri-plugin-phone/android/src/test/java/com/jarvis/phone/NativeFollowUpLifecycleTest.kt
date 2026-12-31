@@ -34,9 +34,12 @@ class NativeFollowUpLifecycleTest {
     private lateinit var controller: ServiceController<WakeWordService>
     private lateinit var service: WakeWordService
 
+    private val originalEngineFactory = WakeWordService.wakeEngineFactory
+
     @Before
     fun setUp() {
         FakeMic.reset()
+        WakeWordService.wakeEngineFactory = { FakeWakeEngine(it) }
         // Environment only: on a device this grant is made at install time.
         ShadowApplication.getInstance().grantPermissions("android.permission.RECORD_AUDIO")
         WakeWordService.diagnosticEventSink = { stage, _, status, reason, _, _, _, _ ->
@@ -49,6 +52,7 @@ class NativeFollowUpLifecycleTest {
 
     @After
     fun tearDown() {
+        WakeWordService.wakeEngineFactory = originalEngineFactory
         WakeWordService.diagnosticEventSink = null
         runCatching { controller.destroy() }
         MicrophoneOwnership.resetForTesting()
@@ -63,6 +67,15 @@ class NativeFollowUpLifecycleTest {
         ).apply { isAccessible = true }
         val released: () -> Unit = {}
         method.invoke(service, active, released)
+    }
+
+    /** Real AudioRecord start after the fake wake engine was created, from [fromTraceIndex] on. */
+    private fun assertMicStartedAfterEngine(label: String, fromTraceIndex: Int) {
+        val slice = FakeMic.trace.drop(fromTraceIndex)
+        val ok = slice.indices.any { i ->
+            slice[i].endsWith("WAKE_ENGINE_CREATED") && slice.drop(i + 1).any { it.endsWith("AR_RECORDING") }
+        }
+        assertTrue("$label: AR_RECORDING must follow WAKE_ENGINE_CREATED (model init -> mic)", ok)
     }
 
     private fun rearmCount() = events.count { it.startsWith("REARM_EXECUTED/") }
@@ -222,15 +235,19 @@ class NativeFollowUpLifecycleTest {
 
     @Test
     fun rearmWithReleaseLagThenStartupFailureThenFreshRearm() {
+        val stage1 = FakeMic.trace.size
         WakeWordService.pauseForSpeech { }
         WakeWordService.resumeAfterSpeech()
         assertTrue("first rearm must execute", await(5_000) { rearmCount() == 1 })
+        assertMicStartedAfterEngine("stage1-first-rearm", stage1)
         snap("E1-rearm-ok")
 
+        val stage2 = FakeMic.trace.size
         FakeMic.releaseDelayMs = 300 // previous AudioRecord still draining when the next rearm starts
         WakeWordService.pauseForSpeech { }
         WakeWordService.resumeAfterSpeech()
         assertTrue("rearm after release lag must execute", await(5_000) { rearmCount() == 2 })
+        assertMicStartedAfterEngine("stage2-release-lag-rearm", stage2)
         FakeMic.releaseDelayMs = 0
         snap("E2-release-lag-ok")
 
@@ -258,11 +275,14 @@ class NativeFollowUpLifecycleTest {
         snap("E3-busy-then-retry")
         dumpMicTrace("E3-busy-retry")
         assertTrue("manager must retry and reach RECORDING after a busy startup", recoveredAfterBusy)
+        assertMicStartedAfterEngine("stage3-busy-retry", busyBefore)
         assertTrue("startup failure must not leave the lease owned", await(2_000) { !MicrophoneOwnership.busy() || rearmCount() >= 3 })
 
+        val fresh = FakeMic.trace.size
         WakeWordService.pauseForSpeech { }
         WakeWordService.resumeAfterSpeech()
         assertTrue("a fresh wake after the failure must rearm", await(5_000) { rearmCount() >= 4 })
+        assertMicStartedAfterEngine("stage4-fresh-rearm", fresh)
         snap("E4-fresh-rearm-ok")
         dumpMicTrace("E-rearm-sequence")
         assertTrue("rearm count must advance after recovery", rearmCount() >= 4)
