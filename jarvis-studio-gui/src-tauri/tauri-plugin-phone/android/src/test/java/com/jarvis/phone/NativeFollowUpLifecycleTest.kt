@@ -69,11 +69,14 @@ class NativeFollowUpLifecycleTest {
         method.invoke(service, active, released)
     }
 
-    /** Real AudioRecord start after the fake wake engine was created, from [fromTraceIndex] on. */
+    /** Real AudioRecord start after the fake wake engine was created, from [fromTraceIndex] on.
+     *  Polls: the wake job runs asynchronously after start() returns, and FakeMic.releaseDelayMs can delay AR_RECORDING. */
     private fun assertMicStartedAfterEngine(label: String, fromTraceIndex: Int) {
-        val slice = FakeMic.trace.drop(fromTraceIndex)
-        val ok = slice.indices.any { i ->
-            slice[i].endsWith("WAKE_ENGINE_CREATED") && slice.drop(i + 1).any { it.endsWith("AR_RECORDING") }
+        val ok = await(5_000) {
+            val slice = FakeMic.trace.drop(fromTraceIndex)
+            slice.indices.any { i ->
+                slice[i].endsWith("WAKE_ENGINE_CREATED") && slice.drop(i + 1).any { it.endsWith("AR_RECORDING") }
+            }
         }
         assertTrue("$label: AR_RECORDING must follow WAKE_ENGINE_CREATED (model init -> mic)", ok)
     }
