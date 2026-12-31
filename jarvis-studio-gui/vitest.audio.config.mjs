@@ -21,6 +21,7 @@ export default defineConfig({ test: { include: [
   'src/brain/platform/__tests__/wakeword.turn-contract.test.ts',
   'src/brain/platform/__tests__/voiceDiagnostics.test.ts',
   'src/brain/platform/__tests__/turnTimeline.test.ts',
+  'src/brain/platform/__tests__/utteranceQueue.test.ts',
   'src/brain/platform/__tests__/wakeword.handoff-disposition.test.ts',
   'src/brain/platform/__tests__/wakeword.missing-state.test.ts',
   'src/brain/platform/__tests__/wakeword.exact-device-sequence.test.ts',
