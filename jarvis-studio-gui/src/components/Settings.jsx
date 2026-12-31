@@ -11,6 +11,7 @@ import { modelClassFor } from "../brain/modelPolicy";
 import * as quota from "../brain/quota";
 import { normalizeWakeSensitivity } from "../brain/platform/wakeword";
 import { clearVoiceDiagnostics, formatSanitizedVoiceLog, getVoiceDiagnostics, subscribeVoiceDiagnostics, summarizeLatestTurn } from "../brain/platform/voiceDiagnostics";
+import { formatTurnTimelineText, turnTimelineExport } from "../brain/platform/turnTimeline";
 import {
   loadSkills,
   parseSkillFile,
@@ -1946,6 +1947,8 @@ export default function Settings({
         {summary.timeline.map((event) => `${event.monotonicMs.toFixed(1)} ${event.turnId ?? "-"} ${event.source} ${event.stage} ${event.status} ${event.reasonCode}${event.phase ? ` phase=${event.phase}` : ""}${event.disposition ? ` disposition=${event.disposition}` : ""}${event.outcome ? ` outcome=${event.outcome}` : ""}`).join("\n") || "No events recorded."}
       </div>
       <button type="button" className="sp-btn" onClick={() => { try { void navigator.clipboard.writeText(formatSanitizedVoiceLog(events)).catch(() => {}); } catch { /* optional clipboard */ } }}>Copy sanitized log</button>
+      <button type="button" className="sp-btn" onClick={() => { try { void navigator.clipboard.writeText(formatTurnTimelineText()).catch(() => {}); } catch { /* optional clipboard */ } }}>Copy turn summary</button>
+      <button type="button" className="sp-btn" onClick={() => { try { void navigator.clipboard.writeText(JSON.stringify(turnTimelineExport(), null, 2)).catch(() => {}); } catch { /* optional clipboard */ } }}>Copy turn timeline (JSON)</button>
       <button type="button" className="sp-btn" onClick={clearVoiceDiagnostics}>Clear</button>
     </Group>
   );

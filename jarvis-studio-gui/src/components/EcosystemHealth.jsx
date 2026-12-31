@@ -7,6 +7,7 @@ import {
   requestNotificationAccess,
 } from "../brain/platform";
 import { diagnosticReport, ecosystemHealth } from "../brain/ecosystemHealth";
+import { turnTimelineExport } from "../brain/platform/turnTimeline";
 import { Group } from "./Sheet";
 
 export default function EcosystemHealth({
@@ -99,12 +100,16 @@ export default function EcosystemHealth({
           <button
             className="sp-btn"
             onClick={async () => {
-              const report = diagnosticReport(
-                rows,
-                tasks || [],
-                native?.appVersion || "",
-                pcVersion || "",
-              );
+              // Last 20 per-turn timelines: no transcripts, no audio, no build SHA claim (see turnTimelineExport).
+              const report = {
+                ...diagnosticReport(
+                  rows,
+                  tasks || [],
+                  native?.appVersion || "",
+                  pcVersion || "",
+                ),
+                turn_timeline: turnTimelineExport(),
+              };
               const result = await exportDiagnostics(JSON.stringify(report));
               setMessage(result.summary);
             }}
