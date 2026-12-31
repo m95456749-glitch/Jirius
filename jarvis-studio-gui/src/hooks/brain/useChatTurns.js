@@ -292,14 +292,19 @@ export function useChatTurns({
         } catch {
           /* Timing is diagnostics only. */
         }
+        let speechFailed = null;
         try {
           await speech;
         } catch (error) {
+          speechFailed = error;
           if (voice) throw error; // foreground voice session must stop rather than re-open silently
           pushWarning("Speech playback failed: " + (error?.message || error));
         } finally {
           // Diagnostics only: close the per-turn trace when this turn's speech really ends.
-          if (speech) { markLatency("playback_end"); finishLatencyTrace(); }
+          if (speech) {
+            markLatency("playback_end");
+            finishLatencyTrace(true, speechFailed ? { outcome: "tts_error", errorCode: "tts_playback_error" } : {});
+          }
         }
       } finally {
         if (!preparationUsed) await (await preparedEdge)?.cancel();

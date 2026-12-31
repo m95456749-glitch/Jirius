@@ -558,7 +558,7 @@ export function useVoice({
         }
       }
       if (failed && generation === listenGenerationRef.current) {
-        finishLatencyTrace();
+        finishLatencyTrace(true, { outcome: "stt_error", errorCode: "stt_provider_error", source: chain ? "follow_up" : "manual" });
         continuousRef.current = false;
         setContinuousVoice(false);
         setStatus("idle");
@@ -566,13 +566,13 @@ export function useVoice({
         return; // Keep the actionable Persian error; do not overwrite it or send an empty turn.
       }
       // A stop/background event during upload invalidates the result before it reaches the brain.
-      if (generation !== listenGenerationRef.current) { finishLatencyTrace(); return; }
+      if (generation !== listenGenerationRef.current) { finishLatencyTrace(true, { outcome: "cancelled", errorCode: "cancelled" }); return; }
       if (text.trim()) setLiveTranscript(text);
       setLiveTranscriptInterim(false);
       // Six seconds without speech ends the call quietly, without upload or retry.
       // A chained partial phrase must still be sent exactly once below.
       if (continuousRef.current && silent && !chain) {
-        finishLatencyTrace();
+        finishLatencyTrace(true, { outcome: "follow_up_idle", source: "follow_up" });
         continuousRef.current = false;
         setContinuousVoice(false);
         // Release the foreground capture lease so the native wake service can re-arm.
