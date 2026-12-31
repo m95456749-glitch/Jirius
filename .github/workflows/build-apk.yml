@@ -1,7 +1,6 @@
 name: NEX 3020113 diagnostic ARM64 APK build
 # Release trigger timestamp (UTC): 2026-12-16
 
-# NEX-M5-03: comment-only re-run marker; the coverage checker fix is in d5adbda. No trigger or step change.
 on:
   workflow_dispatch:
     inputs:
@@ -149,7 +148,7 @@ jobs:
           set +e
           attempt=1
           while true; do
-            bash ./gradlew :tauri-plugin-phone:testDebugUnitTest -PexcludeKnownCalibrationIssues=true --no-daemon --stacktrace --info 2>&1 | tee gradle-test.log
+            bash ./gradlew :tauri-plugin-phone:testDebugUnitTest --rerun -PexcludeKnownCalibrationIssues=true --no-daemon --stacktrace --info 2>&1 | tee gradle-test.log
             TEST_EXIT_CODE=${PIPESTATUS[0]}
             if [ "$TEST_EXIT_CODE" -eq 0 ]; then
               break
