@@ -160,6 +160,7 @@ def main() -> int:
         print("::notice title=Gate log diagnostics::" + diagnose_log(args.gradle_log))
 
     rows = []
+    log_only_missing: list[str] = []
     for cls in sorted(expected):
         info = expected[cls]
         ex = {m for c, m in excluded if c == cls}
@@ -184,7 +185,7 @@ def main() -> int:
             if statuses == ["PASSED"]:
                 row["log_passed"] += 1
             else:
-                row["problems"].append(f"log events for '{m}' are {statuses or 'none'} (need exactly one PASSED)")
+                log_only_missing.append(f"{cls}.{m}")
         for m in ex:
             if events.get((cls, norm(m))) or any(norm(r["name"]) == norm(m) for r in got):
                 row["problems"].append(f"excluded calibration test '{m}' executed in the gate")
@@ -195,6 +196,15 @@ def main() -> int:
         rows.append(row)
         for problem in row["problems"]:
             errors.append(f"{cls}: {problem}")
+
+    # One aggregated line so GitHub's per-step error cap cannot hide XML-level findings above.
+    if log_only_missing:
+        errors.append(f"{len(log_only_missing)} methods have no exactly-one PASSED line in the gate log "
+                      f"(first: {log_only_missing[0]})")
+    xml_problems = sum(len(r["problems"]) for r in rows)
+    print(f"::notice title=Kotlin coverage counts::classes={len(rows)} expected_methods={sum(r['expected'] for r in rows)} "
+          f"xml_testcases={sum(r['xml'] for r in rows)} xml_problem_rows={xml_problems} "
+          f"log_only_missing={len(log_only_missing)} xml_reports={len(reports)}")
 
     for cls in required:
         if cls not in expected:

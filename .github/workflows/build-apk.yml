@@ -1,7 +1,7 @@
 name: NEX 3020113 diagnostic ARM64 APK build
 # Release trigger timestamp (UTC): 2026-12-16
 
-# NEX-M5-03: comment-only re-run marker for checker diagnostics 2f99ec9 (no trigger or step change).
+# NEX-M5-03: comment-only re-run marker for checker report 2 (no trigger or step change).
 on:
   workflow_dispatch:
     inputs:
