@@ -129,6 +129,19 @@ class CoverageTest(unittest.TestCase):
         self.assertEqual(rc, 1)
         self.assertTrue(any("cannot prove execution" in e for e in summary["errors"]))
 
+    def test_json_inside_copy_directory_does_not_crash(self):
+        # The workflow writes the JSON into the directory it also copies the XML into.
+        self.good_run()
+        out_dir = self.tmp / "junit-gate"
+        proc = subprocess.run(
+            [sys.executable, str(SCRIPT), "--src-root", str(self.tmp / "src-tauri"), "--gradle-log", str(self.log),
+             "--build-gradle", str(self.build_gradle), "--json-out", str(out_dir / "kotlin-coverage.json"),
+             "--copy-xml-to", str(out_dir), "--required", "CalibTest,OtherTest"],
+            capture_output=True, text=True, env={k: v for k, v in os.environ.items() if k != "GITHUB_STEP_SUMMARY"})
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertTrue((out_dir / "kotlin-coverage.json").exists())
+        self.assertEqual(len(list(out_dir.glob("TEST-*.xml"))), 2)
+
     def test_name_normalization_matches_backtick_method(self):
         self.good_run()
         rc, _ = self.run_checker()

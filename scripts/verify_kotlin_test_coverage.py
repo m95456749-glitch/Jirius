@@ -208,10 +208,11 @@ def main() -> int:
         args.copy_xml_to.mkdir(parents=True, exist_ok=True)
         for report in reports:
             shutil.copy2(report, args.copy_xml_to / report.name)  # class names are unique
-        shutil.copy2(args.json_out, args.copy_xml_to / "kotlin-coverage.json")
+        # The JSON is already written to json_out; copying it onto itself raises SameFileError
+        # when json_out lives in copy_xml_to (the workflow does exactly that).
 
     lines = ["### Kotlin JVM test coverage (gate, before visibility)", "",
-             f"XML reports: {len(reports)} · testcases: {summary['xml_testcases']} · gate events: {summary['log_events']}",
+             f"XML reports: {len(reports)} | testcases: {summary['xml_testcases']} | gate events: {summary['log_events']}",
              "", "| Class | Declared | Excluded | Expected | XML | Log PASSED | Status |",
              "|---|---:|---:|---:|---:|---:|---|"]
     for row in rows:
@@ -232,4 +233,10 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    try:
+        sys.exit(main())
+    except SystemExit:
+        raise
+    except Exception as error:  # a crash must never look like a silent exit code
+        print(f"::error title=Kotlin test coverage checker crashed::{type(error).__name__}: {error}")
+        raise
