@@ -664,14 +664,14 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
         super.load(webView)
         nativeSpeechWebView = webView
         currentActivity = activity
-        WakeWordService.diagnosticEventSink = { stage, seq, status, reason, monotonicMs, durationMs, bytes, encodedLength ->
+        WakeWordService.diagnosticEventSink = { stage, seq, status, reason, monotonicMs, durationMs, bytes, encodedLength, attemptId ->
             try {
                 android.os.Handler(android.os.Looper.getMainLooper()).post {
                     PassiveDiagnosticBoundary.emitIfListening(
                         { hasListener("voice-pipeline-diagnostic") },
                         {
                             val payload = JSObject().apply {
-                                put("source", "NATIVE"); put("stage", stage); put("turnId", seq.toString())
+                                put("source", "NATIVE"); put("stage", stage); put("turnId", if (attemptId.isNotEmpty()) attemptId else seq.toString())
                                 put("status", status); put("reasonCode", reason); put("monotonicMs", monotonicMs.toDouble())
                                 if (durationMs >= 0) put("durationMs", durationMs.toDouble())
                                 if (bytes >= 0) put("bytes", bytes); if (encodedLength >= 0) put("encodedLength", encodedLength)
@@ -2146,6 +2146,8 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
         NativeAudioCapture(onFinished = { id: String, error: String, hasSpeech: Boolean, audio: ByteArray? ->
             android.util.Log.i("NexAudioCapture", "capture finished id=$id speech=$hasSpeech error=${error.isNotEmpty()}")
             android.os.Handler(android.os.Looper.getMainLooper()).post { WakeWordService.resumeAfterSpeech() }
+        }, emit = { stage, id, status, reason, durationMs, bytes ->
+            WakeWordService.emitCaptureEvent(stage, id, status, reason, durationMs, bytes)
         })
     }
     @Volatile private var nativeSpeechWebView: WebView? = null

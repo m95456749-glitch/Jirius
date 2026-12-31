@@ -42,7 +42,7 @@ class NativeFollowUpLifecycleTest {
         WakeWordService.wakeEngineFactory = { FakeWakeEngine(it) }
         // Environment only: on a device this grant is made at install time.
         ShadowApplication.getInstance().grantPermissions("android.permission.RECORD_AUDIO")
-        WakeWordService.diagnosticEventSink = { stage, _, status, reason, _, _, _, _ ->
+        WakeWordService.diagnosticEventSink = { stage, _, status, reason, _, _, _, _, _ ->
             events.add("$stage/$status/$reason")
             FakeMic.mark("SVC $stage/$status/$reason")
         }

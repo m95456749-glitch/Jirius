@@ -88,9 +88,13 @@ class WakeWordService : Service() {
         /** Test seam for the wake decoder. Production default: the on-device Persian Vosk spotter. */
         @androidx.annotation.VisibleForTesting
         @Volatile internal var wakeEngineFactory: (android.content.Context) -> WakeEngine = { PersianWakeSpotter(it) }
-        @Volatile var diagnosticEventSink: ((String, Int, String, String, Long, Long, Int, Int) -> Unit)? = null
-        fun emitDiagnostic(stage: String, seq: Int, status: String = "success", reasonCode: String = "none", durationMs: Long = -1, bytes: Int = -1, encodedLength: Int = -1) {
-            try { diagnosticEventSink?.invoke(stage, seq, status, reasonCode, android.os.SystemClock.elapsedRealtime(), durationMs, bytes, encodedLength) } catch (_: Throwable) { }
+        @Volatile var diagnosticEventSink: ((String, Int, String, String, Long, Long, Int, Int, String) -> Unit)? = null
+        fun emitDiagnostic(stage: String, seq: Int, status: String = "success", reasonCode: String = "none", durationMs: Long = -1, bytes: Int = -1, encodedLength: Int = -1, attemptId: String = "") {
+            try { diagnosticEventSink?.invoke(stage, seq, status, reasonCode, android.os.SystemClock.elapsedRealtime(), durationMs, bytes, encodedLength, attemptId) } catch (_: Throwable) { }
+        }
+        /** Capture-attempt events (NEX-M7-04). Keyed by attemptId; seq is unused (-1). */
+        fun emitCaptureEvent(stage: String, attemptId: String, status: String, reasonCode: String, durationMs: Long, bytes: Int) {
+            emitDiagnostic(stage, -1, status, reasonCode, durationMs, bytes, -1, attemptId)
         }
         private val wakeTraceStarted = java.util.concurrent.ConcurrentHashMap<Int, Long>()
         private val pluginPollTrace = java.util.concurrent.atomic.AtomicInteger(-1)

@@ -10,7 +10,14 @@ import java.util.concurrent.atomic.AtomicBoolean
 internal class NativeAudioCapture(
     private val onFinished: (String, String, Boolean, ByteArray?) -> Unit,
     private val isMasked: () -> Boolean = { false },
+    /** Diagnostics only (NEX-M7-04): stage, attemptId, status, reason, durationMs, bytes. Default is a no-op. */
+    private val emit: (String, String, String, String, Long, Int) -> Unit = { _, _, _, _, _, _ -> },
 ) {
+    /** Emit wrapper: never throws, never blocks the voice path. Attempt ids are sanitized to the sink format. */
+    private fun ev(stage: String, id: String, status: String = "success", reason: String = "none", durationMs: Long = -1, bytes: Int = -1) {
+        try { emit(stage, safeAttemptId(id), status, reason, durationMs, bytes) } catch (_: Throwable) { }
+    }
+
     private val lock = Any()
     private var requestId = ""
     private var recorder: AudioRecord? = null
@@ -31,6 +38,7 @@ internal class NativeAudioCapture(
             // A second start while active is a caller error and must NOT report a finish: that would
             // release the pause owned by the capture that is still running.
             check(done) { "An AudioRecord capture is already active." }
+            ev("CAPTURE_REQUESTED", id)
             requestId = id
             done = false
             started = false
@@ -42,6 +50,7 @@ internal class NativeAudioCapture(
                 openAndStartLocked(id, seed)
             } catch (t: Throwable) {
                 // Startup failure: release ownership so the next start works without cancel().
+                ev("CAPTURE_ERROR", id, "error", "start_failed")
                 failure = t
                 recorder = null
                 reader = null
@@ -67,6 +76,8 @@ internal class NativeAudioCapture(
             AudioFormat.ENCODING_PCM_16BIT,
         )
         require(min > 0) { "AudioRecord reported an invalid minimum buffer size." }
+        ev("AUDIORECORD_CREATE_START", id)
+        val createdAt = System.nanoTime()
         val local = AudioRecord(
             MediaRecorder.AudioSource.VOICE_RECOGNITION,
             AudioCaptureFormat.SAMPLE_RATE,
@@ -74,11 +85,23 @@ internal class NativeAudioCapture(
             AudioFormat.ENCODING_PCM_16BIT,
             maxOf(min, AudioCaptureFormat.CHUNK_SAMPLES * 4),
         )
+        ev("AUDIORECORD_CREATE_END", id, durationMs = (System.nanoTime() - createdAt) / 1_000_000L)
         recorder = local
         try {
-            check(local.state == AudioRecord.STATE_INITIALIZED) { "AudioRecord initialization failed." }
-            local.startRecording()
-            check(local.recordingState == AudioRecord.RECORDSTATE_RECORDING) { "AudioRecord did not start." }
+            val initialized = local.state == AudioRecord.STATE_INITIALIZED
+            ev(if (initialized) "AUDIORECORD_INITIALIZED" else "AUDIORECORD_INIT_ERROR", id,
+                if (initialized) "success" else "error", if (initialized) "none" else "audio_record_init_failed")
+            check(initialized) { "AudioRecord initialization failed." }
+            ev("START_RECORDING_START", id)
+            val startedAt = System.nanoTime()
+            try {
+                local.startRecording()
+                check(local.recordingState == AudioRecord.RECORDSTATE_RECORDING) { "AudioRecord did not start." }
+            } catch (t: Throwable) {
+                ev("START_RECORDING_END", id, "error", "start_recording_failed", (System.nanoTime() - startedAt) / 1_000_000L)
+                throw t
+            }
+            ev("START_RECORDING_END", id, durationMs = (System.nanoTime() - startedAt) / 1_000_000L)
         } catch (t: Throwable) {
             try { local.release() } catch (_: Throwable) { }
             throw t
@@ -99,14 +122,19 @@ internal class NativeAudioCapture(
         var copiedPreRoll = false
         val chunk = ShortArray(AudioCaptureFormat.CHUNK_SAMPLES)
         var failure = ""
+        var firstFrameSeen = false
+        var speechSeen = false
         try {
             while (!stopRequested.get()) {
                 val n = local.read(chunk, 0, chunk.size, AudioRecord.READ_BLOCKING)
                 if (n < 0) throw IllegalStateException("AudioRecord.read failed ($n).")
                 if (n == 0) continue
                 if (isMasked()) continue // acknowledgement/playback must not enter user audio or VAD
+                // Once per capture, never per frame.
+                if (!firstFrameSeen) { firstFrameSeen = true; ev("FIRST_PCM_FRAME", id) }
                 val ended = vad.accept(chunk, n)
                 if (vad.speechStarted) speechLive = true
+                if (vad.speechStarted && !speechSeen) { speechSeen = true; ev("SPEECH_STARTED", id) }
                 preRoll.add(chunk, n)
                 if (vad.speechStarted) {
                     if (!copiedPreRoll) {
@@ -117,14 +145,20 @@ internal class NativeAudioCapture(
                         for (i in 0 until n) output.write(chunk[i])
                     }
                 }
-                if (ended) break
+                if (ended) { ev("LAST_SPEECH", id); break }
             }
         } catch (t: Throwable) {
             if (!stopRequested.get()) failure = t.message ?: t.javaClass.simpleName
         } finally {
             try { if (local.recordingState == AudioRecord.RECORDSTATE_RECORDING) local.stop() } catch (_: Throwable) { }
             try { local.release() } catch (_: Throwable) { }
+            if (failure.isNotEmpty()) ev("CAPTURE_ERROR", id, "error", "read_failed")
+            ev("READER_STOPPED", id, if (failure.isEmpty()) "success" else "error", if (failure.isEmpty()) "none" else "read_failed")
             val pcm = if (vad.speechStarted && failure.isEmpty()) pcm16Wav(output.toShortArray(), AudioCaptureFormat.SAMPLE_RATE) else null
+            if (pcm != null) {
+                val samples = output.toShortArray().size
+                ev("WAV_READY", id, bytes = pcm.size, durationMs = samples * 1000L / AudioCaptureFormat.SAMPLE_RATE)
+            }
             synchronized(lock) {
                 if (requestId == id) {
                     recorder = null
@@ -157,6 +191,7 @@ internal class NativeAudioCapture(
         synchronized(lock) {
             check(requestId == id) { "Capture session not found." }
             if (!done) {
+                ev("STOP_REQUESTED", id)
                 stopRequested.set(true)
                 try { recorder?.stop() } catch (_: RuntimeException) { }
             }
@@ -181,6 +216,7 @@ internal class NativeAudioCapture(
         val target: Thread?
         synchronized(lock) {
             if (requestId != id) return mapOf("ok" to false, "id" to id, "done" to true)
+            ev("CAPTURE_CANCELLED", id, "skipped", "cancelled")
             stopRequested.set(true)
             try { recorder?.stop() } catch (_: RuntimeException) { }
             target = reader
@@ -209,3 +245,8 @@ internal class NativeAudioCapture(
         fun toShortArray() = values.copyOf(size)
     }
 }
+
+/** Attempt ids leave the device; keep them to the sink's safe charset and length, else a non-reversible hash. */
+internal fun safeAttemptId(id: String): String =
+    if (id.length in 1..40 && id.all { it.isLetterOrDigit() && it.code < 128 || it == '_' || it == '-' }) id
+    else "h" + Integer.toHexString(id.hashCode())
