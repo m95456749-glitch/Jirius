@@ -31,6 +31,7 @@ import { makeKV } from "../../brain/memory/store";
 import { inTauri } from "../../brain/tools/httpClient";
 import { watchNativeBarge } from "../../brain/platform/nativeBarge";
 import { createUtteranceQueue, drainUtteranceQueue } from "../../brain/platform/utteranceQueue";
+import { countWordLoss } from "../../brain/platform/wordLossCounters";
 
 // Longest a single push-to-talk recording may run before it sends itself. Without
 // a ceiling a forgotten second tap leaves listeningRef true, and isBusy() reads it,
@@ -583,6 +584,8 @@ export function useVoice({
         }
       }
       if (failed && generation === listenGenerationRef.current) {
+        // Track W: this utterance was lost at STT. One content-free count per failed result.
+        countWordLoss("word_lost_stt_error");
         finishLatencyTrace(true, { outcome: "stt_error", errorCode: "stt_provider_error", source: chain ? "follow_up" : "manual" });
         continuousRef.current = false;
         setContinuousVoice(false);

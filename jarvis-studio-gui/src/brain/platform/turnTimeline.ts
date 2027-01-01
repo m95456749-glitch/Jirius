@@ -1,5 +1,6 @@
 import type { LatencyPoint, LatencySnapshot, LatencyFinishMeta } from "./latencyTrace";
 import { getVoiceDiagnostics, type VoiceDiagnosticEvent } from "./voiceDiagnostics";
+import { getWordLossCounters } from "./wordLossCounters";
 
 /** Build identity injected by vite.config.js from GITHUB_SHA / package.json. null when not injected (local). */
 declare const __NEX_BUILD_SHA__: string | undefined;
@@ -121,6 +122,7 @@ export function turnTimelineExport() {
     app_version_code_reason: "not_injected_into_js_bundle",
     clock: { js: "performance.now", native: "elapsedRealtime_receipt_aligned", cross_layer_durations: "not_emitted" },
     native_capture_attempts: captureAttemptsExport(),
+    word_loss_counters: getWordLossCounters(),
     dispatch_success_linked_to_turn: dispatchLink.turn,
     dispatch_success_reason: dispatchLink.reason,
     contains_transcripts: false,

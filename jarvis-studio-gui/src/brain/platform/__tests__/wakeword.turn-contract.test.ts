@@ -7,6 +7,7 @@ vi.mock("../stt", () => ({ transcribe: vi.fn(), isNoiseTranscript: () => false }
 import { WakeWordListener } from "../wakeword";
 import { getVoiceDiagnostics, resetVoiceDiagnosticsForTests, subscribeVoiceDiagnostics, summarizeLatestTurn } from "../voiceDiagnostics";
 import { beginLatencyTrace, resetLatencyTraceForTests } from "../latencyTrace";
+import { getWordLossCounters, resetWordLossCounters } from "../wordLossCounters";
 
 const poll = "plugin:phone|poll_wake_word";
 const start = "plugin:phone|start_wake_word";
@@ -245,9 +246,12 @@ describe("live wake turn contract (production WakeWordListener + bridge boundary
     const configured = (options as () => Record<string, unknown>)();
     const oldBlob = globalThis.Blob;
     if (configured.failBlob) vi.stubGlobal("Blob", class { constructor() { throw new Error("injected Blob failure"); } });
+    resetWordLossCounters();
     const listener = launch(configured);
     await tick(700);
     expect(summarizeLatestTurn().firstFailed?.stage).toBe(expectedStage);
+    // Track W: a failed STT result is counted once, content-free. Blob/delivery failures are not STT loss.
+    expect(getWordLossCounters().word_lost_stt_error).toBe(expectedStage === "STT_ERROR" ? 1 : 0);
     expect(summarizeLatestTurn().firstFailed?.reasonCode).not.toMatch(/injected|secret|private/i);
     listener.stop();
     vi.stubGlobal("Blob", oldBlob);

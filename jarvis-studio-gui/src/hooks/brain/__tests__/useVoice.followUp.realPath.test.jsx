@@ -13,6 +13,7 @@ import { useChatActivity } from "../../useChatActivity";
 import { useChatTurns } from "../useChatTurns";
 import { act, create } from "react-test-renderer";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { getWordLossCounters, resetWordLossCounters } from "../../../brain/platform/wordLossCounters";
 
 const sim = vi.hoisted(() => {
   const DEVICE_NO_SPEECH_MS = 5_000; // native no-speech window, counted from first frame (Kotlin constant)
@@ -35,6 +36,7 @@ const sim = vi.hoisted(() => {
     assistantFailNext: 0,
     replyMs: 1500,
     sttTexts: [],
+    sttFailNext: 0,
     sent: [],
     ev(name, d) {
       s.events.push({ t: Date.now() - s.T0, name, ...(d || {}) });
@@ -290,6 +292,7 @@ vi.mock("../../../brain/platform/stt", async (actual) => ({
   transcribe: vi.fn(async (blob) => {
     sim.ev("STT_START", { bytes: blob.size });
     await sim.sleep(sim.sttDelayMs);
+    if (sim.sttFailNext > 0) { sim.sttFailNext--; sim.ev("STT_FAIL"); throw new Error("injected STT failure"); }
     let rms = 0;
     if (blob.size > 44) {
       const d = new DataView(await blob.arrayBuffer());
@@ -303,6 +306,7 @@ vi.mock("../../../brain/platform/stt", async (actual) => ({
     }
     const heard = rms > 0.02;
     sim.ev("STT_END", { heard, bytes: blob.size });
+    if (sim.sttTexts.length) return sim.sttTexts.shift(); // Track W: scripted transcript per utterance
     return heard ? "متن کاربر" : "";
   }),
 }));
@@ -359,7 +363,9 @@ beforeEach(async () => {
   sim.sessions = new Map();
   sim.tts = false;
   sim.sttTexts = [];
+  sim.sttFailNext = 0;
   sim.sent = [];
+  resetWordLossCounters();
   sim.T0 = Date.now();
   sim.assistantFailNext = 0;
   sim.ttsFailNext = 0;
@@ -877,4 +883,55 @@ describe("real chat chain: user message and history per turn", () => {
     }
     expect(uiEvents().at(-1)?.count).toBe(sim.uiUserCount);
   }, 360_000);
+});
+
+describe("Track W: STT loss, full text and joiner chain through the real voice path", () => {
+  const standbyCount = () =>
+    sim.events.filter((e) => e.name === "LEASE" && e.captureActive === false).length;
+  const uiEvents = () => sim.events.filter((e) => e.name === "UI_USER_MSG");
+
+  it("an STT failure adds no bubble, no history and no commit, and counts word_lost_stt_error once", async () => {
+    sim.plan = [{ startDelayMs: 50, speechFromReadyMs: 0, speechMs: 1000 }];
+    sim.sttFailNext = 1;
+    void voice.startContinuousVoice(true);
+    await until(() => standbyCount() >= 1, "standby after STT failure", 120_000);
+    await flush(1_000);
+    expect(count("STT_FAIL"), trace("stt failure injected")).toBe(1);
+    expect(count("USER_COMMIT"), trace("no commit after STT failure")).toBe(0);
+    expect(sim.history.length, trace("no history after STT failure")).toBe(0);
+    expect(uiEvents().length, trace("no bubble after STT failure")).toBe(0);
+    expect(sim.sent, "no false success").toEqual([]);
+    expect(getWordLossCounters().word_lost_stt_error, "one content-free count").toBe(1);
+  }, 120_000);
+
+  it("full text keeps ZWNJ, digits and punctuation; only Arabic ي/ك are mapped to Persian", async () => {
+    // Input has Arabic kaf and a ZWNJ inside "می‌خواهم". Expected: kaf mapped, everything else intact.
+    sim.sttTexts = ["می\u200cخواهم ۳ كتاب بخرم، ۱۲۰۰ تومان؟"];
+    sim.plan = [
+      { startDelayMs: 50, speechFromReadyMs: 0, speechMs: 1000 },
+      { startDelayMs: 50, speechFromReadyMs: null },
+    ];
+    void voice.startContinuousVoice(true);
+    await until(() => standbyCount() >= 1, "standby after one full-text turn", 120_000);
+    await flush(1_000);
+    expect(sim.sent, trace("full text")).toEqual(["می\u200cخواهم ۳ کتاب بخرم، ۱۲۰۰ تومان؟"]);
+    expect(sim.history.length).toBe(1);
+    expect(uiEvents().length).toBe(1);
+  }, 120_000);
+
+  it("an English joiner keeps the chain: first part and next part are sent once, no word lost or repeated", async () => {
+    // Persian "و" is not in the joiner list (JOINER in stt.ts is English/Hinglish). Extending it is a
+    // post-processing change that needs an A/B on real audio, so it is not changed here.
+    sim.sttTexts = ["I want to buy and", "tea"];
+    sim.plan = [
+      { startDelayMs: 50, speechFromReadyMs: 0, speechMs: 900 },
+      { startDelayMs: 50, speechFromReadyMs: 0, speechMs: 900 },
+      { startDelayMs: 50, speechFromReadyMs: null },
+    ];
+    void voice.startContinuousVoice(true);
+    await until(() => standbyCount() >= 1, "standby after joined chain", 120_000);
+    await flush(1_000);
+    expect(sim.sent, trace("joined chain")).toEqual(["I want to buy and tea"]);
+    expect(sim.history.length).toBe(1);
+  }, 120_000);
 });

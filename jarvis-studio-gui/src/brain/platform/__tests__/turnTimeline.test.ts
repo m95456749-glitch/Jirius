@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { beginLatencyTrace, finishLatencyTrace, markLatency, resetLatencyTraceForTests } from "../latencyTrace";
 import { getVoiceDiagnostics, recordVoiceDiagnostic, resetVoiceDiagnosticsForTests } from "../voiceDiagnostics";
+import { countWordLoss, resetWordLossCounters } from "../wordLossCounters";
 import {
   formatTurnTimelineText, resetTurnTimelineForTests, TIMELINE_BYTE_CAP, TIMELINE_TURN_LIMIT, turnTimelineExport,
 } from "../turnTimeline";
@@ -160,6 +161,15 @@ describe("NEX-M7-04 native capture events in the timeline", () => {
     const att = captureAttemptsExport().find((a) => a.attemptId === "att-3")!;
     expect(att.stages.map((s) => s.stage)).toEqual(["CAPTURE_ERROR"]);
     expect(att.stages[0].reason).toBe("unknown");
+  });
+
+  it("exports word-loss counters as content-free numbers", () => {
+    resetWordLossCounters();
+    countWordLoss("word_lost_stt_error");
+    const exported = turnTimelineExport();
+    expect(exported.word_loss_counters).toEqual({ word_lost_stt_error: 1 });
+    expect(exported.contains_transcripts).toBe(false);
+    resetWordLossCounters();
   });
 
   it("exports the latest linked dispatch turn id and reports not-linked honestly", () => {

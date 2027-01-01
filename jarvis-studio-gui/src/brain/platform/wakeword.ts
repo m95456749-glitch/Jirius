@@ -16,6 +16,7 @@ import { inTauri } from "../tools/httpClient";
 import { base64ToBytes } from "../tools/base64";
 import { ingestNativeVoiceDiagnostic, recordVoiceDiagnostic } from "./voiceDiagnostics";
 import { currentLatencyTurn } from "./latencyTrace";
+import { countWordLoss } from "./wordLossCounters";
 
 /** Nex addresses accepted by the native Persian spotter as well as cloud STT.
  * Word boundaries must be Unicode-aware: JS \b alone also matches inside Persian. */
@@ -834,6 +835,8 @@ export class WakeWordListener {
           terminalOutcome = abort.signal.aborted ? "cancelled" : "error";
         }
         recordVoiceDiagnostic({ source: "JS", turnId: diagnosticTraceId, stage: timedOut ? "STT_TIMEOUT" : "STT_ERROR", status: timedOut ? "timeout" : "error", durationMs: (typeof performance !== "undefined" ? performance.now() : Date.now()) - sttStartedAt, reasonCode: timedOut ? "stt_timeout" : "stt_provider_error" });
+        // Track W: the utterance was lost at STT. One content-free count, only for the STT_ERROR stage.
+        if (!timedOut) countWordLoss("word_lost_stt_error");
         this.trace("STT_RESULT", diagnosticTraceId, `error=${reason.slice(0, 80)} aborted=${abort.signal.aborted}`);
         this.nativeAck(diagnosticTraceId, abort.signal.aborted ? "JS_STT_ABORT" : "JS_STT_ERROR", reason.slice(0, 64));
         emitWakeDiagnosticToast(abort.signal.aborted
