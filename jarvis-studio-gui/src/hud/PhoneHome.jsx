@@ -10,6 +10,7 @@ import ResponseRenderer from "../components/ResponseRenderer";
 import { stripMarkdownForSpeech } from "../brain/formatting";
 import { greeting, runRoutine, weatherLine } from "./homeData";
 import { t } from "../i18n";
+import NxOrb from "../design/nx2/NxOrb";
 import "../components/mobile-app-bar.css";
 import "./phone-home.css";
 
@@ -171,6 +172,9 @@ export default function PhoneHome({
 
   return (
     <section className={`ph${listening ? " ph--hushed" : ""}`} aria-label="NEX">
+      <div className="ph-hero">
+        <NxOrb decorative hero status={status} />
+      </div>
       <h1 className="ph-hello">
         {greeting(new Date().getHours())}.
         <span className="ph-brief">{weatherLine(weather) || t("What can I do for you?")}</span>

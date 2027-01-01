@@ -651,3 +651,13 @@
 @supports not (backdrop-filter: blur(1px)) {
   .ph-bar:has(.live-call) { background: #101d29f5; }
 }
+
+/* The design's hero orb, above the greeting on the idle screen (PhoneHome.jsx). It is decorative;
+   the talk control is the bar's orb. */
+.ph-hero {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  height: min(66vw, 40dvh, 380px);
+  margin: 2vh 0 1vh;
+}

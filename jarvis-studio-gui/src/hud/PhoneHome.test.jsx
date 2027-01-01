@@ -275,3 +275,18 @@ it("removes the large sphere and keeps one compact phone action accessible", asy
   expect(view.root.findByType("button").props["aria-label"]).toBe("پایان تماس صوتی");
   await act(async () => view.unmount());
 });
+
+// The design's large orb sits above the greeting on the idle screen only. It is decorative, so
+// the one talk control stays the bar's orb, and it never appears over an answer.
+it("shows the hero orb above the greeting on the idle screen only", async () => {
+  const home = (props) => <PhoneHome status="speaking" messages={[]} onAsk={vi.fn()} onSend={vi.fn()} {...props} />;
+  let view;
+  await act(async () => { view = create(home()); });
+  const hero = view.root.findByProps({ className: "ph-hero" });
+  expect(hero.findByProps({ "aria-hidden": "true" }).props["data-status"]).toBe("speaking");
+  expect(view.root.findAll((n) => n.props.className?.includes?.("nx2-orb--hero") && n.type === "button")).toHaveLength(0);
+  // a request made here: the answer replaces the greeting, and the hero with it
+  const asked = [{ role: "user", text: "a new question" }];
+  await act(async () => view.update(home({ status: "thinking", messages: asked })));
+  expect(view.root.findAllByProps({ className: "ph-hero" })).toHaveLength(0);
+});

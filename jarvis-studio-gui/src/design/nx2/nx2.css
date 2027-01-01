@@ -68,3 +68,163 @@
 @media (prefers-reduced-motion: reduce) {
   .nx2-bd-arc { transition: none; }
 }
+
+/* ============ Orb (NEX design). Classes are nx2-o-* and keyframes are nx2-*, so nothing
+   global is touched. Sizes: the talk orb fills its container; the hero orb sizes itself. ============ */
+.nx2-orb {
+  --nx-orb: 100%;
+  --nx-bar-w: 2px;
+  position: relative;
+  display: block;
+  width: var(--nx-orb);
+  height: var(--nx-orb);
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+  overflow: hidden;
+  -webkit-tap-highlight-color: transparent;
+  transition: transform 0.45s cubic-bezier(0.22, 0.8, 0.24, 1);
+}
+.nx2-orb:active { transform: scale(0.94); }
+.nx2-orb[data-status="idle"] { --nx-bar-w: 2px; }
+.nx2-orb--hero {
+  --nx-orb: min(66vw, 40dvh, 380px);
+  --nx-bar-w: max(3px, calc(min(66vw, 40dvh, 380px) * 0.018));
+  position: relative;
+  flex: none;
+  width: var(--nx-orb);
+  height: var(--nx-orb);
+  pointer-events: none;
+  overflow: visible;
+}
+.nx2-orb--hero:active { transform: none; }
+
+.nx2-o-halo {
+  position: absolute;
+  inset: -34%;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, rgba(79, 123, 255, 0.3), rgba(139, 92, 246, 0.12) 52%, transparent 100%);
+  opacity: 0.8;
+  animation: nx2-halo 6s ease-in-out infinite;
+  pointer-events: none;
+}
+.nx2-orb-listening .nx2-o-halo,
+.nx2-orb-speaking .nx2-o-halo { opacity: 0.55; }
+
+.nx2-o-layer {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  transform: scale(0.86);
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity 0.5s cubic-bezier(0.22, 0.8, 0.24, 1), transform 0.7s cubic-bezier(0.22, 0.8, 0.24, 1), visibility 0s linear 0.7s;
+}
+.nx2-o-layer.on {
+  opacity: 1;
+  transform: none;
+  visibility: visible;
+  transition: opacity 0.65s cubic-bezier(0.22, 0.8, 0.24, 1) 0.1s, transform 0.85s cubic-bezier(0.22, 0.8, 0.24, 1) 0.05s, visibility 0s;
+}
+/* Battery: a hidden layer, or any layer under a covered screen, does not animate. */
+.nx2-o-layer:not(.on) *,
+.nx2-orb.is-paused * { animation-play-state: paused !important; }
+
+/* idle */
+.nx2-o-breathe { position: absolute; inset: 0; animation: nx2-breathe 6.5s ease-in-out infinite; }
+.nx2-o-idle-img { position: absolute; inset: 0; width: 100%; height: 100%; animation: nx2-sway 16s ease-in-out infinite; }
+.nx2-o-shimmer {
+  position: absolute;
+  inset: 1.2%;
+  border-radius: 50%;
+  opacity: 0.55;
+  background: conic-gradient(from 0deg, transparent 0 62%, rgba(180, 205, 255, 0.55) 78%, transparent 92%);
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 2px));
+  mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 2px));
+  animation: nx2-spin 9s linear infinite;
+}
+
+/* listening */
+.nx2-o-ring { position: absolute; border-radius: 50%; border: 1px solid rgba(135, 152, 255, 0.07); }
+.nx2-o-ring-a { inset: -19%; background: radial-gradient(closest-side, rgba(60, 80, 210, 0.09), rgba(60, 80, 210, 0.03) 80%, transparent 100%); }
+.nx2-o-ring-b { inset: -3%; border-color: rgba(135, 152, 255, 0.05); }
+.nx2-o-ripple { position: absolute; inset: 6%; border-radius: 50%; border: 1px solid rgba(79, 123, 255, 0.13); animation: nx2-ripple 3.2s ease-out infinite; }
+.nx2-o-ripple-2 { animation-delay: -1.4s; }
+.nx2-o-bars {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: min(84vw, 540px);
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.nx2-orb:not(.nx2-orb--hero) .nx2-o-bars { width: 100%; }
+.nx2-o-bars i {
+  display: block;
+  width: var(--nx-bar-w);
+  height: calc(var(--h) * 72%);
+  border-radius: 99px;
+  background: linear-gradient(180deg, #8fb0ff, #4f7bff 30%, #8b5cf6 70%, #c8b6ff);
+  box-shadow: 0 0 10px #4f7bff;
+  animation: nx2-bar var(--d) ease-in-out var(--dl) infinite;
+  transform-origin: center;
+}
+
+/* thinking */
+.nx2-o-think-glow { position: absolute; inset: 18%; border-radius: 50%; background: radial-gradient(closest-side, rgba(79, 123, 255, 0.3), transparent); animation: nx2-pulse 2s ease-in-out infinite; }
+.nx2-o-think-a { position: absolute; inset: -9%; width: 118%; height: 118%; animation: nx2-spin 12s linear infinite; }
+.nx2-o-think-b { position: absolute; inset: 6%; width: 88%; height: 88%; opacity: 0.28; animation: nx2-spin 18s linear infinite reverse; }
+.nx2-o-orbit { position: absolute; inset: -14%; animation: nx2-spin 5s linear infinite; }
+.nx2-o-orbit-2 { inset: 2%; animation-duration: 7.5s; animation-direction: reverse; }
+.nx2-o-orbit span { position: absolute; top: 12%; left: 14%; width: 7px; height: 7px; border-radius: 50%; background: #dfe6ff; box-shadow: 0 0 10px 3px rgba(79, 123, 255, 0.8); }
+.nx2-o-orbit-2 span { top: auto; bottom: 8%; left: auto; right: 20%; width: 5px; height: 5px; box-shadow: 0 0 10px 3px rgba(139, 92, 246, 0.8); }
+
+/* speaking */
+.nx2-o-band { position: absolute; top: 50%; left: 50%; width: 100vw; height: 92%; transform: translate(-50%, -50%); }
+.nx2-orb:not(.nx2-orb--hero) .nx2-o-band { width: 100%; }
+.nx2-o-amp { position: absolute; inset: 0; }
+.nx2-o-amp-a { animation: nx2-ampA 1.5s ease-in-out infinite; }
+.nx2-o-amp-b { animation: nx2-ampB 2.1s ease-in-out infinite; opacity: 0.5; }
+.nx2-o-flow-a, .nx2-o-flow-b { position: absolute; top: 0; left: -10%; width: 120%; height: 100%; object-fit: cover; }
+.nx2-o-flow-a { animation: nx2-flowA 8s ease-in-out infinite alternate; }
+.nx2-o-flow-b { animation: nx2-flowB 11s ease-in-out infinite alternate; }
+
+/* working */
+.nx2-o-work-core { position: absolute; inset: 15%; width: 70%; height: 70%; animation: nx2-breathe 2.4s ease-in-out infinite; }
+.nx2-o-work-arc {
+  position: absolute;
+  inset: 6%;
+  border-radius: 50%;
+  background: conic-gradient(from 0deg, transparent 0 52%, rgba(79, 123, 255, 0.7) 86%, #fff 100%);
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 2.5px));
+  mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 2.5px));
+  animation: nx2-spin 1.5s linear infinite;
+}
+.nx2-o-work-dash { position: absolute; inset: -5%; border-radius: 50%; border: 1.5px dashed rgba(139, 92, 246, 0.42); animation: nx2-spin 26s linear infinite reverse; }
+.nx2-o-work-orbit { position: absolute; inset: -5%; animation: nx2-spin 3.4s linear infinite; }
+.nx2-o-work-orbit span { position: absolute; top: -4px; left: 50%; width: 8px; height: 8px; margin-left: -4px; border-radius: 50%; background: #fff; box-shadow: 0 0 12px 3px #8b5cf6; }
+
+/* keyframes (prefixed, copied from the approved design) */
+@keyframes nx2-breathe { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.028); } }
+@keyframes nx2-sway { 0%, 100% { transform: rotate(-6deg); } 50% { transform: rotate(6deg); } }
+@keyframes nx2-spin { to { transform: rotate(360deg); } }
+@keyframes nx2-halo { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.06); } }
+@keyframes nx2-pulse { 0%, 100% { opacity: 0.55; } 50% { opacity: 1; } }
+@keyframes nx2-bar { 0%, 100% { transform: scaleY(var(--lo, 0.3)); } 50% { transform: scaleY(1); } }
+@keyframes nx2-ripple { 0% { transform: scale(0.85); opacity: 0.4; } 100% { transform: scale(1.6); opacity: 0; } }
+@keyframes nx2-ampA { 0%, 100% { transform: scaleY(1); } 18% { transform: scaleY(1.2); } 34% { transform: scaleY(0.84); } 56% { transform: scaleY(1.26); } 76% { transform: scaleY(0.9); } }
+@keyframes nx2-ampB { 0%, 100% { transform: scaleY(0.9); } 40% { transform: scaleY(1.22); } 70% { transform: scaleY(0.8); } }
+@keyframes nx2-flowA { from { transform: translateX(-5%); } to { transform: translateX(5%); } }
+@keyframes nx2-flowB { from { transform: scaleX(-1) translateX(-6%); } to { transform: scaleX(-1) translateX(6%); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .nx2-orb *,
+  .nx2-orb { animation: none !important; transition: none !important; }
+}

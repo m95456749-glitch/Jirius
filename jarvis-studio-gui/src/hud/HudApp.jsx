@@ -16,6 +16,7 @@ import "./home.css";
 import "./ironman.css";
 import "./responsive.css";
 import Orb from "./Orb";
+import NxOrb from "../design/nx2/NxOrb";
 import Reactor, { Waveform } from "./Reactor";
 import Depth from "./Depth";
 import Icon from "../components/Icon";
@@ -248,6 +249,8 @@ export function JarvisHUD({
   const hudCards = sc.cards === "hud";
   const reactor = sc.core === "reactor";
   const Core = reactor ? Reactor : Orb;
+  // The phone's talk orb is the NEX design orb (same status, same callbacks). The Reactor setting still wins.
+  const PhoneCore = reactor ? Reactor : NxOrb;
   const rings = sc.gauges === "rings";
   const agentMode = Boolean(sysInfo?.agent_mode);
   const lookStyle = {
@@ -541,7 +544,7 @@ export function JarvisHUD({
               paused={covered}
             />
           }
-          Core={Core}
+          Core={IS_MOBILE ? PhoneCore : Core}
           rgb={c.rgb}
           paused={covered}
           status={shownStatus}
