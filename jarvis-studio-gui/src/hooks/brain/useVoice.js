@@ -1193,7 +1193,7 @@ export function useVoice({
           if (!bargePendingRef.current) throw error;
         }
         const captureReady = await captureLease;
-        reportDelivery(commandDelivered); // settles at chat acceptance, not assistant TTS completion
+        reportDelivery(commandDelivered); // resolves after sendMessage settles: for a spoken reply that is after its playback completes (useChatTurns), not at ACK
         if (foreground && !captureReady) {
           continuousRef.current = false;
           setContinuousVoice(false);
