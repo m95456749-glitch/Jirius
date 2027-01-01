@@ -30,6 +30,7 @@ import {
 } from "./widgets";
 import { greeting, readinessRows, runRoutine } from "./homeData";
 import PhoneHome, { Composer, LiveCallOrb } from "./PhoneHome";
+import NxBackdrop from "../design/nx2/NxBackdrop";
 import { listRoutines } from "../brain/schedule/routines";
 import {
   SkillsOverlay,
@@ -369,6 +370,7 @@ export function JarvisHUD({
         {background === "3d" && (
           <Depth status={shownStatus} rgb={c.rgb} lift={IS_MOBILE ? 0.42 : 0} paused={covered} />
         )}
+        {IS_MOBILE && background === "nebula" && <NxBackdrop phase={shownStatus} />}
       </div>
       {hudCards && <div className="im-frame" aria-hidden="true" />}
 

@@ -13,6 +13,7 @@ import { Switch, ConfirmButton, AddField } from "./controls";
 import { IS_MOBILE } from "../hooks/useAssistant";
 import { t } from "../i18n";
 import { DEFAULT_LOOK, moveInColumn, panelShown, THEMES } from "../brain/mobile/screenConfig";
+import { backgroundOptions } from "./customizeOptions";
 
 const SWATCHES = [
   "cyan",
@@ -102,13 +103,6 @@ const CHOICES = [
       ["rings", "Rings"],
     ],
   },
-];
-const BACKGROUNDS = [
-  { id: "grid", label: "Grid" },
-  { id: "solid", label: "Glow" },
-  { id: "aurora", label: "Aurora" },
-  { id: "minimal", label: "Minimal" },
-  { id: "3d", label: "3D" },
 ];
 const DENSITIES = [
   ["normal", "Comfortable"],
@@ -439,7 +433,7 @@ export default function Customize({ screen, onClose, onPatch, onReplayIntro }) {
         <section className="cz-sec">
           <h3>{t("Background")}</h3>
           <div className="cz-bgs" role="radiogroup" aria-label={t("Background")}>
-            {BACKGROUNDS.map((bg) => (
+            {backgroundOptions(IS_MOBILE).map((bg) => (
               <button
                 key={bg.id}
                 type="button"

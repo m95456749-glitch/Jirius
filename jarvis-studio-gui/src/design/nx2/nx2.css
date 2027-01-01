@@ -1,0 +1,70 @@
+/* NEX design tokens for the Nebula backdrop. Everything is scoped to .nx2-bd, so no global
+   variable, class or keyframe of the existing app is changed. Values are taken from the approved
+   design (index.css :root and the Backdrop block). */
+@import "@fontsource/michroma/400.css";
+@import "@fontsource/vazirmatn/arabic-400.css";
+@import "@fontsource/vazirmatn/arabic-500.css";
+@import "@fontsource/vazirmatn/arabic-600.css";
+
+.nx2-bd {
+  --nx-c1: #4f7bff;
+  --nx-c2: #8b5cf6;
+  --nx-c2-hi: color-mix(in srgb, var(--nx-c2) 62%, #fff);
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.nx2-bd-base {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(62% 34% at 50% 37%, color-mix(in srgb, var(--nx-c1) 17%, transparent), transparent 72%),
+    radial-gradient(150% 52% at 50% 115%, color-mix(in srgb, var(--nx-c2) 34%, transparent), transparent 62%),
+    linear-gradient(180deg, #02030a 0%, #03050e 20%, #050818 46%, #070b24 74%, #0a0e30 100%);
+}
+.nx2-bd-stars {
+  position: absolute;
+  inset: 0;
+  opacity: 0.6;
+  background-image:
+    radial-gradient(1.3px 1.3px at 12% 9%, #ffffffb0, transparent 70%),
+    radial-gradient(1px 1px at 27% 22%, #c8d2ff90, transparent 70%),
+    radial-gradient(1px 1px at 71% 6%, #ffffff90, transparent 70%),
+    radial-gradient(1.4px 1.4px at 88% 17%, #dfe4ffa0, transparent 70%),
+    radial-gradient(1px 1px at 57% 14%, #ffffff60, transparent 70%),
+    radial-gradient(1px 1px at 7% 44%, #ffffff50, transparent 70%),
+    radial-gradient(1.2px 1.2px at 94% 40%, #c0c8ff80, transparent 70%),
+    radial-gradient(1px 1px at 17% 64%, #ffffff40, transparent 70%),
+    radial-gradient(1px 1px at 83% 60%, #ffffff50, transparent 70%),
+    radial-gradient(1px 1px at 40% 3%, #ffffff70, transparent 70%),
+    radial-gradient(1px 1px at 64% 28%, #ffffff40, transparent 70%);
+}
+.nx2-bd-arc {
+  position: absolute;
+  left: -34%;
+  right: -34%;
+  height: 380px;
+  bottom: calc(6% - 380px);
+  border-radius: 50%;
+  background:
+    radial-gradient(55% 46% at 50% 0%, color-mix(in srgb, var(--nx-c2) 38%, transparent), transparent 80%),
+    linear-gradient(180deg, color-mix(in srgb, var(--nx-c2) 20%, transparent), transparent 42%);
+  box-shadow:
+    0 -1px 0 0 color-mix(in srgb, var(--nx-c2-hi) 60%, transparent),
+    0 -8px 28px -4px color-mix(in srgb, var(--nx-c2) 62%, transparent),
+    0 -28px 90px 0 color-mix(in srgb, var(--nx-c1) 30%, transparent);
+  transition: transform 1.2s cubic-bezier(0.22, 0.8, 0.24, 1), opacity 1s cubic-bezier(0.22, 0.8, 0.24, 1);
+}
+.nx2-bd-ph-listening .nx2-bd-arc { transform: translateY(-6px); }
+.nx2-bd-ph-thinking .nx2-bd-arc { transform: rotate(-9deg) translate(6%, -4%); }
+.nx2-bd-ph-speaking .nx2-bd-arc { transform: translateY(-10px); }
+.nx2-bd-ph-working .nx2-bd-arc { transform: rotate(7deg) translate(-5%, -3%); }
+.nx2-bd-vignette {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(130% 85% at 50% 42%, transparent 55%, rgba(0, 0, 0, 0.5) 100%);
+}
+@media (prefers-reduced-motion: reduce) {
+  .nx2-bd-arc { transition: none; }
+}
