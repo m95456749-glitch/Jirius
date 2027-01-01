@@ -683,6 +683,23 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
                 }
             } catch (_: Throwable) { /* queue failure cannot affect voice operations */ }
         }
+        WakeWordService.leaseEventSink = { stage, status, reason, count, monotonicMs, durationMs ->
+            try {
+                android.os.Handler(android.os.Looper.getMainLooper()).post {
+                    PassiveDiagnosticBoundary.emitIfListening(
+                        { hasListener("voice-pipeline-diagnostic") },
+                        {
+                            val payload = JSObject().apply {
+                                put("source", "NATIVE"); put("stage", stage); put("status", status)
+                                put("reasonCode", reason); put("monotonicMs", monotonicMs.toDouble()); put("count", count)
+                                if (durationMs >= 0) put("durationMs", durationMs.toDouble())
+                            }
+                            trigger("voice-pipeline-diagnostic", payload)
+                        },
+                    )
+                }
+            } catch (_: Throwable) { /* diagnostics never affect voice operations */ }
+        }
         currentPlugin = this
         AppUpdates.initialize(activity)
         AppUpdates.listener = { trigger("app-update", JSObject()) }
@@ -1694,17 +1711,34 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
         val args = invoke.parseArgs(WakeWordStartArgs::class.java)
         args.captureActive?.let {
             activity.runOnUiThread {
+                var releaseCount = 0
+                var releaseOutcome = LeaseOutcome.OK
+                val requestedAt = android.os.SystemClock.elapsedRealtime()
                 if (it) {
                     val focusGranted = try { getSpeechAudioSession().beginConversation() } catch (_: Exception) { false }
                     if (!focusGranted) {
+                        WakeWordService.emitLeaseEvent("CAPTURE_LEASE_ACQUIRE", "error", "microphone_busy", captureLeases.count())
                         invoke.resolve(result(false, "Android audio focus was not granted for the conversation."))
                         return@runOnUiThread
                     }
+                    val (count, outcome) = captureLeases.acquire()
+                    WakeWordService.emitLeaseEvent("CAPTURE_LEASE_ACQUIRE", "success", outcome.reason, count)
+                } else {
+                    // The request is counted now; the matching event is emitted when the service actually releases.
+                    val (count, outcome) = captureLeases.release()
+                    releaseCount = count
+                    releaseOutcome = outcome
                 }
                 WakeWordService.setCaptureActive(it) {
                     if (!it) {
                         nativeSpeech.releaseConversationLease()
                         speechAudioSession?.endConversation()
+                        val lagMs = android.os.SystemClock.elapsedRealtime() - requestedAt
+                        WakeWordService.emitLeaseEvent(
+                            "CAPTURE_LEASE_RELEASE",
+                            if (releaseOutcome == LeaseOutcome.NOT_HELD) "error" else "success",
+                            releaseOutcome.reason, releaseCount, lagMs,
+                        )
                     }
                     invoke.resolve(result(true, "Wake AudioRecord released; voice lease updated"))
                 }
@@ -2143,6 +2177,9 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
      * the panel still updates.
      */
     private var pendingNativeSpeechId: String? = null
+    /** Diagnostic count of capture-lease requests from JS (NEX-M7-05). Does not control the microphone. */
+    private val captureLeases = CaptureLeaseCounter()
+
     private val audioCapture by lazy {
         NativeAudioCapture(onFinished = { id: String, error: String, hasSpeech: Boolean, audio: ByteArray? ->
             android.util.Log.i("NexAudioCapture", "capture finished id=$id speech=$hasSpeech error=${error.isNotEmpty()}")

@@ -92,6 +92,11 @@ class WakeWordService : Service() {
         fun emitDiagnostic(stage: String, seq: Int, status: String = "success", reasonCode: String = "none", durationMs: Long = -1, bytes: Int = -1, encodedLength: Int = -1, attemptId: String = "") {
             try { diagnosticEventSink?.invoke(stage, seq, status, reasonCode, android.os.SystemClock.elapsedRealtime(), durationMs, bytes, encodedLength, attemptId) } catch (_: Throwable) { }
         }
+        /** Lease events (NEX-M7-05): stage, status, reason, outstanding count, durationMs (-1 = none). */
+        @Volatile var leaseEventSink: ((String, String, String, Int, Long, Long) -> Unit)? = null
+        fun emitLeaseEvent(stage: String, status: String, reasonCode: String, count: Int, durationMs: Long = -1) {
+            try { leaseEventSink?.invoke(stage, status, reasonCode, count, android.os.SystemClock.elapsedRealtime(), durationMs) } catch (_: Throwable) { }
+        }
         /** Capture-attempt events (NEX-M7-04). Keyed by attemptId; seq is unused (-1). */
         fun emitCaptureEvent(stage: String, attemptId: String, status: String, reasonCode: String, durationMs: Long, bytes: Int) {
             emitDiagnostic(stage, -1, status, reasonCode, durationMs, bytes, -1, attemptId)
