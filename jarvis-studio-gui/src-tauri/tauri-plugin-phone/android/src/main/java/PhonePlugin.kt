@@ -2415,8 +2415,11 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
                 }
                 WakeWordService.pauseForSpeech {
                     autonomyScope.launch {
-                        try { invoke.resolve(captureResponse(audioCapture.start(args.id, source = captureSourceLabel(args.source)))) }
-                        catch (error: Exception) { invoke.reject(error.message ?: "AudioRecord capture could not start.") }
+                        try {
+                            // Clock bridge (NEX-M7-05): sampled inside the JS invoke bracket.
+                            val reply = audioCapture.start(args.id, source = captureSourceLabel(args.source))
+                            invoke.resolve(captureResponse(reply + mapOf("elapsedRealtimeNanos" to android.os.SystemClock.elapsedRealtimeNanos())))
+                        } catch (error: Exception) { invoke.reject(error.message ?: "AudioRecord capture could not start.") }
                     }
                 }
             } catch (error: Exception) { invoke.reject(error.message ?: "AudioRecord capture could not start.") }

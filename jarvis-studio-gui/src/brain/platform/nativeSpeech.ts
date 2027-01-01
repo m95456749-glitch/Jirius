@@ -3,13 +3,14 @@ import { base64ToBytes, bytesToBase64 } from "../tools/base64";
 import { hasCloudAudioConsent, getCloudAudioProvider, withCloudAudioRequest } from "./cloudAudioConsent";
 import { loadSttSelection } from "./sttProviderSelector";
 import { markLatency } from "./latencyTrace";
+import { recordClockBridgeMarker } from "./clockBridge";
 
 type State = { ok: boolean; done: boolean; listening?: boolean; text?: string; partial?: string; error?: string };
 const call = (action: string, id: string, language = "fa", audio = "", followUp = false) =>
   invoke<State>("plugin:phone|native_speech", { action, id, language, audio, followUp });
 const cancelled = () => new DOMException("Cancelled", "AbortError");
 
-type CaptureState = { ok: boolean; id: string; done: boolean; listening?: boolean; speech?: boolean; speechStarted?: boolean; audio?: string; error?: string };
+type CaptureState = { ok: boolean; id: string; done: boolean; listening?: boolean; speech?: boolean; speechStarted?: boolean; audio?: string; error?: string; elapsedRealtimeNanos?: number };
 /** Where this capture came from. Explicit on start; anything else is "unknown", never guessed. */
 export type CaptureSource = "wake" | "follow_up" | "manual" | "unknown";
 const CAPTURE_SOURCES: ReadonlySet<string> = new Set(["wake", "follow_up", "manual"]);
@@ -34,7 +35,10 @@ export class NativeAudioMicRecorder {
   async start({ onReady, source }: { onReady?: () => void; source?: CaptureSource } = {}) {
     this.cancelled = false; this.completed = false; this.finalAudio = undefined; this.finalError = ""; this.heardSpeech = false;
     this.id = crypto.randomUUID();
+    // One bridge marker per start: the invoke round trip brackets the native elapsedRealtimeNanos.
+    const jsBeforeMs = performance.now();
     const state = await captureCall("start", this.id, { source: safeCaptureSource(source) });
+    recordClockBridgeMarker({ jsBeforeMs, jsAfterMs: performance.now(), nativeElapsedNs: state.elapsedRealtimeNanos });
     if (!state.ok || state.error) throw new Error(state.error || "AudioRecord capture could not start.");
     onReady?.();
     this.schedulePoll();

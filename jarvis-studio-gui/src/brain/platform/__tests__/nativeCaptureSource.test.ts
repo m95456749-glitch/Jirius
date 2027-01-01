@@ -42,3 +42,18 @@ describe("capture source is passed explicitly to native start_capture", () => {
     await recorder.cancel();
   });
 });
+
+describe("start_capture records one clock bridge marker", () => {
+  it("brackets the native reply and makes the origin sync valid", async () => {
+    invokeMock.mockReset();
+    invokeMock.mockImplementation(async (_cmd: string, args: { id?: string }) => ({
+      ok: true, id: args?.id, done: false, listening: true, elapsedRealtimeNanos: 7_000_000_000,
+    }));
+    const { getClockBridge, resetClockBridgeForTests } = await import("../clockBridge");
+    resetClockBridgeForTests();
+    const recorder = new NativeAudioMicRecorder();
+    await recorder.start({ source: "manual" });
+    expect(getClockBridge()).toMatchObject({ valid: true });
+    await recorder.cancel();
+  });
+});

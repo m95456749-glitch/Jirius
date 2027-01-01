@@ -25,6 +25,7 @@ export default defineConfig({ test: { include: [
   'src/brain/platform/__tests__/persianNormalization.contract.test.ts',
   'src/brain/platform/__tests__/nativeCaptureSource.test.ts',
   'src/brain/platform/__tests__/captureLeaseCount.test.ts',
+  'src/brain/platform/__tests__/clockBridge.test.ts',
   'src/brain/platform/__tests__/wakeword.handoff-disposition.test.ts',
   'src/brain/platform/__tests__/wakeword.missing-state.test.ts',
   'src/brain/platform/__tests__/wakeword.exact-device-sequence.test.ts',
