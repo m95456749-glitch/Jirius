@@ -6,6 +6,7 @@ vi.mock("../../tools/httpClient", () => ({ inTauri: () => true }));
 vi.mock("../stt", () => ({ transcribe: vi.fn(), isNoiseTranscript: () => false }));
 import { WakeWordListener } from "../wakeword";
 import { getVoiceDiagnostics, resetVoiceDiagnosticsForTests, subscribeVoiceDiagnostics, summarizeLatestTurn } from "../voiceDiagnostics";
+import { beginLatencyTrace, resetLatencyTraceForTests } from "../latencyTrace";
 
 const poll = "plugin:phone|poll_wake_word";
 const start = "plugin:phone|start_wake_word";
@@ -212,6 +213,26 @@ describe("live wake turn contract (production WakeWordListener + bridge boundary
       "STT_SUCCESS", "COMMAND_DISPATCH_START", "COMMAND_DISPATCH_SUCCESS", "TURN_COMPLETE_SENT",
     ]));
     expect(summarizeLatestTurn().lastSuccessfulStage).toBe("TURN_COMPLETE_ACK_OK");
+    listener.stop();
+  });
+
+  it("links COMMAND_DISPATCH_SUCCESS to the latency turn active at dispatch start, not the wake id", async () => {
+    vi.useFakeTimers(); resetVoiceDiagnosticsForTests(); resetLatencyTraceForTests();
+    const latencyTurn = beginLatencyTrace();
+    const listener = launch();
+    await tick(600);
+    const success = getVoiceDiagnostics().find((event) => event.stage === "COMMAND_DISPATCH_SUCCESS");
+    expect(success).toMatchObject({ turnId: String(latencyTurn), reasonCode: "none" });
+    listener.stop();
+    resetLatencyTraceForTests();
+  });
+
+  it("marks COMMAND_DISPATCH_SUCCESS as not linked when no latency turn is active", async () => {
+    vi.useFakeTimers(); resetVoiceDiagnosticsForTests(); resetLatencyTraceForTests();
+    const listener = launch();
+    await tick(600);
+    const success = getVoiceDiagnostics().find((event) => event.stage === "COMMAND_DISPATCH_SUCCESS");
+    expect(success).toMatchObject({ turnId: null, reasonCode: "no_latency_turn" });
     listener.stop();
   });
 

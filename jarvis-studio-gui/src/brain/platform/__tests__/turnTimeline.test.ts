@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { beginLatencyTrace, finishLatencyTrace, markLatency, resetLatencyTraceForTests } from "../latencyTrace";
-import { getVoiceDiagnostics, resetVoiceDiagnosticsForTests } from "../voiceDiagnostics";
+import { getVoiceDiagnostics, recordVoiceDiagnostic, resetVoiceDiagnosticsForTests } from "../voiceDiagnostics";
 import {
   formatTurnTimelineText, resetTurnTimelineForTests, TIMELINE_BYTE_CAP, TIMELINE_TURN_LIMIT, turnTimelineExport,
 } from "../turnTimeline";
@@ -160,6 +160,15 @@ describe("NEX-M7-04 native capture events in the timeline", () => {
     const att = captureAttemptsExport().find((a) => a.attemptId === "att-3")!;
     expect(att.stages.map((s) => s.stage)).toEqual(["CAPTURE_ERROR"]);
     expect(att.stages[0].reason).toBe("unknown");
+  });
+
+  it("exports the latest linked dispatch turn id and reports not-linked honestly", () => {
+    recordVoiceDiagnostic({ source: "JS", turnId: "7", stage: "COMMAND_DISPATCH_SUCCESS", status: "success", reasonCode: "none" });
+    expect(turnTimelineExport().dispatch_success_linked_to_turn).toBe(7);
+    expect(turnTimelineExport().dispatch_success_reason).toBe("linked_to_latency_turn");
+    recordVoiceDiagnostic({ source: "JS", turnId: null, stage: "COMMAND_DISPATCH_SUCCESS", status: "success", reasonCode: "no_latency_turn" });
+    expect(turnTimelineExport().dispatch_success_linked_to_turn).toBeNull();
+    expect(turnTimelineExport().dispatch_success_reason).toBe("no_latency_turn");
   });
 
   it("local build reports build_sha and versionCode as null with reasons; dispatch link is explicitly null", () => {

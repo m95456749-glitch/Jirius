@@ -97,7 +97,18 @@ export function captureAttemptsExport(events: readonly VoiceDiagnosticEvent[] = 
   return [...attempts.values()].slice(-TIMELINE_TURN_LIMIT);
 }
 
+/** Links the latest COMMAND_DISPATCH_SUCCESS to its latency turn. Null with a reason when it is not linked. */
+function latestDispatchLink(events: readonly VoiceDiagnosticEvent[]): { turn: number | null; reason: string } {
+  const last = [...events].reverse().find((event) => event.stage === "COMMAND_DISPATCH_SUCCESS");
+  if (!last) return { turn: null, reason: "no_dispatch_success" };
+  if (last.reasonCode === "none" && last.turnId !== null && /^[0-9]+$/.test(last.turnId)) {
+    return { turn: Number(last.turnId), reason: "linked_to_latency_turn" };
+  }
+  return { turn: null, reason: last.reasonCode === "no_latency_turn" ? "no_latency_turn" : "not_linked" };
+}
+
 export function turnTimelineExport() {
+  const dispatchLink = latestDispatchLink(getVoiceDiagnostics());
   const turns = summaries.slice(-TIMELINE_TURN_LIMIT);
   const sha = typeof __NEX_BUILD_SHA__ === "string" && __NEX_BUILD_SHA__ ? __NEX_BUILD_SHA__ : null;
   const version = typeof __NEX_APP_VERSION__ === "string" && __NEX_APP_VERSION__ ? __NEX_APP_VERSION__ : null;
@@ -110,8 +121,8 @@ export function turnTimelineExport() {
     app_version_code_reason: "not_injected_into_js_bundle",
     clock: { js: "performance.now", native: "elapsedRealtime_receipt_aligned", cross_layer_durations: "not_emitted" },
     native_capture_attempts: captureAttemptsExport(),
-    dispatch_success_linked_to_turn: null,
-    dispatch_success_reason: "dispatch_recorded_with_wake_trace_id_not_latency_turn",
+    dispatch_success_linked_to_turn: dispatchLink.turn,
+    dispatch_success_reason: dispatchLink.reason,
     contains_transcripts: false,
     contains_audio: false,
     limits: { turns: TIMELINE_TURN_LIMIT, bytes: TIMELINE_BYTE_CAP },

@@ -606,6 +606,7 @@ class WakeWordService : Service() {
                 val traceSeq = wakeSeq.get()
                 debugWakeTrace("REARM_EXECUTED", traceSeq, "generation=$generation")
                 emitDiagnostic("REARM_EXECUTED", traceSeq)
+                emitDiagnostic("WAKE_STANDBY_RESTORED", traceSeq)
                 wakeTraceStarted.remove(traceSeq)
                 recycleHandler.post {
                     if (manager === resumed && generation == rearmGeneration && instance === this@WakeWordService) lastError = null

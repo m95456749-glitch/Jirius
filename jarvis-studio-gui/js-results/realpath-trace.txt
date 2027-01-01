@@ -4723,3 +4723,1578 @@ sent=3
 113500ms NATIVE_CANCEL #20
 sent=10
 
+== real useVoice + NativeAudioMicRecorder: follow-up after TTS_END > silence after READY: one native end, one lease release, no speech cut
+     0ms LEASE_REQUEST captureActive=true site=useVoice.js:157:32)
+     0ms LEASE captureActive=true site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+     0ms NATIVE_START_CALL #1
+    50ms NATIVE_READY #1
+  2550ms NATIVE_END #1 speech=true afterReady=2500
+  3350ms NATIVE_STOP #1 speech=true
+  3350ms STT_START bytes=80044
+  3950ms STT_END heard=true bytes=80044
+  3950ms USER_COMMIT
+  3950ms ASSISTANT_START
+  3950ms UI_USER_MSG
+  4000ms ASSISTANT_READY
+  4000ms TTS_START
+  5500ms TTS_END
+  5500ms LEASE_REQUEST captureActive=true site=useVoice.js:157:32)
+  5500ms LEASE captureActive=true site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+  5500ms NATIVE_CANCEL #1
+  5500ms NATIVE_START_CALL #2
+  5550ms NATIVE_READY #2
+ 10550ms NATIVE_END #2 speech=false afterReady=5000
+ 10550ms NATIVE_STOP #2 speech=false
+ 10550ms LEASE_REQUEST captureActive=false site=useVoice.js:162:32)
+ 10550ms LEASE captureActive=false site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+ 10550ms NATIVE_CANCEL #2
+sent=1
+
+== real useVoice + NativeAudioMicRecorder: follow-up after TTS_END > speech at READY + 0 ms (900 ms): clip, STT, one user commit
+     0ms LEASE_REQUEST captureActive=true site=useVoice.js:157:32)
+     0ms LEASE captureActive=true site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+     0ms NATIVE_START_CALL #1
+    50ms NATIVE_READY #1
+  2550ms NATIVE_END #1 speech=true afterReady=2500
+  3350ms NATIVE_STOP #1 speech=true
+  3350ms STT_START bytes=80044
+  3950ms STT_END heard=true bytes=80044
+  3950ms USER_COMMIT
+  3950ms ASSISTANT_START
+  3950ms UI_USER_MSG
+  4000ms ASSISTANT_READY
+  4000ms TTS_START
+  5500ms TTS_END
+  5500ms LEASE_REQUEST captureActive=true site=useVoice.js:157:32)
+  5500ms LEASE captureActive=true site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+  5500ms NATIVE_CANCEL #1
+  5500ms NATIVE_START_CALL #2
+  5550ms NATIVE_READY #2
+  7950ms NATIVE_END #2 speech=true afterReady=2400
+  7950ms NATIVE_STOP #2 speech=true
+  7950ms STT_START bytes=76844
+  8550ms STT_END heard=true bytes=76844
+  8550ms USER_COMMIT
+  8550ms ASSISTANT_START
+  8550ms UI_USER_MSG
+  8600ms ASSISTANT_READY
+  8600ms TTS_START
+ 10100ms TTS_END
+ 10100ms LEASE_REQUEST captureActive=true site=useVoice.js:157:32)
+ 10100ms LEASE captureActive=true site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+ 10100ms NATIVE_CANCEL #2
+ 10100ms NATIVE_START_CALL #3
+ 10150ms NATIVE_READY #3
+ 15000ms LEASE_REQUEST captureActive=true site=useVoice.js:157:32)
+ 15000ms LEASE captureActive=true site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+ 15150ms NATIVE_END #3 speech=false afterReady=5000
+ 15150ms NATIVE_STOP #3 speech=false
+ 15150ms LEASE_REQUEST captureActive=false site=useVoice.js:162:32)
+ 15150ms LEASE captureActive=false site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+ 15150ms NATIVE_CANCEL #3
+sent=2
+
+== real useVoice + NativeAudioMicRecorder: follow-up after TTS_END > speech at READY + 100 ms (900 ms): clip, STT, one user commit
+     0ms LEASE_REQUEST captureActive=true site=useVoice.js:157:32)
+     0ms LEASE captureActive=true site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+     0ms NATIVE_START_CALL #1
+    50ms NATIVE_READY #1
+  2550ms NATIVE_END #1 speech=true afterReady=2500
+  3350ms NATIVE_STOP #1 speech=true
+  3350ms STT_START bytes=80044
+  3950ms STT_END heard=true bytes=80044
+  3950ms USER_COMMIT
+  3950ms ASSISTANT_START
+  3950ms UI_USER_MSG
+  4000ms ASSISTANT_READY
+  4000ms TTS_START
+  5500ms TTS_END
+  5500ms LEASE_REQUEST captureActive=true site=useVoice.js:157:32)
+  5500ms LEASE captureActive=true site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+  5500ms NATIVE_CANCEL #1
+  5500ms NATIVE_START_CALL #2
+  5550ms NATIVE_READY #2
+  8050ms NATIVE_END #2 speech=true afterReady=2500
+  8050ms NATIVE_STOP #2 speech=true
+  8050ms STT_START bytes=80044
+  8650ms STT_END heard=true bytes=80044
+  8650ms USER_COMMIT
+  8650ms ASSISTANT_START
+  8650ms UI_USER_MSG
+  8700ms ASSISTANT_READY
+  8700ms TTS_START
+ 10200ms TTS_END
+ 10200ms LEASE_REQUEST captureActive=true site=useVoice.js:157:32)
+ 10200ms LEASE captureActive=true site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+ 10200ms NATIVE_CANCEL #2
+ 10200ms NATIVE_START_CALL #3
+ 10250ms NATIVE_READY #3
+ 15000ms LEASE_REQUEST captureActive=true site=useVoice.js:157:32)
+ 15000ms LEASE captureActive=true site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+ 15250ms NATIVE_END #3 speech=false afterReady=5000
+ 15250ms NATIVE_STOP #3 speech=false
+ 15250ms LEASE_REQUEST captureActive=false site=useVoice.js:162:32)
+ 15250ms LEASE captureActive=false site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+ 15250ms NATIVE_CANCEL #3
+sent=2
+
+== real useVoice + NativeAudioMicRecorder: follow-up after TTS_END > speech at READY + 500 ms (900 ms): clip, STT, one user commit
+     0ms LEASE_REQUEST captureActive=true site=useVoice.js:157:32)
+     0ms LEASE captureActive=true site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+     0ms NATIVE_START_CALL #1
+    50ms NATIVE_READY #1
+  2550ms NATIVE_END #1 speech=true afterReady=2500
+  3350ms NATIVE_STOP #1 speech=true
+  3350ms STT_START bytes=80044
+  3950ms STT_END heard=true bytes=80044
+  3950ms USER_COMMIT
+  3950ms ASSISTANT_START
+  3950ms UI_USER_MSG
+  4000ms ASSISTANT_READY
+  4000ms TTS_START
+  5500ms TTS_END
+  5500ms LEASE_REQUEST captureActive=true site=useVoice.js:157:32)
+  5500ms LEASE captureActive=true site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+  5500ms NATIVE_CANCEL #1
+  5500ms NATIVE_START_CALL #2
+  5550ms NATIVE_READY #2
+  8450ms NATIVE_END #2 speech=true afterReady=2900
+  8450ms NATIVE_STOP #2 speech=true
+  8450ms STT_START bytes=92844
+  9050ms STT_END heard=true bytes=92844
+  9050ms USER_COMMIT
+  9050ms ASSISTANT_START
+  9050ms UI_USER_MSG
+  9100ms ASSISTANT_READY
+  9100ms TTS_START
+ 10600ms TTS_END
+ 10600ms LEASE_REQUEST captureActive=true site=useVoice.js:157:32)
+ 10600ms LEASE captureActive=true site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+ 10600ms NATIVE_CANCEL #2
+ 10600ms NATIVE_START_CALL #3
+ 10650ms NATIVE_READY #3
+ 15000ms LEASE_REQUEST captureActive=true site=useVoice.js:157:32)
+ 15000ms LEASE captureActive=true site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+ 15650ms NATIVE_END #3 speech=false afterReady=5000
+ 15650ms NATIVE_STOP #3 speech=false
+ 15650ms LEASE_REQUEST captureActive=false site=useVoice.js:162:32)
+ 15650ms LEASE captureActive=false site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+ 15650ms NATIVE_CANCEL #3
+sent=2
+
+== real useVoice + NativeAudioMicRecorder: follow-up after TTS_END > speech that starts inside the 5 s window and is still going at 5 s after READY is not cut
+     0ms LEASE_REQUEST captureActive=true site=useVoice.js:157:32)
+     0ms LEASE captureActive=true site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+     0ms NATIVE_START_CALL #1
+    50ms NATIVE_READY #1
+  2550ms NATIVE_END #1 speech=true afterReady=2500
+  3350ms NATIVE_STOP #1 speech=true
+  3350ms STT_START bytes=80044
+  3950ms STT_END heard=true bytes=80044
+  3950ms USER_COMMIT
+  3950ms ASSISTANT_START
+  3950ms UI_USER_MSG
+  4000ms ASSISTANT_READY
+  4000ms TTS_START
+  5500ms TTS_END
+  5500ms LEASE_REQUEST captureActive=true site=useVoice.js:157:32)
+  5500ms LEASE captureActive=true site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+  5500ms NATIVE_CANCEL #1
+  5500ms NATIVE_START_CALL #2
+  5550ms NATIVE_READY #2
+ 12550ms NATIVE_END #2 speech=true afterReady=7000
+ 12550ms NATIVE_STOP #2 speech=true
+ 12550ms STT_START bytes=224044
+ 13150ms STT_END heard=true bytes=224044
+ 13150ms USER_COMMIT
+ 13150ms ASSISTANT_START
+ 13150ms UI_USER_MSG
+ 13200ms ASSISTANT_READY
+ 13200ms TTS_START
+ 14700ms TTS_END
+ 14700ms LEASE_REQUEST captureActive=true site=useVoice.js:157:32)
+ 14700ms LEASE captureActive=true site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+ 14700ms NATIVE_CANCEL #2
+ 14700ms NATIVE_START_CALL #3
+ 14750ms NATIVE_READY #3
+ 15000ms LEASE_REQUEST captureActive=true site=useVoice.js:157:32)
+ 15000ms LEASE captureActive=true site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+ 19750ms NATIVE_END #3 speech=false afterReady=5000
+ 19750ms NATIVE_STOP #3 speech=false
+ 19750ms LEASE_REQUEST captureActive=false site=useVoice.js:162:32)
+ 19750ms LEASE captureActive=false site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+ 19750ms NATIVE_CANCEL #3
+sent=2
+
+== real useVoice + NativeAudioMicRecorder: follow-up after TTS_END > speech that starts at READY + 4800 ms (1000 ms) is not cut at the 5 s JS timer
+     0ms LEASE_REQUEST captureActive=true site=useVoice.js:157:32)
+     0ms LEASE captureActive=true site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+     0ms NATIVE_START_CALL #1
+    50ms NATIVE_READY #1
+  2550ms NATIVE_END #1 speech=true afterReady=2500
+  3350ms NATIVE_STOP #1 speech=true
+  3350ms STT_START bytes=80044
+  3950ms STT_END heard=true bytes=80044
+  3950ms USER_COMMIT
+  3950ms ASSISTANT_START
+  3950ms UI_USER_MSG
+  4000ms ASSISTANT_READY
+  4000ms TTS_START
+  5500ms TTS_END
+  5500ms LEASE_REQUEST captureActive=true site=useVoice.js:157:32)
+  5500ms LEASE captureActive=true site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+  5500ms NATIVE_CANCEL #1
+  5500ms NATIVE_START_CALL #2
+  5550ms NATIVE_READY #2
+ 12850ms NATIVE_END #2 speech=true afterReady=7300
+ 12850ms NATIVE_STOP #2 speech=true
+ 12850ms STT_START bytes=233644
+ 13450ms STT_END heard=true bytes=233644
+ 13450ms USER_COMMIT
+ 13450ms ASSISTANT_START
+ 13450ms UI_USER_MSG
+ 13500ms ASSISTANT_READY
+ 13500ms TTS_START
+ 15000ms LEASE_REQUEST captureActive=true site=useVoice.js:157:32)
+ 15000ms LEASE captureActive=true site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+ 15000ms TTS_END
+ 15000ms LEASE_REQUEST captureActive=true site=useVoice.js:157:32)
+ 15000ms LEASE captureActive=true site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+ 15000ms NATIVE_CANCEL #2
+ 15000ms NATIVE_START_CALL #3
+ 15050ms NATIVE_READY #3
+ 20050ms NATIVE_END #3 speech=false afterReady=5000
+ 20050ms NATIVE_STOP #3 speech=false
+ 20050ms LEASE_REQUEST captureActive=false site=useVoice.js:162:32)
+ 20050ms LEASE captureActive=false site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+ 20050ms NATIVE_CANCEL #3
+sent=2
+
+== real useVoice + NativeAudioMicRecorder: follow-up after TTS_END > startup failure of the follow-up releases the lease exactly once and a fresh start works
+     0ms LEASE_REQUEST captureActive=true site=useVoice.js:157:32)
+     0ms LEASE captureActive=true site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+     0ms NATIVE_START_CALL #1
+    50ms NATIVE_READY #1
+  2550ms NATIVE_END #1 speech=true afterReady=2500
+  3350ms NATIVE_STOP #1 speech=true
+  3350ms STT_START bytes=80044
+  3950ms STT_END heard=true bytes=80044
+  3950ms USER_COMMIT
+  3950ms ASSISTANT_START
+  3950ms UI_USER_MSG
+  4000ms ASSISTANT_READY
+  4000ms TTS_START
+  5500ms TTS_END
+  5500ms LEASE_REQUEST captureActive=true site=useVoice.js:157:32)
+  5500ms LEASE captureActive=true site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+  5500ms NATIVE_CANCEL #1
+  5500ms NATIVE_START_CALL #2
+  5550ms NATIVE_START_FAIL #2
+  5550ms WARNING
+  5550ms LEASE_REQUEST captureActive=false site=useVoice.js:162:32)
+  5550ms LEASE captureActive=false site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+  6550ms LEASE_REQUEST captureActive=true site=useVoice.js:157:32)
+  6550ms LEASE captureActive=true site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+  6550ms NATIVE_START_CALL #3
+  6600ms NATIVE_READY #3
+sent=1
+
+== lease ownership: one effective release per ownership, fresh start afterwards > manual stop during a follow-up releases the lease exactly once and does not reopen the mic
+     0ms LEASE_REQUEST captureActive=true site=useVoice.js:157:32)
+     0ms LEASE captureActive=true site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+     0ms NATIVE_START_CALL #1
+    50ms NATIVE_READY #1
+  2550ms NATIVE_END #1 speech=true afterReady=2500
+  3350ms NATIVE_STOP #1 speech=true
+  3350ms STT_START bytes=80044
+  3950ms STT_END heard=true bytes=80044
+  3950ms USER_COMMIT
+  3950ms ASSISTANT_START
+  3950ms UI_USER_MSG
+  4000ms ASSISTANT_READY
+  4000ms TTS_START
+  5500ms TTS_END
+  5500ms LEASE_REQUEST captureActive=true site=useVoice.js:157:32)
+  5500ms LEASE captureActive=true site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+  5500ms NATIVE_CANCEL #1
+  5500ms NATIVE_START_CALL #2
+  5550ms NATIVE_READY #2
+  6550ms NATIVE_CANCEL #2
+  6550ms NATIVE_CANCEL #2
+  6550ms LEASE_REQUEST captureActive=false site=useVoice.js:162:32)
+  6550ms LEASE captureActive=false site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+sent=1
+
+== lease ownership: one effective release per ownership, fresh start afterwards > unmount during a follow-up releases the lease exactly once
+     0ms LEASE_REQUEST captureActive=true site=useVoice.js:157:32)
+     0ms LEASE captureActive=true site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+     0ms NATIVE_START_CALL #1
+    50ms NATIVE_READY #1
+  2550ms NATIVE_END #1 speech=true afterReady=2500
+  3350ms NATIVE_STOP #1 speech=true
+  3350ms STT_START bytes=80044
+  3950ms STT_END heard=true bytes=80044
+  3950ms USER_COMMIT
+  3950ms ASSISTANT_START
+  3950ms UI_USER_MSG
+  4000ms ASSISTANT_READY
+  4000ms TTS_START
+  5500ms TTS_END
+  5500ms LEASE_REQUEST captureActive=true site=useVoice.js:157:32)
+  5500ms LEASE captureActive=true site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+  5500ms NATIVE_CANCEL #1
+  5500ms NATIVE_START_CALL #2
+  5550ms NATIVE_READY #2
+  6550ms NATIVE_CANCEL #2
+  6550ms NATIVE_CANCEL #2
+  6550ms LEASE_REQUEST captureActive=false site=useVoice.js:162:32)
+  6550ms LEASE captureActive=false site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+sent=1
+
+== lease ownership: one effective release per ownership, fresh start afterwards > after a silent standby a fresh wake start takes a new lease and reaches READY
+     0ms LEASE_REQUEST captureActive=true site=useVoice.js:157:32)
+     0ms LEASE captureActive=true site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+     0ms NATIVE_START_CALL #1
+    50ms NATIVE_READY #1
+  2550ms NATIVE_END #1 speech=true afterReady=2500
+  3350ms NATIVE_STOP #1 speech=true
+  3350ms STT_START bytes=80044
+  3950ms STT_END heard=true bytes=80044
+  3950ms USER_COMMIT
+  3950ms ASSISTANT_START
+  3950ms UI_USER_MSG
+  4000ms ASSISTANT_READY
+  4000ms TTS_START
+  5500ms TTS_END
+  5500ms LEASE_REQUEST captureActive=true site=useVoice.js:157:32)
+  5500ms LEASE captureActive=true site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+  5500ms NATIVE_CANCEL #1
+  5500ms NATIVE_START_CALL #2
+  5550ms NATIVE_READY #2
+ 10550ms NATIVE_END #2 speech=false afterReady=5000
+ 10550ms NATIVE_STOP #2 speech=false
+ 10550ms LEASE_REQUEST captureActive=false site=useVoice.js:162:32)
+ 10550ms LEASE captureActive=false site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+ 10550ms NATIVE_CANCEL #2
+ 11550ms LEASE_REQUEST captureActive=true site=useVoice.js:157:32)
+ 11550ms LEASE captureActive=true site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+ 11550ms NATIVE_CANCEL #2
+ 11550ms NATIVE_START_CALL #3
+ 11600ms NATIVE_READY #3
+sent=1
+
+== gate A: one wake turn and ten consecutive real follow-ups > each turn has one clip, one STT, one committed user message, one follow-up READY; then standby
+     0ms LEASE_REQUEST captureActive=true site=useVoice.js:157:32)
+     0ms LEASE captureActive=true site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+     0ms NATIVE_START_CALL #1
+    50ms NATIVE_READY #1
+  2550ms NATIVE_END #1 speech=true afterReady=2500
+  3350ms NATIVE_STOP #1 speech=true
+  3350ms STT_START bytes=80044
+  3950ms STT_END heard=true bytes=80044
+  3950ms USER_COMMIT
+  3950ms ASSISTANT_START
+  3950ms UI_USER_MSG
+  4000ms ASSISTANT_READY
+  4000ms TTS_START
+  5500ms TTS_END
+  5500ms LEASE_REQUEST captureActive=true site=useVoice.js:157:32)
+  5500ms LEASE captureActive=true site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+  5500ms NATIVE_CANCEL #1
+  5500ms NATIVE_START_CALL #2
+  5550ms NATIVE_READY #2
+  7850ms NATIVE_END #2 speech=true afterReady=2300
+  7850ms NATIVE_STOP #2 speech=true
+  7850ms STT_START bytes=73644
+  8450ms STT_END heard=true bytes=73644
+  8450ms USER_COMMIT
+  8450ms ASSISTANT_START
+  8450ms UI_USER_MSG
+  8500ms ASSISTANT_READY
+  8500ms TTS_START
+ 10000ms TTS_END
+ 10000ms LEASE_REQUEST captureActive=true site=useVoice.js:157:32)
+ 10000ms LEASE captureActive=true site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+ 10000ms NATIVE_CANCEL #2
+ 10000ms NATIVE_START_CALL #3
+ 10050ms NATIVE_READY #3
+ 12350ms NATIVE_END #3 speech=true afterReady=2300
+ 12350ms NATIVE_STOP #3 speech=true
+ 12350ms STT_START bytes=73644
+ 12950ms STT_END heard=true bytes=73644
+ 12950ms USER_COMMIT
+ 12950ms ASSISTANT_START
+ 12950ms UI_USER_MSG
+ 13000ms ASSISTANT_READY
+ 13000ms TTS_START
+ 14500ms TTS_END
+ 14500ms LEASE_REQUEST captureActive=true site=useVoice.js:157:32)
+ 14500ms LEASE captureActive=true site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+ 14500ms NATIVE_CANCEL #3
+ 14500ms NATIVE_START_CALL #4
+ 14550ms NATIVE_READY #4
+ 15000ms LEASE_REQUEST captureActive=true site=useVoice.js:157:32)
+ 15000ms LEASE captureActive=true site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+ 16850ms NATIVE_END #4 speech=true afterReady=2300
+ 16850ms NATIVE_STOP #4 speech=true
+ 16850ms STT_START bytes=73644
+ 17450ms STT_END heard=true bytes=73644
+ 17450ms USER_COMMIT
+ 17450ms ASSISTANT_START
+ 17450ms UI_USER_MSG
+ 17500ms ASSISTANT_READY
+ 17500ms TTS_START
+ 19000ms TTS_END
+ 19000ms LEASE_REQUEST captureActive=true site=useVoice.js:157:32)
+ 19000ms LEASE captureActive=true site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+ 19000ms NATIVE_CANCEL #4
+ 19000ms NATIVE_START_CALL #5
+ 19050ms NATIVE_READY #5
+ 21350ms NATIVE_END #5 speech=true afterReady=2300
+ 21350ms NATIVE_STOP #5 speech=true
+ 21350ms STT_START bytes=73644
+ 21950ms STT_END heard=true bytes=73644
+ 21950ms USER_COMMIT
+ 21950ms ASSISTANT_START
+ 21950ms UI_USER_MSG
+ 22000ms ASSISTANT_READY
+ 22000ms TTS_START
+ 23500ms TTS_END
+ 23500ms LEASE_REQUEST captureActive=true site=useVoice.js:157:32)
+ 23500ms LEASE captureActive=true site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+ 23500ms NATIVE_CANCEL #5
+ 23500ms NATIVE_START_CALL #6
+ 23550ms NATIVE_READY #6
+ 25850ms NATIVE_END #6 speech=true afterReady=2300
+ 25850ms NATIVE_STOP #6 speech=true
+ 25850ms STT_START bytes=73644
+ 26450ms STT_END heard=true bytes=73644
+ 26450ms USER_COMMIT
+ 26450ms ASSISTANT_START
+ 26450ms UI_USER_MSG
+ 26500ms ASSISTANT_READY
+ 26500ms TTS_START
+ 28000ms TTS_END
+ 28000ms LEASE_REQUEST captureActive=true site=useVoice.js:157:32)
+ 28000ms LEASE captureActive=true site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+ 28000ms NATIVE_CANCEL #6
+ 28000ms NATIVE_START_CALL #7
+ 28050ms NATIVE_READY #7
+ 30000ms LEASE_REQUEST captureActive=true site=useVoice.js:157:32)
+ 30000ms LEASE captureActive=true site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+ 30350ms NATIVE_END #7 speech=true afterReady=2300
+ 30350ms NATIVE_STOP #7 speech=true
+ 30350ms STT_START bytes=73644
+ 30950ms STT_END heard=true bytes=73644
+ 30950ms USER_COMMIT
+ 30950ms ASSISTANT_START
+ 30950ms UI_USER_MSG
+ 31000ms ASSISTANT_READY
+ 31000ms TTS_START
+ 32500ms TTS_END
+ 32500ms LEASE_REQUEST captureActive=true site=useVoice.js:157:32)
+ 32500ms LEASE captureActive=true site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+ 32500ms NATIVE_CANCEL #7
+ 32500ms NATIVE_START_CALL #8
+ 32550ms NATIVE_READY #8
+ 34850ms NATIVE_END #8 speech=true afterReady=2300
+ 34850ms NATIVE_STOP #8 speech=true
+ 34850ms STT_START bytes=73644
+ 35450ms STT_END heard=true bytes=73644
+ 35450ms USER_COMMIT
+ 35450ms ASSISTANT_START
+ 35450ms UI_USER_MSG
+ 35500ms ASSISTANT_READY
+ 35500ms TTS_START
+ 37000ms TTS_END
+ 37000ms LEASE_REQUEST captureActive=true site=useVoice.js:157:32)
+ 37000ms LEASE captureActive=true site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+ 37000ms NATIVE_CANCEL #8
+ 37000ms NATIVE_START_CALL #9
+ 37050ms NATIVE_READY #9
+ 39350ms NATIVE_END #9 speech=true afterReady=2300
+ 39350ms NATIVE_STOP #9 speech=true
+ 39350ms STT_START bytes=73644
+ 39950ms STT_END heard=true bytes=73644
+ 39950ms USER_COMMIT
+ 39950ms ASSISTANT_START
+ 39950ms UI_USER_MSG
+ 40000ms ASSISTANT_READY
+ 40000ms TTS_START
+ 41500ms TTS_END
+ 41500ms LEASE_REQUEST captureActive=true site=useVoice.js:157:32)
+ 41500ms LEASE captureActive=true site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+ 41500ms NATIVE_CANCEL #9
+ 41500ms NATIVE_START_CALL #10
+ 41550ms NATIVE_READY #10
+ 43850ms NATIVE_END #10 speech=true afterReady=2300
+ 43850ms NATIVE_STOP #10 speech=true
+ 43850ms STT_START bytes=73644
+ 44450ms STT_END heard=true bytes=73644
+ 44450ms USER_COMMIT
+ 44450ms ASSISTANT_START
+ 44450ms UI_USER_MSG
+ 44500ms ASSISTANT_READY
+ 44500ms TTS_START
+ 45000ms LEASE_REQUEST captureActive=true site=useVoice.js:157:32)
+ 45000ms LEASE captureActive=true site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+ 46000ms TTS_END
+ 46000ms LEASE_REQUEST captureActive=true site=useVoice.js:157:32)
+ 46000ms LEASE captureActive=true site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+ 46000ms NATIVE_CANCEL #10
+ 46000ms NATIVE_START_CALL #11
+ 46050ms NATIVE_READY #11
+ 48350ms NATIVE_END #11 speech=true afterReady=2300
+ 48350ms NATIVE_STOP #11 speech=true
+ 48350ms STT_START bytes=73644
+ 48950ms STT_END heard=true bytes=73644
+ 48950ms USER_COMMIT
+ 48950ms ASSISTANT_START
+ 48950ms UI_USER_MSG
+ 49000ms ASSISTANT_READY
+ 49000ms TTS_START
+ 50500ms TTS_END
+ 50500ms LEASE_REQUEST captureActive=true site=useVoice.js:157:32)
+ 50500ms LEASE captureActive=true site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+ 50500ms NATIVE_CANCEL #11
+ 50500ms NATIVE_START_CALL #12
+ 50550ms NATIVE_READY #12
+ 55550ms NATIVE_END #12 speech=false afterReady=5000
+ 55550ms NATIVE_STOP #12 speech=false
+ 55550ms LEASE_REQUEST captureActive=false site=useVoice.js:162:32)
+ 55550ms LEASE captureActive=false site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+ 55550ms NATIVE_CANCEL #12
+sent=11
+
+== gate B: ten wake-based turns > each wake turn yields one clip, one STT, one commit, one lease release and a fresh READY
+     0ms LEASE_REQUEST captureActive=true site=useVoice.js:157:32)
+     0ms LEASE captureActive=true site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+     0ms NATIVE_START_CALL #1
+    50ms NATIVE_READY #1
+  2450ms NATIVE_END #1 speech=true afterReady=2400
+  3250ms NATIVE_STOP #1 speech=true
+  3250ms STT_START bytes=76844
+  3850ms STT_END heard=true bytes=76844
+  3850ms USER_COMMIT
+  3850ms ASSISTANT_START
+  3850ms UI_USER_MSG
+  3900ms ASSISTANT_READY
+  3900ms TTS_START
+  5400ms TTS_END
+  5400ms LEASE_REQUEST captureActive=true site=useVoice.js:157:32)
+  5400ms LEASE captureActive=true site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+  5400ms NATIVE_CANCEL #1
+  5400ms NATIVE_START_CALL #2
+  5450ms NATIVE_READY #2
+ 10450ms NATIVE_END #2 speech=false afterReady=5000
+ 10450ms NATIVE_STOP #2 speech=false
+ 10450ms LEASE_REQUEST captureActive=false site=useVoice.js:162:32)
+ 10450ms LEASE captureActive=false site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+ 10450ms NATIVE_CANCEL #2
+ 11450ms LEASE_REQUEST captureActive=true site=useVoice.js:157:32)
+ 11450ms LEASE captureActive=true site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+ 11450ms NATIVE_CANCEL #2
+ 11450ms NATIVE_START_CALL #3
+ 11500ms NATIVE_READY #3
+ 13900ms NATIVE_END #3 speech=true afterReady=2400
+ 14700ms NATIVE_STOP #3 speech=true
+ 14700ms STT_START bytes=76844
+ 15300ms STT_END heard=true bytes=76844
+ 15300ms USER_COMMIT
+ 15300ms ASSISTANT_START
+ 15300ms UI_USER_MSG
+ 15350ms ASSISTANT_READY
+ 15350ms TTS_START
+ 16850ms TTS_END
+ 16850ms LEASE_REQUEST captureActive=true site=useVoice.js:157:32)
+ 16850ms LEASE captureActive=true site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+ 16850ms NATIVE_CANCEL #3
+ 16850ms NATIVE_START_CALL #4
+ 16900ms NATIVE_READY #4
+ 21900ms NATIVE_END #4 speech=false afterReady=5000
+ 21900ms NATIVE_STOP #4 speech=false
+ 21900ms LEASE_REQUEST captureActive=false site=useVoice.js:162:32)
+ 21900ms LEASE captureActive=false site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+ 21900ms NATIVE_CANCEL #4
+ 22900ms LEASE_REQUEST captureActive=true site=useVoice.js:157:32)
+ 22900ms LEASE captureActive=true site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+ 22900ms NATIVE_CANCEL #4
+ 22900ms NATIVE_START_CALL #5
+ 22950ms NATIVE_READY #5
+ 25350ms NATIVE_END #5 speech=true afterReady=2400
+ 26150ms NATIVE_STOP #5 speech=true
+ 26150ms STT_START bytes=76844
+ 26750ms STT_END heard=true bytes=76844
+ 26750ms USER_COMMIT
+ 26750ms ASSISTANT_START
+ 26750ms UI_USER_MSG
+ 26800ms ASSISTANT_READY
+ 26800ms TTS_START
+ 28300ms TTS_END
+ 28300ms LEASE_REQUEST captureActive=true site=useVoice.js:157:32)
+ 28300ms LEASE captureActive=true site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+ 28300ms NATIVE_CANCEL #5
+ 28300ms NATIVE_START_CALL #6
+ 28350ms NATIVE_READY #6
+ 33350ms NATIVE_END #6 speech=false afterReady=5000
+ 33350ms NATIVE_STOP #6 speech=false
+ 33350ms LEASE_REQUEST captureActive=false site=useVoice.js:162:32)
+ 33350ms LEASE captureActive=false site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+ 33350ms NATIVE_CANCEL #6
+ 34350ms LEASE_REQUEST captureActive=true site=useVoice.js:157:32)
+ 34350ms LEASE captureActive=true site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+ 34350ms NATIVE_CANCEL #6
+ 34350ms NATIVE_START_CALL #7
+ 34400ms NATIVE_READY #7
+ 36800ms NATIVE_END #7 speech=true afterReady=2400
+ 37600ms NATIVE_STOP #7 speech=true
+ 37600ms STT_START bytes=76844
+ 38200ms STT_END heard=true bytes=76844
+ 38200ms USER_COMMIT
+ 38200ms ASSISTANT_START
+ 38200ms UI_USER_MSG
+ 38250ms ASSISTANT_READY
+ 38250ms TTS_START
+ 39750ms TTS_END
+ 39750ms LEASE_REQUEST captureActive=true site=useVoice.js:157:32)
+ 39750ms LEASE captureActive=true site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+ 39750ms NATIVE_CANCEL #7
+ 39750ms NATIVE_START_CALL #8
+ 39800ms NATIVE_READY #8
+ 44800ms NATIVE_END #8 speech=false afterReady=5000
+ 44800ms NATIVE_STOP #8 speech=false
+ 44800ms LEASE_REQUEST captureActive=false site=useVoice.js:162:32)
+ 44800ms LEASE captureActive=false site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+ 44800ms NATIVE_CANCEL #8
+ 45800ms LEASE_REQUEST captureActive=true site=useVoice.js:157:32)
+ 45800ms LEASE captureActive=true site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+ 45800ms NATIVE_CANCEL #8
+ 45800ms NATIVE_START_CALL #9
+ 45850ms NATIVE_READY #9
+ 48250ms NATIVE_END #9 speech=true afterReady=2400
+ 49050ms NATIVE_STOP #9 speech=true
+ 49050ms STT_START bytes=76844
+ 49650ms STT_END heard=true bytes=76844
+ 49650ms USER_COMMIT
+ 49650ms ASSISTANT_START
+ 49650ms UI_USER_MSG
+ 49700ms ASSISTANT_READY
+ 49700ms TTS_START
+ 51200ms TTS_END
+ 51200ms LEASE_REQUEST captureActive=true site=useVoice.js:157:32)
+ 51200ms LEASE captureActive=true site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+ 51200ms NATIVE_CANCEL #9
+ 51200ms NATIVE_START_CALL #10
+ 51250ms NATIVE_READY #10
+ 56250ms NATIVE_END #10 speech=false afterReady=5000
+ 56250ms NATIVE_STOP #10 speech=false
+ 56250ms LEASE_REQUEST captureActive=false site=useVoice.js:162:32)
+ 56250ms LEASE captureActive=false site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+ 56250ms NATIVE_CANCEL #10
+ 57250ms LEASE_REQUEST captureActive=true site=useVoice.js:157:32)
+ 57250ms LEASE captureActive=true site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+ 57250ms NATIVE_CANCEL #10
+ 57250ms NATIVE_START_CALL #11
+ 57300ms NATIVE_READY #11
+ 59700ms NATIVE_END #11 speech=true afterReady=2400
+ 60500ms NATIVE_STOP #11 speech=true
+ 60500ms STT_START bytes=76844
+ 61100ms STT_END heard=true bytes=76844
+ 61100ms USER_COMMIT
+ 61100ms ASSISTANT_START
+ 61100ms UI_USER_MSG
+ 61150ms ASSISTANT_READY
+ 61150ms TTS_START
+ 62650ms TTS_END
+ 62650ms LEASE_REQUEST captureActive=true site=useVoice.js:157:32)
+ 62650ms LEASE captureActive=true site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+ 62650ms NATIVE_CANCEL #11
+ 62650ms NATIVE_START_CALL #12
+ 62700ms NATIVE_READY #12
+ 67700ms NATIVE_END #12 speech=false afterReady=5000
+ 67700ms NATIVE_STOP #12 speech=false
+ 67700ms LEASE_REQUEST captureActive=false site=useVoice.js:162:32)
+ 67700ms LEASE captureActive=false site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+ 67700ms NATIVE_CANCEL #12
+ 68700ms LEASE_REQUEST captureActive=true site=useVoice.js:157:32)
+ 68700ms LEASE captureActive=true site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+ 68700ms NATIVE_CANCEL #12
+ 68700ms NATIVE_START_CALL #13
+ 68750ms NATIVE_READY #13
+ 71150ms NATIVE_END #13 speech=true afterReady=2400
+ 71950ms NATIVE_STOP #13 speech=true
+ 71950ms STT_START bytes=76844
+ 72550ms STT_END heard=true bytes=76844
+ 72550ms USER_COMMIT
+ 72550ms ASSISTANT_START
+ 72550ms UI_USER_MSG
+ 72600ms ASSISTANT_READY
+ 72600ms TTS_START
+ 74100ms TTS_END
+ 74100ms LEASE_REQUEST captureActive=true site=useVoice.js:157:32)
+ 74100ms LEASE captureActive=true site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+ 74100ms NATIVE_CANCEL #13
+ 74100ms NATIVE_START_CALL #14
+ 74150ms NATIVE_READY #14
+ 79150ms NATIVE_END #14 speech=false afterReady=5000
+ 79150ms NATIVE_STOP #14 speech=false
+ 79150ms LEASE_REQUEST captureActive=false site=useVoice.js:162:32)
+ 79150ms LEASE captureActive=false site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+ 79150ms NATIVE_CANCEL #14
+ 80150ms LEASE_REQUEST captureActive=true site=useVoice.js:157:32)
+ 80150ms LEASE captureActive=true site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+ 80150ms NATIVE_CANCEL #14
+ 80150ms NATIVE_START_CALL #15
+ 80200ms NATIVE_READY #15
+ 82600ms NATIVE_END #15 speech=true afterReady=2400
+ 83400ms NATIVE_STOP #15 speech=true
+ 83400ms STT_START bytes=76844
+ 84000ms STT_END heard=true bytes=76844
+ 84000ms USER_COMMIT
+ 84000ms ASSISTANT_START
+ 84000ms UI_USER_MSG
+ 84050ms ASSISTANT_READY
+ 84050ms TTS_START
+ 85550ms TTS_END
+ 85550ms LEASE_REQUEST captureActive=true site=useVoice.js:157:32)
+ 85550ms LEASE captureActive=true site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+ 85550ms NATIVE_CANCEL #15
+ 85550ms NATIVE_START_CALL #16
+ 85600ms NATIVE_READY #16
+ 90600ms NATIVE_END #16 speech=false afterReady=5000
+ 90600ms NATIVE_STOP #16 speech=false
+ 90600ms LEASE_REQUEST captureActive=false site=useVoice.js:162:32)
+ 90600ms LEASE captureActive=false site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+ 90600ms NATIVE_CANCEL #16
+ 91600ms LEASE_REQUEST captureActive=true site=useVoice.js:157:32)
+ 91600ms LEASE captureActive=true site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+ 91600ms NATIVE_CANCEL #16
+ 91600ms NATIVE_START_CALL #17
+ 91650ms NATIVE_READY #17
+ 94050ms NATIVE_END #17 speech=true afterReady=2400
+ 94850ms NATIVE_STOP #17 speech=true
+ 94850ms STT_START bytes=76844
+ 95450ms STT_END heard=true bytes=76844
+ 95450ms USER_COMMIT
+ 95450ms ASSISTANT_START
+ 95450ms UI_USER_MSG
+ 95500ms ASSISTANT_READY
+ 95500ms TTS_START
+ 97000ms TTS_END
+ 97000ms LEASE_REQUEST captureActive=true site=useVoice.js:157:32)
+ 97000ms LEASE captureActive=true site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+ 97000ms NATIVE_CANCEL #17
+ 97000ms NATIVE_START_CALL #18
+ 97050ms NATIVE_READY #18
+102050ms NATIVE_END #18 speech=false afterReady=5000
+102050ms NATIVE_STOP #18 speech=false
+102050ms LEASE_REQUEST captureActive=false site=useVoice.js:162:32)
+102050ms LEASE captureActive=false site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+102050ms NATIVE_CANCEL #18
+103050ms LEASE_REQUEST captureActive=true site=useVoice.js:157:32)
+103050ms LEASE captureActive=true site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+103050ms NATIVE_CANCEL #18
+103050ms NATIVE_START_CALL #19
+103100ms NATIVE_READY #19
+105500ms NATIVE_END #19 speech=true afterReady=2400
+106300ms NATIVE_STOP #19 speech=true
+106300ms STT_START bytes=76844
+106900ms STT_END heard=true bytes=76844
+106900ms USER_COMMIT
+106900ms ASSISTANT_START
+106900ms UI_USER_MSG
+106950ms ASSISTANT_READY
+106950ms TTS_START
+108450ms TTS_END
+108450ms LEASE_REQUEST captureActive=true site=useVoice.js:157:32)
+108450ms LEASE captureActive=true site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+108450ms NATIVE_CANCEL #19
+108450ms NATIVE_START_CALL #20
+108500ms NATIVE_READY #20
+113500ms NATIVE_END #20 speech=false afterReady=5000
+113500ms NATIVE_STOP #20 speech=false
+113500ms LEASE_REQUEST captureActive=false site=useVoice.js:162:32)
+113500ms LEASE captureActive=false site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+113500ms NATIVE_CANCEL #20
+sent=10
+
+== gate C: speech at 0/100/500 ms after TTS_END > speech starting 0 ms after TTS_END reaches one clip and one commit
+     0ms LEASE_REQUEST captureActive=true site=useVoice.js:157:32)
+     0ms LEASE captureActive=true site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+     0ms NATIVE_START_CALL #1
+    50ms NATIVE_READY #1
+  2550ms NATIVE_END #1 speech=true afterReady=2500
+  3350ms NATIVE_STOP #1 speech=true
+  3350ms STT_START bytes=80044
+  3950ms STT_END heard=true bytes=80044
+  3950ms USER_COMMIT
+  3950ms ASSISTANT_START
+  3950ms UI_USER_MSG
+  4000ms ASSISTANT_READY
+  4000ms TTS_START
+  5500ms TTS_END
+  5500ms LEASE_REQUEST captureActive=true site=useVoice.js:157:32)
+  5500ms LEASE captureActive=true site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+  5500ms NATIVE_CANCEL #1
+  5500ms NATIVE_START_CALL #2
+  5550ms SPEECH_ONSET_BEFORE_FIRST_FRAME #2
+  5550ms NATIVE_READY #2
+  7950ms NATIVE_END #2 speech=true afterReady=2350
+  7950ms NATIVE_STOP #2 speech=true
+  7950ms STT_START bytes=75244
+  8550ms STT_END heard=true bytes=75244
+  8550ms USER_COMMIT
+  8550ms ASSISTANT_START
+  8550ms UI_USER_MSG
+  8600ms ASSISTANT_READY
+  8600ms TTS_START
+ 10100ms TTS_END
+ 10100ms LEASE_REQUEST captureActive=true site=useVoice.js:157:32)
+ 10100ms LEASE captureActive=true site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+ 10100ms NATIVE_CANCEL #2
+ 10100ms NATIVE_START_CALL #3
+ 10150ms NATIVE_READY #3
+ 15000ms LEASE_REQUEST captureActive=true site=useVoice.js:157:32)
+ 15000ms LEASE captureActive=true site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+ 15150ms NATIVE_END #3 speech=false afterReady=5000
+ 15150ms NATIVE_STOP #3 speech=false
+ 15150ms LEASE_REQUEST captureActive=false site=useVoice.js:162:32)
+ 15150ms LEASE captureActive=false site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+ 15150ms NATIVE_CANCEL #3
+sent=2
+
+== gate C: speech at 0/100/500 ms after TTS_END > speech starting 100 ms after TTS_END reaches one clip and one commit
+     0ms LEASE_REQUEST captureActive=true site=useVoice.js:157:32)
+     0ms LEASE captureActive=true site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+     0ms NATIVE_START_CALL #1
+    50ms NATIVE_READY #1
+  2550ms NATIVE_END #1 speech=true afterReady=2500
+  3350ms NATIVE_STOP #1 speech=true
+  3350ms STT_START bytes=80044
+  3950ms STT_END heard=true bytes=80044
+  3950ms USER_COMMIT
+  3950ms ASSISTANT_START
+  3950ms UI_USER_MSG
+  4000ms ASSISTANT_READY
+  4000ms TTS_START
+  5500ms TTS_END
+  5500ms LEASE_REQUEST captureActive=true site=useVoice.js:157:32)
+  5500ms LEASE captureActive=true site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+  5500ms NATIVE_CANCEL #1
+  5500ms NATIVE_START_CALL #2
+  5550ms NATIVE_READY #2
+  8050ms NATIVE_END #2 speech=true afterReady=2450
+  8050ms NATIVE_STOP #2 speech=true
+  8050ms STT_START bytes=78444
+  8650ms STT_END heard=true bytes=78444
+  8650ms USER_COMMIT
+  8650ms ASSISTANT_START
+  8650ms UI_USER_MSG
+  8700ms ASSISTANT_READY
+  8700ms TTS_START
+ 10200ms TTS_END
+ 10200ms LEASE_REQUEST captureActive=true site=useVoice.js:157:32)
+ 10200ms LEASE captureActive=true site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+ 10200ms NATIVE_CANCEL #2
+ 10200ms NATIVE_START_CALL #3
+ 10250ms NATIVE_READY #3
+ 15000ms LEASE_REQUEST captureActive=true site=useVoice.js:157:32)
+ 15000ms LEASE captureActive=true site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+ 15250ms NATIVE_END #3 speech=false afterReady=5000
+ 15250ms NATIVE_STOP #3 speech=false
+ 15250ms LEASE_REQUEST captureActive=false site=useVoice.js:162:32)
+ 15250ms LEASE captureActive=false site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+ 15250ms NATIVE_CANCEL #3
+sent=2
+
+== gate C: speech at 0/100/500 ms after TTS_END > speech starting 500 ms after TTS_END reaches one clip and one commit
+     0ms LEASE_REQUEST captureActive=true site=useVoice.js:157:32)
+     0ms LEASE captureActive=true site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+     0ms NATIVE_START_CALL #1
+    50ms NATIVE_READY #1
+  2550ms NATIVE_END #1 speech=true afterReady=2500
+  3350ms NATIVE_STOP #1 speech=true
+  3350ms STT_START bytes=80044
+  3950ms STT_END heard=true bytes=80044
+  3950ms USER_COMMIT
+  3950ms ASSISTANT_START
+  3950ms UI_USER_MSG
+  4000ms ASSISTANT_READY
+  4000ms TTS_START
+  5500ms TTS_END
+  5500ms LEASE_REQUEST captureActive=true site=useVoice.js:157:32)
+  5500ms LEASE captureActive=true site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+  5500ms NATIVE_CANCEL #1
+  5500ms NATIVE_START_CALL #2
+  5550ms NATIVE_READY #2
+  8450ms NATIVE_END #2 speech=true afterReady=2850
+  8450ms NATIVE_STOP #2 speech=true
+  8450ms STT_START bytes=91244
+  9050ms STT_END heard=true bytes=91244
+  9050ms USER_COMMIT
+  9050ms ASSISTANT_START
+  9050ms UI_USER_MSG
+  9100ms ASSISTANT_READY
+  9100ms TTS_START
+ 10600ms TTS_END
+ 10600ms LEASE_REQUEST captureActive=true site=useVoice.js:157:32)
+ 10600ms LEASE captureActive=true site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+ 10600ms NATIVE_CANCEL #2
+ 10600ms NATIVE_START_CALL #3
+ 10650ms NATIVE_READY #3
+ 15000ms LEASE_REQUEST captureActive=true site=useVoice.js:157:32)
+ 15000ms LEASE captureActive=true site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+ 15650ms NATIVE_END #3 speech=false afterReady=5000
+ 15650ms NATIVE_STOP #3 speech=false
+ 15650ms LEASE_REQUEST captureActive=false site=useVoice.js:162:32)
+ 15650ms LEASE captureActive=false site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+ 15650ms NATIVE_CANCEL #3
+sent=2
+
+== gate D/E/F: failures, delayed native events and recovery > assistant failure on a follow-up ends the turn once, releases the lease once, and a fresh wake works
+     0ms LEASE_REQUEST captureActive=true site=useVoice.js:157:32)
+     0ms LEASE captureActive=true site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+     0ms NATIVE_START_CALL #1
+    50ms NATIVE_READY #1
+  2550ms NATIVE_END #1 speech=true afterReady=2500
+  3350ms NATIVE_STOP #1 speech=true
+  3350ms STT_START bytes=80044
+  3950ms STT_END heard=true bytes=80044
+  3950ms USER_COMMIT
+  3950ms ASSISTANT_START
+  3950ms UI_USER_MSG
+  4000ms ASSISTANT_READY
+  4000ms TTS_START
+  5500ms TTS_END
+  5500ms LEASE_REQUEST captureActive=true site=useVoice.js:157:32)
+  5500ms LEASE captureActive=true site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+  5500ms NATIVE_CANCEL #1
+  5500ms NATIVE_START_CALL #2
+  5550ms NATIVE_READY #2
+  7950ms NATIVE_END #2 speech=true afterReady=2400
+  7950ms NATIVE_STOP #2 speech=true
+  7950ms STT_START bytes=76844
+  8550ms STT_END heard=true bytes=76844
+  8550ms USER_COMMIT
+  8550ms ASSISTANT_START
+  8550ms ASSISTANT_FAIL
+  8550ms UI_USER_MSG
+  8550ms TTS_START
+ 10050ms TTS_END
+ 10050ms LEASE_REQUEST captureActive=true site=useVoice.js:157:32)
+ 10050ms LEASE captureActive=true site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+ 10050ms NATIVE_CANCEL #2
+ 10050ms NATIVE_START_CALL #3
+ 10100ms NATIVE_READY #3
+ 15000ms LEASE_REQUEST captureActive=true site=useVoice.js:157:32)
+ 15000ms LEASE captureActive=true site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+ 15100ms NATIVE_END #3 speech=false afterReady=5000
+ 15100ms NATIVE_STOP #3 speech=false
+ 15100ms LEASE_REQUEST captureActive=false site=useVoice.js:162:32)
+ 15100ms LEASE captureActive=false site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+ 15100ms NATIVE_CANCEL #3
+ 16100ms LEASE_REQUEST captureActive=true site=useVoice.js:157:32)
+ 16100ms LEASE captureActive=true site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+ 16100ms NATIVE_CANCEL #3
+ 16100ms NATIVE_START_CALL #4
+ 16150ms NATIVE_READY #4
+sent=2
+
+== gate D/E/F: failures, delayed native events and recovery > delayed native stop does not duplicate the commit or the lease release
+     0ms LEASE_REQUEST captureActive=true site=useVoice.js:157:32)
+     0ms LEASE captureActive=true site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+     0ms NATIVE_START_CALL #1
+    50ms NATIVE_READY #1
+  2550ms NATIVE_END #1 speech=true afterReady=2500
+  3350ms NATIVE_STOP #1 speech=true
+  3350ms STT_START bytes=80044
+  3950ms STT_END heard=true bytes=80044
+  3950ms USER_COMMIT
+  3950ms ASSISTANT_START
+  3950ms UI_USER_MSG
+  4000ms ASSISTANT_READY
+  4000ms TTS_START
+  5500ms TTS_END
+  5500ms LEASE_REQUEST captureActive=true site=useVoice.js:157:32)
+  5500ms LEASE captureActive=true site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+  5500ms NATIVE_CANCEL #1
+  5500ms NATIVE_START_CALL #2
+  5550ms NATIVE_READY #2
+  7950ms NATIVE_END #2 speech=true afterReady=2400
+  7950ms NATIVE_STOP_DELAYED #2
+  8650ms NATIVE_STOP #2 speech=true
+  8650ms STT_START bytes=76844
+  9250ms STT_END heard=true bytes=76844
+  9250ms USER_COMMIT
+  9250ms ASSISTANT_START
+  9250ms UI_USER_MSG
+  9300ms ASSISTANT_READY
+  9300ms TTS_START
+ 10800ms TTS_END
+ 10800ms LEASE_REQUEST captureActive=true site=useVoice.js:157:32)
+ 10800ms LEASE captureActive=true site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+ 10800ms NATIVE_CANCEL #2
+ 10800ms NATIVE_START_CALL #3
+ 10850ms NATIVE_READY #3
+ 15000ms LEASE_REQUEST captureActive=true site=useVoice.js:157:32)
+ 15000ms LEASE captureActive=true site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+ 15850ms NATIVE_END #3 speech=false afterReady=5000
+ 15850ms NATIVE_STOP #3 speech=false
+ 15850ms LEASE_REQUEST captureActive=false site=useVoice.js:162:32)
+ 15850ms LEASE captureActive=false site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+ 15850ms NATIVE_CANCEL #3
+sent=2
+
+== gate E2: TTS playback failure is separate from assistant failure > TTS playback failure on a follow-up releases the lease once and a fresh wake reaches READY
+     0ms LEASE_REQUEST captureActive=true site=useVoice.js:157:32)
+     0ms LEASE captureActive=true site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+     0ms NATIVE_START_CALL #1
+    50ms NATIVE_READY #1
+  2550ms NATIVE_END #1 speech=true afterReady=2500
+  3350ms NATIVE_STOP #1 speech=true
+  3350ms STT_START bytes=80044
+  3950ms STT_END heard=true bytes=80044
+  3950ms USER_COMMIT
+  3950ms ASSISTANT_START
+  3950ms UI_USER_MSG
+  4000ms ASSISTANT_READY
+  4000ms TTS_START
+  5500ms TTS_END
+  5500ms LEASE_REQUEST captureActive=true site=useVoice.js:157:32)
+  5500ms LEASE captureActive=true site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+  5500ms NATIVE_CANCEL #1
+  5500ms NATIVE_START_CALL #2
+  5550ms NATIVE_READY #2
+  7950ms NATIVE_END #2 speech=true afterReady=2400
+  7950ms NATIVE_STOP #2 speech=true
+  7950ms STT_START bytes=76844
+  8550ms STT_END heard=true bytes=76844
+  8550ms USER_COMMIT
+  8550ms ASSISTANT_START
+  8550ms UI_USER_MSG
+  8600ms ASSISTANT_READY
+  8600ms TTS_START
+  8600ms TTS_FAIL
+  8600ms WARNING
+  8600ms LEASE_REQUEST captureActive=true site=useVoice.js:157:32)
+  8600ms LEASE captureActive=true site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+  8600ms NATIVE_CANCEL #2
+  8600ms NATIVE_START_CALL #3
+  8650ms NATIVE_READY #3
+ 13650ms NATIVE_END #3 speech=false afterReady=5000
+ 13650ms NATIVE_STOP #3 speech=false
+ 13650ms LEASE_REQUEST captureActive=false site=useVoice.js:162:32)
+ 13650ms LEASE captureActive=false site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+ 13650ms NATIVE_CANCEL #3
+ 14650ms LEASE_REQUEST captureActive=true site=useVoice.js:157:32)
+ 14650ms LEASE captureActive=true site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+ 14650ms NATIVE_CANCEL #3
+ 14650ms NATIVE_START_CALL #4
+ 14700ms NATIVE_READY #4
+sent=2
+
+== real chat chain: user message and history per turn > wake + 10 follow-ups: one user message per heard turn, created only after its STT_END, one history entry each
+     0ms LEASE_REQUEST captureActive=true site=useVoice.js:157:32)
+     0ms LEASE captureActive=true site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+     0ms NATIVE_START_CALL #1
+    50ms NATIVE_READY #1
+  2550ms NATIVE_END #1 speech=true afterReady=2500
+  3350ms NATIVE_STOP #1 speech=true
+  3350ms STT_START bytes=80044
+  3950ms STT_END heard=true bytes=80044
+  3950ms USER_COMMIT
+  3950ms ASSISTANT_START
+  3950ms UI_USER_MSG
+  4000ms ASSISTANT_READY
+  4000ms TTS_START
+  5500ms TTS_END
+  5500ms LEASE_REQUEST captureActive=true site=useVoice.js:157:32)
+  5500ms LEASE captureActive=true site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+  5500ms NATIVE_CANCEL #1
+  5500ms NATIVE_START_CALL #2
+  5550ms NATIVE_READY #2
+  7850ms NATIVE_END #2 speech=true afterReady=2300
+  7850ms NATIVE_STOP #2 speech=true
+  7850ms STT_START bytes=73644
+  8450ms STT_END heard=true bytes=73644
+  8450ms USER_COMMIT
+  8450ms ASSISTANT_START
+  8450ms UI_USER_MSG
+  8500ms ASSISTANT_READY
+  8500ms TTS_START
+ 10000ms TTS_END
+ 10000ms LEASE_REQUEST captureActive=true site=useVoice.js:157:32)
+ 10000ms LEASE captureActive=true site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+ 10000ms NATIVE_CANCEL #2
+ 10000ms NATIVE_START_CALL #3
+ 10050ms NATIVE_READY #3
+ 12350ms NATIVE_END #3 speech=true afterReady=2300
+ 12350ms NATIVE_STOP #3 speech=true
+ 12350ms STT_START bytes=73644
+ 12950ms STT_END heard=true bytes=73644
+ 12950ms USER_COMMIT
+ 12950ms ASSISTANT_START
+ 12950ms UI_USER_MSG
+ 13000ms ASSISTANT_READY
+ 13000ms TTS_START
+ 14500ms TTS_END
+ 14500ms LEASE_REQUEST captureActive=true site=useVoice.js:157:32)
+ 14500ms LEASE captureActive=true site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+ 14500ms NATIVE_CANCEL #3
+ 14500ms NATIVE_START_CALL #4
+ 14550ms NATIVE_READY #4
+ 15000ms LEASE_REQUEST captureActive=true site=useVoice.js:157:32)
+ 15000ms LEASE captureActive=true site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+ 16850ms NATIVE_END #4 speech=true afterReady=2300
+ 16850ms NATIVE_STOP #4 speech=true
+ 16850ms STT_START bytes=73644
+ 17450ms STT_END heard=true bytes=73644
+ 17450ms USER_COMMIT
+ 17450ms ASSISTANT_START
+ 17450ms UI_USER_MSG
+ 17500ms ASSISTANT_READY
+ 17500ms TTS_START
+ 19000ms TTS_END
+ 19000ms LEASE_REQUEST captureActive=true site=useVoice.js:157:32)
+ 19000ms LEASE captureActive=true site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+ 19000ms NATIVE_CANCEL #4
+ 19000ms NATIVE_START_CALL #5
+ 19050ms NATIVE_READY #5
+ 21350ms NATIVE_END #5 speech=true afterReady=2300
+ 21350ms NATIVE_STOP #5 speech=true
+ 21350ms STT_START bytes=73644
+ 21950ms STT_END heard=true bytes=73644
+ 21950ms USER_COMMIT
+ 21950ms ASSISTANT_START
+ 21950ms UI_USER_MSG
+ 22000ms ASSISTANT_READY
+ 22000ms TTS_START
+ 23500ms TTS_END
+ 23500ms LEASE_REQUEST captureActive=true site=useVoice.js:157:32)
+ 23500ms LEASE captureActive=true site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+ 23500ms NATIVE_CANCEL #5
+ 23500ms NATIVE_START_CALL #6
+ 23550ms NATIVE_READY #6
+ 25850ms NATIVE_END #6 speech=true afterReady=2300
+ 25850ms NATIVE_STOP #6 speech=true
+ 25850ms STT_START bytes=73644
+ 26450ms STT_END heard=true bytes=73644
+ 26450ms USER_COMMIT
+ 26450ms ASSISTANT_START
+ 26450ms UI_USER_MSG
+ 26500ms ASSISTANT_READY
+ 26500ms TTS_START
+ 28000ms TTS_END
+ 28000ms LEASE_REQUEST captureActive=true site=useVoice.js:157:32)
+ 28000ms LEASE captureActive=true site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+ 28000ms NATIVE_CANCEL #6
+ 28000ms NATIVE_START_CALL #7
+ 28050ms NATIVE_READY #7
+ 30000ms LEASE_REQUEST captureActive=true site=useVoice.js:157:32)
+ 30000ms LEASE captureActive=true site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+ 30350ms NATIVE_END #7 speech=true afterReady=2300
+ 30350ms NATIVE_STOP #7 speech=true
+ 30350ms STT_START bytes=73644
+ 30950ms STT_END heard=true bytes=73644
+ 30950ms USER_COMMIT
+ 30950ms ASSISTANT_START
+ 30950ms UI_USER_MSG
+ 31000ms ASSISTANT_READY
+ 31000ms TTS_START
+ 32500ms TTS_END
+ 32500ms LEASE_REQUEST captureActive=true site=useVoice.js:157:32)
+ 32500ms LEASE captureActive=true site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+ 32500ms NATIVE_CANCEL #7
+ 32500ms NATIVE_START_CALL #8
+ 32550ms NATIVE_READY #8
+ 34850ms NATIVE_END #8 speech=true afterReady=2300
+ 34850ms NATIVE_STOP #8 speech=true
+ 34850ms STT_START bytes=73644
+ 35450ms STT_END heard=true bytes=73644
+ 35450ms USER_COMMIT
+ 35450ms ASSISTANT_START
+ 35450ms UI_USER_MSG
+ 35500ms ASSISTANT_READY
+ 35500ms TTS_START
+ 37000ms TTS_END
+ 37000ms LEASE_REQUEST captureActive=true site=useVoice.js:157:32)
+ 37000ms LEASE captureActive=true site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+ 37000ms NATIVE_CANCEL #8
+ 37000ms NATIVE_START_CALL #9
+ 37050ms NATIVE_READY #9
+ 39350ms NATIVE_END #9 speech=true afterReady=2300
+ 39350ms NATIVE_STOP #9 speech=true
+ 39350ms STT_START bytes=73644
+ 39950ms STT_END heard=true bytes=73644
+ 39950ms USER_COMMIT
+ 39950ms ASSISTANT_START
+ 39950ms UI_USER_MSG
+ 40000ms ASSISTANT_READY
+ 40000ms TTS_START
+ 41500ms TTS_END
+ 41500ms LEASE_REQUEST captureActive=true site=useVoice.js:157:32)
+ 41500ms LEASE captureActive=true site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+ 41500ms NATIVE_CANCEL #9
+ 41500ms NATIVE_START_CALL #10
+ 41550ms NATIVE_READY #10
+ 43850ms NATIVE_END #10 speech=true afterReady=2300
+ 43850ms NATIVE_STOP #10 speech=true
+ 43850ms STT_START bytes=73644
+ 44450ms STT_END heard=true bytes=73644
+ 44450ms USER_COMMIT
+ 44450ms ASSISTANT_START
+ 44450ms UI_USER_MSG
+ 44500ms ASSISTANT_READY
+ 44500ms TTS_START
+ 45000ms LEASE_REQUEST captureActive=true site=useVoice.js:157:32)
+ 45000ms LEASE captureActive=true site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+ 46000ms TTS_END
+ 46000ms LEASE_REQUEST captureActive=true site=useVoice.js:157:32)
+ 46000ms LEASE captureActive=true site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+ 46000ms NATIVE_CANCEL #10
+ 46000ms NATIVE_START_CALL #11
+ 46050ms NATIVE_READY #11
+ 48350ms NATIVE_END #11 speech=true afterReady=2300
+ 48350ms NATIVE_STOP #11 speech=true
+ 48350ms STT_START bytes=73644
+ 48950ms STT_END heard=true bytes=73644
+ 48950ms USER_COMMIT
+ 48950ms ASSISTANT_START
+ 48950ms UI_USER_MSG
+ 49000ms ASSISTANT_READY
+ 49000ms TTS_START
+ 50500ms TTS_END
+ 50500ms LEASE_REQUEST captureActive=true site=useVoice.js:157:32)
+ 50500ms LEASE captureActive=true site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+ 50500ms NATIVE_CANCEL #11
+ 50500ms NATIVE_START_CALL #12
+ 50550ms NATIVE_READY #12
+ 55550ms NATIVE_END #12 speech=false afterReady=5000
+ 55550ms NATIVE_STOP #12 speech=false
+ 55550ms LEASE_REQUEST captureActive=false site=useVoice.js:162:32)
+ 55550ms LEASE captureActive=false site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+ 55550ms NATIVE_CANCEL #12
+sent=11
+
+== real chat chain: user message and history per turn > assistant failure and TTS playback failure add no duplicate or ghost user message
+     0ms LEASE_REQUEST captureActive=true site=useVoice.js:157:32)
+     0ms LEASE captureActive=true site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+     0ms NATIVE_START_CALL #1
+    50ms NATIVE_READY #1
+  2550ms NATIVE_END #1 speech=true afterReady=2500
+  3350ms NATIVE_STOP #1 speech=true
+  3350ms STT_START bytes=80044
+  3950ms STT_END heard=true bytes=80044
+  3950ms USER_COMMIT
+  3950ms ASSISTANT_START
+  3950ms UI_USER_MSG
+  4000ms ASSISTANT_READY
+  4000ms TTS_START
+  5500ms TTS_END
+  5500ms LEASE_REQUEST captureActive=true site=useVoice.js:157:32)
+  5500ms LEASE captureActive=true site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+  5500ms NATIVE_CANCEL #1
+  5500ms NATIVE_START_CALL #2
+  5550ms NATIVE_READY #2
+  7950ms NATIVE_END #2 speech=true afterReady=2400
+  7950ms NATIVE_STOP #2 speech=true
+  7950ms STT_START bytes=76844
+  8550ms STT_END heard=true bytes=76844
+  8550ms USER_COMMIT
+  8550ms ASSISTANT_START
+  8550ms ASSISTANT_FAIL
+  8550ms UI_USER_MSG
+  8550ms TTS_START
+ 10050ms TTS_END
+ 10050ms LEASE_REQUEST captureActive=true site=useVoice.js:157:32)
+ 10050ms LEASE captureActive=true site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+ 10050ms NATIVE_CANCEL #2
+ 10050ms NATIVE_START_CALL #3
+ 10100ms NATIVE_READY #3
+ 15000ms LEASE_REQUEST captureActive=true site=useVoice.js:157:32)
+ 15000ms LEASE captureActive=true site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+ 15100ms NATIVE_END #3 speech=false afterReady=5000
+ 15100ms NATIVE_STOP #3 speech=false
+ 15100ms LEASE_REQUEST captureActive=false site=useVoice.js:162:32)
+ 15100ms LEASE captureActive=false site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+ 15100ms NATIVE_CANCEL #3
+ 16100ms LEASE_REQUEST captureActive=true site=useVoice.js:157:32)
+ 16100ms LEASE captureActive=true site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+ 16100ms NATIVE_CANCEL #3
+ 16100ms NATIVE_START_CALL #4
+ 16150ms NATIVE_READY #4
+ 18550ms NATIVE_END #4 speech=true afterReady=2400
+ 19350ms NATIVE_STOP #4 speech=true
+ 19350ms STT_START bytes=76844
+ 19950ms STT_END heard=true bytes=76844
+ 19950ms USER_COMMIT
+ 19950ms ASSISTANT_START
+ 19950ms UI_USER_MSG
+ 20000ms ASSISTANT_READY
+ 20000ms TTS_START
+ 20000ms TTS_FAIL
+ 20000ms WARNING
+ 20000ms LEASE_REQUEST captureActive=true site=useVoice.js:157:32)
+ 20000ms LEASE captureActive=true site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+ 20000ms NATIVE_CANCEL #4
+ 20000ms NATIVE_START_CALL #5
+ 20050ms NATIVE_READY #5
+ 25050ms NATIVE_END #5 speech=false afterReady=5000
+ 25050ms NATIVE_STOP #5 speech=false
+ 25050ms LEASE_REQUEST captureActive=false site=useVoice.js:162:32)
+ 25050ms LEASE captureActive=false site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+ 25050ms NATIVE_CANCEL #5
+sent=3
+
+== real chat chain: user message and history per turn > 10 independent wake turns: each adds exactly one user message and one history entry
+     0ms LEASE_REQUEST captureActive=true site=useVoice.js:157:32)
+     0ms LEASE captureActive=true site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+     0ms NATIVE_START_CALL #1
+    50ms NATIVE_READY #1
+  2450ms NATIVE_END #1 speech=true afterReady=2400
+  3250ms NATIVE_STOP #1 speech=true
+  3250ms STT_START bytes=76844
+  3850ms STT_END heard=true bytes=76844
+  3850ms USER_COMMIT
+  3850ms ASSISTANT_START
+  3850ms UI_USER_MSG
+  3900ms ASSISTANT_READY
+  3900ms TTS_START
+  5400ms TTS_END
+  5400ms LEASE_REQUEST captureActive=true site=useVoice.js:157:32)
+  5400ms LEASE captureActive=true site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+  5400ms NATIVE_CANCEL #1
+  5400ms NATIVE_START_CALL #2
+  5450ms NATIVE_READY #2
+ 10450ms NATIVE_END #2 speech=false afterReady=5000
+ 10450ms NATIVE_STOP #2 speech=false
+ 10450ms LEASE_REQUEST captureActive=false site=useVoice.js:162:32)
+ 10450ms LEASE captureActive=false site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+ 10450ms NATIVE_CANCEL #2
+ 11450ms LEASE_REQUEST captureActive=true site=useVoice.js:157:32)
+ 11450ms LEASE captureActive=true site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+ 11450ms NATIVE_CANCEL #2
+ 11450ms NATIVE_START_CALL #3
+ 11500ms NATIVE_READY #3
+ 13900ms NATIVE_END #3 speech=true afterReady=2400
+ 14700ms NATIVE_STOP #3 speech=true
+ 14700ms STT_START bytes=76844
+ 15300ms STT_END heard=true bytes=76844
+ 15300ms USER_COMMIT
+ 15300ms ASSISTANT_START
+ 15300ms UI_USER_MSG
+ 15350ms ASSISTANT_READY
+ 15350ms TTS_START
+ 16850ms TTS_END
+ 16850ms LEASE_REQUEST captureActive=true site=useVoice.js:157:32)
+ 16850ms LEASE captureActive=true site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+ 16850ms NATIVE_CANCEL #3
+ 16850ms NATIVE_START_CALL #4
+ 16900ms NATIVE_READY #4
+ 21900ms NATIVE_END #4 speech=false afterReady=5000
+ 21900ms NATIVE_STOP #4 speech=false
+ 21900ms LEASE_REQUEST captureActive=false site=useVoice.js:162:32)
+ 21900ms LEASE captureActive=false site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+ 21900ms NATIVE_CANCEL #4
+ 22900ms LEASE_REQUEST captureActive=true site=useVoice.js:157:32)
+ 22900ms LEASE captureActive=true site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+ 22900ms NATIVE_CANCEL #4
+ 22900ms NATIVE_START_CALL #5
+ 22950ms NATIVE_READY #5
+ 25350ms NATIVE_END #5 speech=true afterReady=2400
+ 26150ms NATIVE_STOP #5 speech=true
+ 26150ms STT_START bytes=76844
+ 26750ms STT_END heard=true bytes=76844
+ 26750ms USER_COMMIT
+ 26750ms ASSISTANT_START
+ 26750ms UI_USER_MSG
+ 26800ms ASSISTANT_READY
+ 26800ms TTS_START
+ 28300ms TTS_END
+ 28300ms LEASE_REQUEST captureActive=true site=useVoice.js:157:32)
+ 28300ms LEASE captureActive=true site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+ 28300ms NATIVE_CANCEL #5
+ 28300ms NATIVE_START_CALL #6
+ 28350ms NATIVE_READY #6
+ 33350ms NATIVE_END #6 speech=false afterReady=5000
+ 33350ms NATIVE_STOP #6 speech=false
+ 33350ms LEASE_REQUEST captureActive=false site=useVoice.js:162:32)
+ 33350ms LEASE captureActive=false site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+ 33350ms NATIVE_CANCEL #6
+ 34350ms LEASE_REQUEST captureActive=true site=useVoice.js:157:32)
+ 34350ms LEASE captureActive=true site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+ 34350ms NATIVE_CANCEL #6
+ 34350ms NATIVE_START_CALL #7
+ 34400ms NATIVE_READY #7
+ 36800ms NATIVE_END #7 speech=true afterReady=2400
+ 37600ms NATIVE_STOP #7 speech=true
+ 37600ms STT_START bytes=76844
+ 38200ms STT_END heard=true bytes=76844
+ 38200ms USER_COMMIT
+ 38200ms ASSISTANT_START
+ 38200ms UI_USER_MSG
+ 38250ms ASSISTANT_READY
+ 38250ms TTS_START
+ 39750ms TTS_END
+ 39750ms LEASE_REQUEST captureActive=true site=useVoice.js:157:32)
+ 39750ms LEASE captureActive=true site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+ 39750ms NATIVE_CANCEL #7
+ 39750ms NATIVE_START_CALL #8
+ 39800ms NATIVE_READY #8
+ 44800ms NATIVE_END #8 speech=false afterReady=5000
+ 44800ms NATIVE_STOP #8 speech=false
+ 44800ms LEASE_REQUEST captureActive=false site=useVoice.js:162:32)
+ 44800ms LEASE captureActive=false site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+ 44800ms NATIVE_CANCEL #8
+ 45800ms LEASE_REQUEST captureActive=true site=useVoice.js:157:32)
+ 45800ms LEASE captureActive=true site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+ 45800ms NATIVE_CANCEL #8
+ 45800ms NATIVE_START_CALL #9
+ 45850ms NATIVE_READY #9
+ 48250ms NATIVE_END #9 speech=true afterReady=2400
+ 49050ms NATIVE_STOP #9 speech=true
+ 49050ms STT_START bytes=76844
+ 49650ms STT_END heard=true bytes=76844
+ 49650ms USER_COMMIT
+ 49650ms ASSISTANT_START
+ 49650ms UI_USER_MSG
+ 49700ms ASSISTANT_READY
+ 49700ms TTS_START
+ 51200ms TTS_END
+ 51200ms LEASE_REQUEST captureActive=true site=useVoice.js:157:32)
+ 51200ms LEASE captureActive=true site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+ 51200ms NATIVE_CANCEL #9
+ 51200ms NATIVE_START_CALL #10
+ 51250ms NATIVE_READY #10
+ 56250ms NATIVE_END #10 speech=false afterReady=5000
+ 56250ms NATIVE_STOP #10 speech=false
+ 56250ms LEASE_REQUEST captureActive=false site=useVoice.js:162:32)
+ 56250ms LEASE captureActive=false site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+ 56250ms NATIVE_CANCEL #10
+ 57250ms LEASE_REQUEST captureActive=true site=useVoice.js:157:32)
+ 57250ms LEASE captureActive=true site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+ 57250ms NATIVE_CANCEL #10
+ 57250ms NATIVE_START_CALL #11
+ 57300ms NATIVE_READY #11
+ 59700ms NATIVE_END #11 speech=true afterReady=2400
+ 60500ms NATIVE_STOP #11 speech=true
+ 60500ms STT_START bytes=76844
+ 61100ms STT_END heard=true bytes=76844
+ 61100ms USER_COMMIT
+ 61100ms ASSISTANT_START
+ 61100ms UI_USER_MSG
+ 61150ms ASSISTANT_READY
+ 61150ms TTS_START
+ 62650ms TTS_END
+ 62650ms LEASE_REQUEST captureActive=true site=useVoice.js:157:32)
+ 62650ms LEASE captureActive=true site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+ 62650ms NATIVE_CANCEL #11
+ 62650ms NATIVE_START_CALL #12
+ 62700ms NATIVE_READY #12
+ 67700ms NATIVE_END #12 speech=false afterReady=5000
+ 67700ms NATIVE_STOP #12 speech=false
+ 67700ms LEASE_REQUEST captureActive=false site=useVoice.js:162:32)
+ 67700ms LEASE captureActive=false site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+ 67700ms NATIVE_CANCEL #12
+ 68700ms LEASE_REQUEST captureActive=true site=useVoice.js:157:32)
+ 68700ms LEASE captureActive=true site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+ 68700ms NATIVE_CANCEL #12
+ 68700ms NATIVE_START_CALL #13
+ 68750ms NATIVE_READY #13
+ 71150ms NATIVE_END #13 speech=true afterReady=2400
+ 71950ms NATIVE_STOP #13 speech=true
+ 71950ms STT_START bytes=76844
+ 72550ms STT_END heard=true bytes=76844
+ 72550ms USER_COMMIT
+ 72550ms ASSISTANT_START
+ 72550ms UI_USER_MSG
+ 72600ms ASSISTANT_READY
+ 72600ms TTS_START
+ 74100ms TTS_END
+ 74100ms LEASE_REQUEST captureActive=true site=useVoice.js:157:32)
+ 74100ms LEASE captureActive=true site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+ 74100ms NATIVE_CANCEL #13
+ 74100ms NATIVE_START_CALL #14
+ 74150ms NATIVE_READY #14
+ 79150ms NATIVE_END #14 speech=false afterReady=5000
+ 79150ms NATIVE_STOP #14 speech=false
+ 79150ms LEASE_REQUEST captureActive=false site=useVoice.js:162:32)
+ 79150ms LEASE captureActive=false site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+ 79150ms NATIVE_CANCEL #14
+ 80150ms LEASE_REQUEST captureActive=true site=useVoice.js:157:32)
+ 80150ms LEASE captureActive=true site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+ 80150ms NATIVE_CANCEL #14
+ 80150ms NATIVE_START_CALL #15
+ 80200ms NATIVE_READY #15
+ 82600ms NATIVE_END #15 speech=true afterReady=2400
+ 83400ms NATIVE_STOP #15 speech=true
+ 83400ms STT_START bytes=76844
+ 84000ms STT_END heard=true bytes=76844
+ 84000ms USER_COMMIT
+ 84000ms ASSISTANT_START
+ 84000ms UI_USER_MSG
+ 84050ms ASSISTANT_READY
+ 84050ms TTS_START
+ 85550ms TTS_END
+ 85550ms LEASE_REQUEST captureActive=true site=useVoice.js:157:32)
+ 85550ms LEASE captureActive=true site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+ 85550ms NATIVE_CANCEL #15
+ 85550ms NATIVE_START_CALL #16
+ 85600ms NATIVE_READY #16
+ 90600ms NATIVE_END #16 speech=false afterReady=5000
+ 90600ms NATIVE_STOP #16 speech=false
+ 90600ms LEASE_REQUEST captureActive=false site=useVoice.js:162:32)
+ 90600ms LEASE captureActive=false site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+ 90600ms NATIVE_CANCEL #16
+ 91600ms LEASE_REQUEST captureActive=true site=useVoice.js:157:32)
+ 91600ms LEASE captureActive=true site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+ 91600ms NATIVE_CANCEL #16
+ 91600ms NATIVE_START_CALL #17
+ 91650ms NATIVE_READY #17
+ 94050ms NATIVE_END #17 speech=true afterReady=2400
+ 94850ms NATIVE_STOP #17 speech=true
+ 94850ms STT_START bytes=76844
+ 95450ms STT_END heard=true bytes=76844
+ 95450ms USER_COMMIT
+ 95450ms ASSISTANT_START
+ 95450ms UI_USER_MSG
+ 95500ms ASSISTANT_READY
+ 95500ms TTS_START
+ 97000ms TTS_END
+ 97000ms LEASE_REQUEST captureActive=true site=useVoice.js:157:32)
+ 97000ms LEASE captureActive=true site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+ 97000ms NATIVE_CANCEL #17
+ 97000ms NATIVE_START_CALL #18
+ 97050ms NATIVE_READY #18
+102050ms NATIVE_END #18 speech=false afterReady=5000
+102050ms NATIVE_STOP #18 speech=false
+102050ms LEASE_REQUEST captureActive=false site=useVoice.js:162:32)
+102050ms LEASE captureActive=false site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+102050ms NATIVE_CANCEL #18
+103050ms LEASE_REQUEST captureActive=true site=useVoice.js:157:32)
+103050ms LEASE captureActive=true site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+103050ms NATIVE_CANCEL #18
+103050ms NATIVE_START_CALL #19
+103100ms NATIVE_READY #19
+105500ms NATIVE_END #19 speech=true afterReady=2400
+106300ms NATIVE_STOP #19 speech=true
+106300ms STT_START bytes=76844
+106900ms STT_END heard=true bytes=76844
+106900ms USER_COMMIT
+106900ms ASSISTANT_START
+106900ms UI_USER_MSG
+106950ms ASSISTANT_READY
+106950ms TTS_START
+108450ms TTS_END
+108450ms LEASE_REQUEST captureActive=true site=useVoice.js:157:32)
+108450ms LEASE captureActive=true site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+108450ms NATIVE_CANCEL #19
+108450ms NATIVE_START_CALL #20
+108500ms NATIVE_READY #20
+113500ms NATIVE_END #20 speech=false afterReady=5000
+113500ms NATIVE_STOP #20 speech=false
+113500ms LEASE_REQUEST captureActive=false site=useVoice.js:162:32)
+113500ms LEASE captureActive=false site=/tmp/nex-m7/rel/jarvis-studio-gui/src/brain/platform/voiceCaptureLease.ts:8:26
+113500ms NATIVE_CANCEL #20
+sent=10
+

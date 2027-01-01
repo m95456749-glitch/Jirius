@@ -34,6 +34,8 @@ internal class NativeAudioCapture(
     /** Source of the capture that is currently requested or active ("unknown" when not given). */
     @Volatile var requestedSource: String = "unknown"
         private set
+    // Set by cancel(): lets the follow-up result tell "cancelled" from "idle" (stopped with no speech).
+    @Volatile private var cancelRequested = false
 
     fun start(id: String, seed: ShortArray = shortArrayOf(), source: String = "unknown"): Map<String, Any> {
         var failure: Throwable? = null
@@ -45,6 +47,8 @@ internal class NativeAudioCapture(
             ev("CAPTURE_REQUESTED", id)
             requestId = id
             requestedSource = captureSourceLabel(source)
+            if (requestedSource == "follow_up") ev("FOLLOW_UP_REQUESTED", id)
+            cancelRequested = false
             done = false
             started = false
             error = ""
@@ -56,6 +60,7 @@ internal class NativeAudioCapture(
             } catch (t: Throwable) {
                 // Startup failure: release ownership so the next start works without cancel().
                 ev("CAPTURE_ERROR", id, "error", "start_failed")
+                if (requestedSource == "follow_up") ev("FOLLOW_UP_RESULT", id, "error", "start_failed")
                 failure = t
                 recorder = null
                 reader = null
@@ -113,14 +118,15 @@ internal class NativeAudioCapture(
         }
         started = true
         val idAtStart = id
-        reader = Thread({ recordLoop(local, idAtStart, seed) }, "NexAudioCapture").apply {
+        val followUp = requestedSource == "follow_up"
+        reader = Thread({ recordLoop(local, idAtStart, seed, followUp) }, "NexAudioCapture").apply {
             priority = Thread.MAX_PRIORITY
             start()
         }
         return mapOf("ok" to true, "id" to id, "done" to false, "listening" to true)
     }
 
-    private fun recordLoop(local: AudioRecord, id: String, seed: ShortArray) {
+    private fun recordLoop(local: AudioRecord, id: String, seed: ShortArray, followUp: Boolean) {
         val preRoll = CapturePreRollBuffer(AudioCaptureFormat.SAMPLE_RATE * AudioCaptureFormat.PRE_ROLL_MS / 1000)
         val output = ShortArrayOutputStream()
         val vad = AudioCaptureVad(trailingSilenceMs = AudioCaptureFormat.TRAILING_SILENCE_MS)
@@ -129,14 +135,21 @@ internal class NativeAudioCapture(
         var failure = ""
         var firstFrameSeen = false
         var speechSeen = false
+        var followUpReadySeen = false
+        var followUpFirstFrameSeen = false
         try {
             while (!stopRequested.get()) {
                 val n = local.read(chunk, 0, chunk.size, AudioRecord.READ_BLOCKING)
                 if (n < 0) throw IllegalStateException("AudioRecord.read failed ($n).")
                 if (n == 0) continue
+                // FOLLOW_UP_READY: the first PCM read after startRecording returned RECORDSTATE_RECORDING.
+                // Defined by the read itself, never by a timer. Masked (ack/playback) reads count, because
+                // READY is not playback resolution and never depends on the mask.
+                if (followUp && !followUpReadySeen) { followUpReadySeen = true; ev("FOLLOW_UP_READY", id) }
                 if (isMasked()) continue // acknowledgement/playback must not enter user audio or VAD
                 // Once per capture, never per frame.
                 if (!firstFrameSeen) { firstFrameSeen = true; ev("FIRST_PCM_FRAME", id) }
+                if (followUp && !followUpFirstFrameSeen) { followUpFirstFrameSeen = true; ev("FOLLOW_UP_FIRST_PCM_FRAME", id) }
                 val ended = vad.accept(chunk, n)
                 if (vad.speechStarted) speechLive = true
                 if (vad.speechStarted && !speechSeen) { speechSeen = true; ev("SPEECH_STARTED", id) }
@@ -163,6 +176,15 @@ internal class NativeAudioCapture(
             if (pcm != null) {
                 val samples = output.toShortArray().size
                 ev("WAV_READY", id, bytes = pcm.size, durationMs = samples * 1000L / AudioCaptureFormat.SAMPLE_RATE)
+            }
+            if (followUp) {
+                // One result per follow-up. stt_started is a JS-side fact (STT_START) and not_reached has no native emit point.
+                when {
+                    failure.isNotEmpty() -> ev("FOLLOW_UP_RESULT", id, "error", "read_failed")
+                    pcm != null -> ev("FOLLOW_UP_RESULT", id, "success", "captured")
+                    cancelRequested -> ev("FOLLOW_UP_RESULT", id, "skipped", "cancelled")
+                    else -> ev("FOLLOW_UP_RESULT", id, "empty", "idle")
+                }
             }
             synchronized(lock) {
                 if (requestId == id) {
@@ -222,6 +244,7 @@ internal class NativeAudioCapture(
         synchronized(lock) {
             if (requestId != id) return mapOf("ok" to false, "id" to id, "done" to true)
             ev("CAPTURE_CANCELLED", id, "skipped", "cancelled")
+            cancelRequested = true
             stopRequested.set(true)
             try { recorder?.stop() } catch (_: RuntimeException) { }
             target = reader
@@ -251,13 +274,13 @@ internal class NativeAudioCapture(
     }
 }
 
-/** Attempt ids leave the device; keep them to the sink's safe charset and length, else a non-reversible hash. */
 /** Fixed capture-source labels. Anything else (missing, odd case, free text) becomes "unknown". */
 internal fun captureSourceLabel(raw: String?): String = when (raw) {
     "wake", "follow_up", "manual" -> raw
     else -> "unknown"
 }
 
+/** Attempt ids leave the device; keep them to the sink's safe charset and length, else a non-reversible hash. */
 internal fun safeAttemptId(id: String): String =
     if (id.length in 1..40 && id.all { it.isLetterOrDigit() && it.code < 128 || it == '_' || it == '-' }) id
     else "h" + Integer.toHexString(id.hashCode())

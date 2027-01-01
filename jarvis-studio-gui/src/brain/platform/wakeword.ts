@@ -15,6 +15,7 @@ import { transcribe, isNoiseTranscript } from "./stt";
 import { inTauri } from "../tools/httpClient";
 import { base64ToBytes } from "../tools/base64";
 import { ingestNativeVoiceDiagnostic, recordVoiceDiagnostic } from "./voiceDiagnostics";
+import { currentLatencyTurn } from "./latencyTrace";
 
 /** Nex addresses accepted by the native Persian spotter as well as cloud STT.
  * Word boundaries must be Unicode-aware: JS \b alone also matches inside Persian. */
@@ -875,6 +876,9 @@ export class WakeWordListener {
         this.opts.onStatus?.("idle");
         dispatched = true;
         this.trace("COMMAND", diagnosticTraceId, `textLength=${clean.length}`);
+        // NEX-M7-05 step 3: the latency turn is captured at dispatch START. sendMessage can resolve after
+        // playback, and the latency turn may finish during that wait, so success must not re-read it.
+        const latencyTurnAtDispatch = currentLatencyTurn();
         recordVoiceDiagnostic({ source: "JS", turnId: diagnosticTraceId, stage: "COMMAND_DISPATCH_START", status: "success", textLength: clean.length });
         let delivered: boolean | void;
         this.deliveringAbort = abort;
@@ -886,7 +890,17 @@ export class WakeWordListener {
         finally {
           if (this.deliveringAbort === abort) this.deliveringAbort = null;
         }
-        recordVoiceDiagnostic({ source: "JS", turnId: diagnosticTraceId, stage: delivered === false ? "COMMAND_DISPATCH_ERROR" : "COMMAND_DISPATCH_SUCCESS", status: delivered === false ? "error" : "success", reasonCode: delivered === false ? "command_delivery_rejected" : "none" });
+        if (delivered === false) {
+          recordVoiceDiagnostic({ source: "JS", turnId: diagnosticTraceId, stage: "COMMAND_DISPATCH_ERROR", status: "error", reasonCode: "command_delivery_rejected" });
+        } else {
+          // Success is tied to the latency turn, never to the wake trace id alone.
+          recordVoiceDiagnostic({
+            source: "JS",
+            turnId: latencyTurnAtDispatch === null ? null : String(latencyTurnAtDispatch),
+            stage: "COMMAND_DISPATCH_SUCCESS", status: "success",
+            reasonCode: latencyTurnAtDispatch === null ? "no_latency_turn" : "none",
+          });
+        }
         terminalOutcome = delivered === false ? "error" : "success";
         this.nativeAck(diagnosticTraceId, "JS_COMMAND_DELIVERED", `textLength=${clean.length}`);
       } else {

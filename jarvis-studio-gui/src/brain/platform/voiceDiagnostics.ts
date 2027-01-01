@@ -13,6 +13,8 @@ export type VoiceDiagnosticStage =
   | "CAPTURE_REQUESTED"
   | "CAPTURE_LEASE_ACQUIRE"
   | "CAPTURE_LEASE_RELEASE"
+  | "FOLLOW_UP_REQUESTED" | "FOLLOW_UP_READY" | "FOLLOW_UP_FIRST_PCM_FRAME" | "FOLLOW_UP_RESULT"
+  | "WAKE_STANDBY_RESTORED"
   | "AUDIORECORD_CREATE_START"
   | "AUDIORECORD_CREATE_END"
   | "AUDIORECORD_INITIALIZED"
@@ -116,7 +118,7 @@ const ALLOWED_REASONS = new Set([
   // NEX-M7-04 native capture reasons (fixed strings only; no free text).
   "audio_record_init_failed", "start_recording_failed", "start_failed", "read_failed",
   // NEX-M7-05 lease outcomes (fixed strings).
-  "lease_not_held",
+  "lease_not_held", "no_latency_turn", "captured", "idle",
 ]);
 const listeners = new Set<(events: readonly VoiceDiagnosticEvent[]) => void>();
 const terminalToastKeys = new Set<string>();
@@ -290,6 +292,7 @@ const STAGES = new Set<VoiceDiagnosticStage>([
   "HANDOFF_DISPOSITION", "LATENCY_MARK",
   "CAPTURE_REQUESTED", "AUDIORECORD_CREATE_START", "AUDIORECORD_CREATE_END", "AUDIORECORD_INITIALIZED", "AUDIORECORD_INIT_ERROR", "START_RECORDING_START", "START_RECORDING_END", "FIRST_PCM_FRAME", "SPEECH_STARTED", "LAST_SPEECH", "STOP_REQUESTED", "READER_STOPPED", "WAV_READY", "CAPTURE_CANCELLED", "CAPTURE_ERROR",
   "CAPTURE_LEASE_ACQUIRE", "CAPTURE_LEASE_RELEASE",
+  "FOLLOW_UP_REQUESTED", "FOLLOW_UP_READY", "FOLLOW_UP_FIRST_PCM_FRAME", "FOLLOW_UP_RESULT", "WAKE_STANDBY_RESTORED",
 ]);
 
 function maybeToast(event: VoiceDiagnosticEvent): void {

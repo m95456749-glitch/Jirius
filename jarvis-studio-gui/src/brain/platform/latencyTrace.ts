@@ -38,6 +38,11 @@ export function markLatency(point: LatencyPoint, at = clock()): void {
   } catch { /* diagnostics cannot affect capture */ }
 }
 
+/** The latency turn that is open right now, or null. Read-only; used to link dispatch events. */
+export function currentLatencyTurn(): number | null {
+  return active?.turn ?? null;
+}
+
 export function finishLatencyTrace(log = true, meta: LatencyFinishMeta = {}): LatencySnapshot | null {
   if (!active) return null;
   const current = active;
