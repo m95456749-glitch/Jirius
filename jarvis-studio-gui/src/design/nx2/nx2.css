@@ -228,3 +228,70 @@
   .nx2-orb *,
   .nx2-orb { animation: none !important; transition: none !important; }
 }
+
+/* ============ Splash (BootOverlay, phone). The startup card and its buttons are unchanged;
+   this only frames them with the NEX splash. Scoped to .nx2-splash. ============ */
+.nx2-splash {
+  background: #02030a;
+  overflow: hidden;
+  transition: opacity 0.8s cubic-bezier(0.22, 0.8, 0.24, 1), transform 0.9s cubic-bezier(0.22, 0.8, 0.24, 1);
+}
+.nx2-splash.leaving { opacity: 0; transform: scale(1.04); pointer-events: none; }
+.nx2-splash-bg {
+  position: absolute;
+  left: 50%;
+  width: max(100vw, 62dvh);
+  top: calc(84% - 1.262 * max(100vw, 62dvh));
+  transform: translateX(-50%);
+  opacity: 0;
+  animation: nx2-fade-in 1.4s cubic-bezier(0.22, 0.8, 0.24, 1) 0.1s forwards;
+}
+.nx2-splash-center {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 38.5%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  pointer-events: none;
+}
+.nx2-splash-logo {
+  width: min(50vw, 210px);
+  height: auto;
+  animation: nx2-logo-in 1.1s cubic-bezier(0.22, 0.8, 0.24, 1) both;
+  filter: drop-shadow(0 0 18px rgba(79, 123, 255, 0.45));
+}
+.nx2-splash-word {
+  margin: 7dvh 0 0;
+  font-family: Michroma, sans-serif;
+  font-weight: 400;
+  font-size: clamp(38px, 11vw, 60px);
+  line-height: 1;
+  letter-spacing: 0.2em;
+  padding-left: 0.2em;
+  background: linear-gradient(180deg, #ffffff 0%, #dde2f5 48%, #8d96c2 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: nx2-word-in 1.2s cubic-bezier(0.22, 0.8, 0.24, 1) 0.2s both;
+}
+.nx2-splash-tag {
+  margin: 16px 0 0;
+  font-family: Vazirmatn, Inter, sans-serif;
+  font-size: 15px;
+  color: #cfd5ef;
+  letter-spacing: 0.01em;
+  animation: nx2-fade-up 0.9s cubic-bezier(0.22, 0.8, 0.24, 1) 0.55s both;
+}
+/* the card keeps its place below the wordmark */
+.nx2-splash .setup-card { position: absolute; left: 50%; bottom: calc(var(--safe-b, 0px) + 6%); transform: translateX(-50%); }
+
+@keyframes nx2-fade-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes nx2-fade-up { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+@keyframes nx2-logo-in { from { opacity: 0; transform: scale(0.9); } to { opacity: 1; transform: none; } }
+@keyframes nx2-word-in { from { opacity: 0; letter-spacing: 0.35em; } to { opacity: 1; letter-spacing: 0.2em; } }
+@media (prefers-reduced-motion: reduce) {
+  .nx2-splash, .nx2-splash * { animation: none !important; transition: none !important; }
+  .nx2-splash-bg { opacity: 1; }
+}

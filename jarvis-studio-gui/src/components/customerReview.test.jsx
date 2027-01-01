@@ -350,3 +350,16 @@ it("offers the correct Location recovery path directly from Weather", async () =
   expect(open).toHaveBeenCalledOnce();
   await act(async () => view.unmount());
 });
+
+it("lays the ☰ items out as tiles, with the same twelve items and their handlers", async () => {
+  const onChat = vi.fn();
+  const view = await render(
+    <MobileQuickControls onChat={onChat} preferences={{ buttons: ["menu"], showStatus: true, showLabels: true }} />,
+  );
+  await act(async () => button(view.root, "Open menu").props.onClick());
+  const nav = view.root.findByProps({ className: "mobile-tools-list mobile-tools-list--tiles" });
+  expect(nav.findAllByProps({ className: "mobile-tools-item" }).length).toBeGreaterThanOrEqual(12);
+  await act(async () => button(view.root, "Chat").props.onClick());
+  expect(onChat).toHaveBeenCalledOnce();
+  await act(async () => view.unmount());
+});

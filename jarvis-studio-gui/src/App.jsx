@@ -1427,6 +1427,7 @@ export default function App() {
           is slow or failed to start. */}
         {!showQuickStart && (
           <BootOverlay
+            splash={IS_MOBILE}
             localAssistant={IS_MOBILE}
             connected={(isConnected && typeof sysInfo.needs_setup === "boolean") || exploring}
             onContinue={exploreLocal}

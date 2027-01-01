@@ -303,3 +303,40 @@
   font: 400 11px/1.5 var(--body);
   white-space: normal;
 }
+
+/* The ☰ menu as the design's tile grid (Menu.tsx): the same items, labels and handlers, laid
+   out as icon tiles. Detail text, state and the chevron are hidden in tiles; the state dot
+   stays, so "Running" and "New reply" still show. Phone only (the sheet is the phone's). */
+.mobile-tools-list--tiles {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.mobile-tools-list--tiles .mobile-tools-item {
+  flex-direction: column;
+  justify-content: center;
+  gap: 8px;
+  min-height: 84px;
+  padding: 12px 6px;
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--accent) 5%, transparent);
+  border: 1px solid color-mix(in srgb, var(--accent) 12%, transparent);
+  font-size: 12.5px;
+  text-align: center;
+}
+.mobile-tools-list--tiles .mobile-tools-item > .icon:last-child,
+.mobile-tools-list--tiles .mobile-tools-item__text small {
+  display: none;
+}
+.mobile-tools-list--tiles .mobile-tools-item__text {
+  align-items: center;
+}
+.mobile-tools-list--tiles .mobile-tools-item__state {
+  position: absolute;
+  top: 6px;
+  inset-inline-end: 8px;
+  font-size: 10px;
+}
+.mobile-tools-list--tiles .mobile-tools-item {
+  position: relative;
+}

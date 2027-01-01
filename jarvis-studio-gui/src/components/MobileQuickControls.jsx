@@ -155,7 +155,7 @@ export default function MobileQuickControls({
         className="mobile-tools-sheet"
         bodyRef={menuBody}
       >
-        <nav className="mobile-tools-list" aria-label={t("Tools and preferences")}>
+        <nav className="mobile-tools-list mobile-tools-list--tiles" aria-label={t("Tools and preferences")}>
           {items.map(({ label, detail, icon, run, state }) => (
             <button
               type="button"

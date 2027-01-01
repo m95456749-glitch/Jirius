@@ -80,3 +80,48 @@ it("remembers an explicit key-free exploration choice across remount", async () 
   });
   expect(state[0]).toBe(true);
 });
+
+// The phone splash frames the same card: the startup buttons and the 40 s switch still work.
+it("frames the startup card with the splash on the phone, keeping its buttons", async () => {
+  vi.stubGlobal("window", {});
+  const proceed = vi.fn();
+  await act(async () => {
+    renderer = create(<BootOverlay connected={false} onContinue={proceed} splash />);
+  });
+  expect(renderer.root.findAllByProps({ className: "setup-overlay nx2-splash" })).toHaveLength(1);
+  const buttons = renderer.root.findAllByType("button");
+  expect(buttons.map((button) => button.children.join(""))).toContain("Retry startup");
+  await act(async () => buttons[0].props.onClick());
+  expect(proceed).toHaveBeenCalledOnce();
+});
+it("fades the splash out after the backend connects, then removes it", async () => {
+  vi.stubGlobal("window", {});
+  vi.useFakeTimers();
+  try {
+    await act(async () => {
+      renderer = create(<BootOverlay connected={false} onContinue={vi.fn()} splash />);
+    });
+    await act(async () => renderer.update(<BootOverlay connected onContinue={vi.fn()} splash />));
+    expect(renderer.root.findAllByProps({ className: "setup-overlay nx2-splash leaving" })).toHaveLength(1);
+    await act(async () => vi.advanceTimersByTime(800));
+    expect(renderer.toJSON()).toBeNull();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+it("shows the phone splash again after a later disconnect", async () => {
+  vi.stubGlobal("window", {});
+  vi.useFakeTimers();
+  try {
+    await act(async () => {
+      renderer = create(<BootOverlay connected={false} onContinue={vi.fn()} splash />);
+    });
+    await act(async () => renderer.update(<BootOverlay connected onContinue={vi.fn()} splash />));
+    await act(async () => vi.advanceTimersByTime(800));
+    expect(renderer.toJSON()).toBeNull();
+    await act(async () => renderer.update(<BootOverlay connected={false} onContinue={vi.fn()} splash />));
+    expect(renderer.root.findAllByProps({ className: "setup-overlay nx2-splash" })).toHaveLength(1);
+  } finally {
+    vi.useRealTimers();
+  }
+});
