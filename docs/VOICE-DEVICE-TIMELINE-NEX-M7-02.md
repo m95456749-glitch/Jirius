@@ -62,3 +62,16 @@ Final status: `NO_APK__VALIDATION_INCOMPLETE`.
 - build_sha is injected from GITHUB_SHA through vite define. CI verifies the SHA is in the bundle. versionCode is not injected into JS (explicit null).
 - Track W (word-loss audit) is not done in this pass.
 - Status: BLOCKED. The APK conditions in NEX-M7-04 are not met.
+
+## 8. Track W word-preservation audit (NEX-M7-04, closed with limitation)
+
+Path audited: WAV → STT result → normalization → sendHeard/sendMessage → user bubble → history → next follow-up.
+
+- Exactly once: `useVoice.followUp.realPath.test.jsx` "real chat chain" group (wake + 10 follow-ups, assistant failure, TTS failure, 10 wake turns).
+- STT failure: no bubble, no history, no commit, no false success, and one `word_lost_stt_error` count (wake and tap/follow-up paths). Counts are numbers only and appear in the timeline export as `word_loss_counters`.
+- Full text: ZWNJ, digits, punctuation preserved; only Arabic ي/ك are mapped. Defect not found.
+- English joiner chain ("… and" + "tea") sent once. Defect not found.
+
+Known limitations, not changed (decision: keep current behavior):
+1. `joinChain` drops a dangling English joiner when nothing follows (asserted in `stt.test.ts`). The word is not sent.
+2. Persian "و" is not in the joiner list (`JOINER` in `stt.ts` covers English/Hinglish). Extending it is a post-processing change and needs an A/B on real audio.
