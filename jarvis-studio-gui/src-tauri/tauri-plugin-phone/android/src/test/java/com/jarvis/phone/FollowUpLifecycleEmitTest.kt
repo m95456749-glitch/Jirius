@@ -75,6 +75,8 @@ class FollowUpLifecycleEmitTest {
         capture.start("fu-ok", source = "follow_up")
         try {
             assertTrue(awaitTrue(5_000) { stagesFor("fu-ok").contains("FOLLOW_UP_READY") })
+            // Stop only after speech onset, so the follow-up holds a WAV ("captured"), as the speech test does.
+            assertTrue(awaitTrue(8_000) { stagesFor("fu-ok").contains("SPEECH_STARTED") })
         } finally {
             runCatching { capture.stop("fu-ok") }
         }
