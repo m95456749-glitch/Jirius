@@ -235,7 +235,10 @@ export function useVoice({
           try { if (typeof navigator !== "undefined" && typeof navigator.vibrate === "function") navigator.vibrate(35); }
           catch { /* haptics are an optional cue; mic readiness must not depend on them */ }
         };
+        // Track step 1: where this capture came from. Wake handoff, follow-up, or a user tap/assistant start.
+        const captureSource = nativeWake ? "wake" : followUp ? "follow_up" : "manual";
         await micRef.current.start({
+          source: captureSource,
           followUp: continuousRef.current,
           ...((provider === "android" || usesAndroidAudioRecord()) ? { onReady: onMicReady } : {}),
           onFirstVoice: () => markLatency("vad_first_voice"),

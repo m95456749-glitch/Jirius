@@ -31,7 +31,11 @@ internal class NativeAudioCapture(
     // WebView know that speech is already in progress before the capture finishes.
     @Volatile private var speechLive = false
 
-    fun start(id: String, seed: ShortArray = shortArrayOf()): Map<String, Any> {
+    /** Source of the capture that is currently requested or active ("unknown" when not given). */
+    @Volatile var requestedSource: String = "unknown"
+        private set
+
+    fun start(id: String, seed: ShortArray = shortArrayOf(), source: String = "unknown"): Map<String, Any> {
         var failure: Throwable? = null
         val result = synchronized(lock) {
             require(id.isNotBlank() && id.length <= 100) { "Invalid capture session id." }
@@ -40,6 +44,7 @@ internal class NativeAudioCapture(
             check(done) { "An AudioRecord capture is already active." }
             ev("CAPTURE_REQUESTED", id)
             requestId = id
+            requestedSource = captureSourceLabel(source)
             done = false
             started = false
             error = ""
@@ -247,6 +252,12 @@ internal class NativeAudioCapture(
 }
 
 /** Attempt ids leave the device; keep them to the sink's safe charset and length, else a non-reversible hash. */
+/** Fixed capture-source labels. Anything else (missing, odd case, free text) becomes "unknown". */
+internal fun captureSourceLabel(raw: String?): String = when (raw) {
+    "wake", "follow_up", "manual" -> raw
+    else -> "unknown"
+}
+
 internal fun safeAttemptId(id: String): String =
     if (id.length in 1..40 && id.all { it.isLetterOrDigit() && it.code < 128 || it == '_' || it == '-' }) id
     else "h" + Integer.toHexString(id.hashCode())

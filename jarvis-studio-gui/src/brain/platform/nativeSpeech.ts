@@ -10,7 +10,14 @@ const call = (action: string, id: string, language = "fa", audio = "", followUp 
 const cancelled = () => new DOMException("Cancelled", "AbortError");
 
 type CaptureState = { ok: boolean; id: string; done: boolean; listening?: boolean; speech?: boolean; speechStarted?: boolean; audio?: string; error?: string };
-const captureCall = (action: string, id: string) => invoke<CaptureState>(`plugin:phone|${action}_capture`, { id });
+/** Where this capture came from. Explicit on start; anything else is "unknown", never guessed. */
+export type CaptureSource = "wake" | "follow_up" | "manual" | "unknown";
+const CAPTURE_SOURCES: ReadonlySet<string> = new Set(["wake", "follow_up", "manual"]);
+export function safeCaptureSource(value: unknown): CaptureSource {
+  return typeof value === "string" && CAPTURE_SOURCES.has(value) ? (value as CaptureSource) : "unknown";
+}
+const captureCall = (action: string, id: string, extra: Record<string, unknown> = {}) =>
+  invoke<CaptureState>(`plugin:phone|${action}_capture`, { id, ...extra });
 
 /** Independent AudioRecord capture. Its bytes go only to the explicitly selected STT provider. */
 export class NativeAudioMicRecorder {
@@ -24,10 +31,10 @@ export class NativeAudioMicRecorder {
   private finalError = "";
   private onEnd?: (end: { heard: boolean; silenceMs: number }) => void;
   private pollInFlight = false;
-  async start({ onReady }: { onReady?: () => void } = {}) {
+  async start({ onReady, source }: { onReady?: () => void; source?: CaptureSource } = {}) {
     this.cancelled = false; this.completed = false; this.finalAudio = undefined; this.finalError = ""; this.heardSpeech = false;
     this.id = crypto.randomUUID();
-    const state = await captureCall("start", this.id);
+    const state = await captureCall("start", this.id, { source: safeCaptureSource(source) });
     if (!state.ok || state.error) throw new Error(state.error || "AudioRecord capture could not start.");
     onReady?.();
     this.schedulePoll();

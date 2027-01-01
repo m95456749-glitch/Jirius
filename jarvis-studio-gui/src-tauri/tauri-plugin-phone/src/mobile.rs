@@ -46,7 +46,7 @@ macro_rules! mobile_command {
 
 impl<R: Runtime> Phone<R> {
     mobile_command!(native_speech(payload: NativeSpeechRequest) -> serde_json::Value, "nativeSpeech");
-    mobile_command!(start_capture(payload: AudioCaptureRequest) -> serde_json::Value, "startCapture");
+    mobile_command!(start_capture(payload: AudioStartRequest) -> serde_json::Value, "startCapture");
     mobile_command!(poll_capture(payload: AudioCaptureRequest) -> serde_json::Value, "pollCapture");
     mobile_command!(stop_capture(payload: AudioCaptureRequest) -> serde_json::Value, "stopCapture");
     mobile_command!(cancel_capture(payload: AudioCaptureRequest) -> serde_json::Value, "cancelCapture");

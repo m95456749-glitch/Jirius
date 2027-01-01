@@ -1,0 +1,40 @@
+== A silence after READY (startDelay 120ms, firstFrame +300ms)
+     0ms JS start() requested -> invoke start_capture
+   120ms JS onReady callback
+   120ms JS start() resolved (READY observed; useVoice would arm idle timer here)
+  5420ms JS onEnd heard=false
+native: READY    120ms, first frame    420ms, end   5420ms
+
+== B slow native start (startDelay 800ms)
+     0ms JS start() requested -> invoke start_capture
+   800ms JS onReady callback
+   800ms JS start() resolved
+   900ms first poll_capture (after READY)
+  6000ms JS onEnd
+
+== C startup failure then fresh start
+    10ms first start -> rejected: AudioRecord busy
+    20ms fresh start -> resolved
+
+== D speech 0ms after READY
+     0ms JS start() requested -> invoke start_capture
+    50ms JS onReady callback
+native: READY     50ms, speech 0ms after READY for 900ms, end   2450ms
+JS stop() -> one WAV, 28844 bytes (RIFF/WAVE header verified)
+
+== D speech 100ms after READY
+     0ms JS start() requested -> invoke start_capture
+    50ms JS onReady callback
+native: READY     50ms, speech 100ms after READY for 900ms, end   2550ms
+JS stop() -> one WAV, 28844 bytes (RIFF/WAVE header verified)
+
+== D speech 500ms after READY
+     0ms JS start() requested -> invoke start_capture
+    50ms JS onReady callback
+native: READY     50ms, speech 500ms after READY for 900ms, end   2950ms
+JS stop() -> one WAV, 28844 bytes (RIFF/WAVE header verified)
+
+== E delayed native stop
+     0ms JS start() requested -> invoke start_capture
+     0ms JS onReady callback
+onEnd count=1, stop calls=1

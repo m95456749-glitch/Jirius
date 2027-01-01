@@ -969,6 +969,25 @@ pub struct ClockActionRequest {
 }
 
 #[cfg(test)]
+mod audio_start_request_tests {
+    use super::AudioStartRequest;
+    use serde_json::json;
+
+    #[test]
+    fn source_survives_the_rust_bridge() {
+        let req: AudioStartRequest = serde_json::from_value(json!({"id": "cap-1", "source": "follow_up"})).unwrap();
+        let wire = serde_json::to_value(&req).unwrap();
+        assert_eq!(wire, json!({"id": "cap-1", "source": "follow_up"}));
+    }
+
+    #[test]
+    fn missing_source_stays_none_for_older_callers() {
+        let req: AudioStartRequest = serde_json::from_value(json!({"id": "cap-2"})).unwrap();
+        assert_eq!(req.source, None);
+    }
+}
+
+#[cfg(test)]
 mod action_response_tests {
     use super::{ActionResponse, StopOverlayStateResponse};
     use serde_json::json;
@@ -1016,6 +1035,15 @@ pub struct NativeSpeechRequest {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AudioCaptureRequest {
     pub id: String,
+}
+
+/// `start_capture` request. `source` is optional on the wire so older JS callers stay valid;
+/// Kotlin normalizes anything it does not recognize to "unknown".
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AudioStartRequest {
+    pub id: String,
+    #[serde(default)]
+    pub source: Option<String>,
 }
 
 /// Pillar 1 + 2 conversational bridge request. Matches the Kotlin `CompanionArgs`

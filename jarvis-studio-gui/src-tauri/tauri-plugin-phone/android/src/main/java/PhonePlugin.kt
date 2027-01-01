@@ -90,6 +90,7 @@ internal class WakeDebugTraceArgs {
 @InvokeArg
 internal class AudioCaptureArgs {
     var id: String = ""
+    var source: String? = null
 }
 
 @InvokeArg
@@ -2377,7 +2378,7 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
                 }
                 WakeWordService.pauseForSpeech {
                     autonomyScope.launch {
-                        try { invoke.resolve(captureResponse(audioCapture.start(args.id))) }
+                        try { invoke.resolve(captureResponse(audioCapture.start(args.id, source = captureSourceLabel(args.source)))) }
                         catch (error: Exception) { invoke.reject(error.message ?: "AudioRecord capture could not start.") }
                     }
                 }
